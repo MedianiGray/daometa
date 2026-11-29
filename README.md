@@ -4,6 +4,15 @@
 
 本仓库是「大道元灵」体系的第一个工程化项目 **P0-1 启动与 HAL**，当前在 QEMU `virt`（RV64GC，机器模式）上运行，后续可平滑移植到真实 RISC-V 开发板。
 
+## 仓库
+
+| 项 | 值 |
+|---|---|
+| 可见性 | Public |
+| 网页 | https://github.com/MedianiGray/daometa |
+| SSH | `git@github.com:MedianiGray/daometa.git` |
+| 默认分支 | `main` |
+
 ## 目录结构
 
 ```
