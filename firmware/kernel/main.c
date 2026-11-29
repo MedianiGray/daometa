@@ -1,11 +1,13 @@
 /*
- * main.c —— 固件入口：启动自检（串口 / 定时器 / 物理内存 / 能力令牌）+ 心跳主循环
+ * main.c —— 固件入口：启动自检（串口 / 定时器 / 内存 / 能力 / 调度 / IPC）+ 心跳主循环
  */
 #include "hal.h"
 #include "pmm.h"
 #include "cap.h"
+#include "task.h"
+#include "mq.h"
 
-#define DAOMETA_VERSION     "0.3.0"
+#define DAOMETA_VERSION     "0.4.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -117,6 +119,78 @@ static void selftest_cap(void)
     }
 }
 
+static void dummy_entry(void *arg)
+{
+    (void)arg;                          /* 阶段 0 占位入口，实际执行体后续接入 */
+}
+
+/* P0-4 自检：任务状态流转 + 消息队列收发，消息携带能力句柄并回验 */
+static void selftest_task_ipc(void)
+{
+    task_init();
+    mq_init();
+
+    void *page = pmm_alloc_page();
+    if (page == NULL) {
+        hal_uart_puts("task/ipc: page alloc failed\n");
+        return;
+    }
+    cap_id_t cap = cap_create(0, (uint64_t)page, CAP_RIGHT_READ, 0);
+
+    int t1 = task_create(dummy_entry, 1U, cap);
+    int t2 = task_create(dummy_entry, 2U, MQ_INVALID);
+
+    print_check("task t1 created (ready): ", task_state_of(t1) == TASK_READY);
+    print_check("task t1 suspend: ", task_suspend(t1));
+    print_check("task t1 suspended: ", task_state_of(t1) == TASK_SUSPENDED);
+    print_check("task t1 resume: ", task_resume(t1));
+    print_check("task t1 ready again: ", task_state_of(t1) == TASK_READY);
+
+    int q = mq_create();
+    hal_uart_puts("mq: created queue ");
+    hal_hex((uint64_t)q);
+    hal_uart_putc('\n');
+
+    const char *hello = "hello";
+    mq_msg_t msg;
+    msg.type = 1U;
+    msg.length = 5U;
+    msg.sender_cap = cap;
+    for (size_t i = 0; i < msg.length; i++) {
+        msg.payload[i] = (uint8_t)hello[i];
+    }
+    print_check("mq send: ", mq_send(q, &msg));
+
+    mq_msg_t out;
+    bool recv_ok = mq_recv(q, &out);
+    bool payload_ok = recv_ok && out.length == 5U;
+    for (size_t i = 0; payload_ok && i < out.length; i++) {
+        if (out.payload[i] != (uint8_t)hello[i]) {
+            payload_ok = false;
+        }
+    }
+    print_check("mq recv payload: ", payload_ok);
+    print_check("mq carried cap valid: ", cap_validate(out.sender_cap, CAP_RIGHT_READ));
+
+    task_exit(t1);
+    task_exit(t2);
+    mq_destroy(q);
+    cap_revoke(cap);
+    pmm_free_page(page);
+
+    hal_uart_puts("task: used ");
+    hal_hex(task_count());
+    hal_uart_puts(", mq pending ");
+    hal_hex(mq_pending(q));
+    hal_uart_putc('\n');
+
+    if (task_is_clean() && mq_is_clean() && cap_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("sched clean\n");
+    } else {
+        hal_uart_puts("sched LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -125,6 +199,7 @@ void main(void)
 
     selftest_pmm();
     selftest_cap();
+    selftest_task_ipc();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");
