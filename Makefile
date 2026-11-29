@@ -13,7 +13,7 @@ ELF     := $(BUILD)/daometa.elf
 ARCH    := -march=rv64gc -mabi=lp64 -mcmodel=medany
 CFLAGS  := $(ARCH) -ffreestanding -nostdlib -nostartfiles -std=c11 \
            -Wall -Wextra -Werror -O2 -g -Ifirmware/hal -Ifirmware/mm -Ifirmware/cap \
-           -Ifirmware/task -Ifirmware/ipc
+           -Ifirmware/task -Ifirmware/ipc -Ifirmware/dev
 LDFLAGS := $(ARCH) -nostdlib -T firmware/linker.ld -Wl,--gc-sections
 
 SRCS    := firmware/boot/start.S \
@@ -23,6 +23,7 @@ SRCS    := firmware/boot/start.S \
            firmware/cap/cap.c \
            firmware/task/task.c \
            firmware/ipc/mq.c \
+           firmware/dev/reg.c \
            firmware/kernel/main.c
 
 OBJS    := $(patsubst firmware/%,$(BUILD)/%,$(SRCS:.c=.o))
@@ -68,6 +69,8 @@ test: $(ELF)
 		&& echo "[PASS] capability token lifecycle" || { echo "[FAIL] cap"; exit 1; }
 	@grep -q "sched clean" $(BUILD)/smoke.log \
 		&& echo "[PASS] task state machine + message queue" || { echo "[FAIL] sched"; exit 1; }
+	@grep -q "dev clean" $(BUILD)/smoke.log \
+		&& echo "[PASS] device registry register/lookup/access" || { echo "[FAIL] dev"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

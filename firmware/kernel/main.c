@@ -6,8 +6,9 @@
 #include "cap.h"
 #include "task.h"
 #include "mq.h"
+#include "reg.h"
 
-#define DAOMETA_VERSION     "0.4.0"
+#define DAOMETA_VERSION     "0.5.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -191,6 +192,62 @@ static void selftest_task_ipc(void)
     }
 }
 
+/* 阶段 0 占位驱动：函数指针均为空，真实驱动第 2 层接入 */
+static const driver_t null_driver = {0};
+
+static bool name_eq(const char *a, const char *b)
+{
+    for (size_t i = 0; i < DEV_NAME_LEN; i++) {
+        if (a[i] != b[i]) {
+            return false;
+        }
+        if (a[i] == '\0') {
+            break;
+        }
+    }
+    return true;
+}
+
+/* P0-5 自检：注册/查找/访问校验/注销设备，对接能力令牌 */
+static void selftest_dev(void)
+{
+    dev_init();
+
+    void *page = pmm_alloc_page();
+    if (page == NULL) {
+        hal_uart_puts("dev: page alloc failed\n");
+        return;
+    }
+    cap_id_t cap = cap_create(0, (uint64_t)page, CAP_RIGHT_READ, 0);
+
+    const uint32_t UART0  = 1U;
+    const uint32_t TIMER0 = 2U;
+    dev_register(UART0,  "uart0",  &null_driver, cap);
+    dev_register(TIMER0, "timer0", NULL,         DEV_INVALID_CAP);
+
+    const dev_entry_t *u = dev_lookup(UART0);
+    print_check("dev uart0 registered: ", u != NULL && name_eq(u->name, "uart0"));
+    print_check("dev uart0 accessible (own cap): ", dev_accessible(UART0, cap));
+    print_check("dev uart0 accessible (wrong cap): ", dev_accessible(UART0, 99));
+    print_check("dev timer0 public: ", dev_accessible(TIMER0, DEV_INVALID_CAP));
+
+    dev_unregister(UART0);
+    dev_unregister(TIMER0);
+    cap_revoke(cap);
+    pmm_free_page(page);
+
+    hal_uart_puts("dev: registered ");
+    hal_hex(dev_count());
+    hal_uart_putc('\n');
+
+    if (dev_is_clean() && task_is_clean() && mq_is_clean() &&
+        cap_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("dev clean\n");
+    } else {
+        hal_uart_puts("dev LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -200,6 +257,7 @@ void main(void)
     selftest_pmm();
     selftest_cap();
     selftest_task_ipc();
+    selftest_dev();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");
