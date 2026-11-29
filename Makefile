@@ -12,13 +12,14 @@ ELF     := $(BUILD)/daometa.elf
 
 ARCH    := -march=rv64gc -mabi=lp64 -mcmodel=medany
 CFLAGS  := $(ARCH) -ffreestanding -nostdlib -nostartfiles -std=c11 \
-           -Wall -Wextra -Werror -O2 -g -Ifirmware/hal -Ifirmware/mm
+           -Wall -Wextra -Werror -O2 -g -Ifirmware/hal -Ifirmware/mm -Ifirmware/cap
 LDFLAGS := $(ARCH) -nostdlib -T firmware/linker.ld -Wl,--gc-sections
 
 SRCS    := firmware/boot/start.S \
            firmware/hal/uart.c \
            firmware/hal/timer.c \
            firmware/mm/pmm.c \
+           firmware/cap/cap.c \
            firmware/kernel/main.c
 
 OBJS    := $(patsubst firmware/%,$(BUILD)/%,$(SRCS:.c=.o))
@@ -60,6 +61,8 @@ test: $(ELF)
 		&& echo "[PASS] timer heartbeat" || { echo "[FAIL] timer"; exit 1; }
 	@grep -q "pmm clean" $(BUILD)/smoke.log \
 		&& echo "[PASS] pmm alloc/release" || { echo "[FAIL] pmm"; exit 1; }
+	@grep -q "cap clean" $(BUILD)/smoke.log \
+		&& echo "[PASS] capability token lifecycle" || { echo "[FAIL] cap"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
