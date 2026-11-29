@@ -1,0 +1,53 @@
+# 大道元灵 · DaoMeta（SiliconMeta）裸机工程
+
+> 硅基为骨，道元为魂。从一行启动代码开始，构建可自反、可演化的底层系统。
+
+本仓库是「大道元灵」体系的第一个工程化项目 **P0-1 启动与 HAL**，当前在 QEMU `virt`（RV64GC，机器模式）上运行，后续可平滑移植到真实 RISC-V 开发板。
+
+## 目录结构
+
+```
+daometa/
+├── Makefile                # 构建、运行、冒烟测试入口
+├── firmware/
+│   ├── linker.ld           # 链接脚本（DRAM 0x80000000）
+│   ├── boot/start.S        # 复位入口、gp/BSS/栈初始化、异常入口
+│   ├── hal/
+│   │   ├── hal.h           # 硬件抽象接口
+│   │   ├── uart.c          # 16550 轮询串口
+│   │   └── timer.c         # CLINT 定时器 + 异常处理
+│   └── kernel/main.c       # 固件主流程
+├── docs/                   # 项目书、演进日志、任务书（A/B 双版）
+└── build/                  # 构建产物（不入库）
+```
+
+## 快速开始
+
+```bash
+# 安装依赖（Ubuntu 22.04）
+sudo apt install gcc-riscv64-unknown-elf qemu-system-misc make
+
+# 构建
+make
+
+# 运行（Ctrl+A 再按 X 退出 QEMU）
+make run
+
+# 自动化冒烟测试
+make test
+```
+
+## 当前验证状态
+
+| 验证项 | 结果 |
+|---|---|
+| 复位启动、BSS 清零、栈与 gp 初始化 | 通过 |
+| 16550 串口输出与输入轮询 | 通过 |
+| CLINT 定时器中断、周期心跳 | 通过 |
+| 定时器关闭 / 重启（空模式，有无相生） | 通过 |
+| 冒烟测试自动化（`make test`） | 通过 |
+
+## 版本
+
+- 固件版本：`0.1.0`
+- 文档版本与代际记录见 `docs/01-版本演进日志.md`

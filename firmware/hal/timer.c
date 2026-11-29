@@ -1,0 +1,112 @@
+/*
+ * timer.c —— CLINT 定时器与 M 模式异常处理
+ */
+#include "hal.h"
+
+#define MTIME       (*(volatile uint64_t *)CLINT_MTIME)
+#define MTIMECMP    (*(volatile uint64_t *)CLINT_MTIMECMP)
+#define MTIMECMP_LO (*(volatile uint32_t *)(CLINT_MTIMECMP))
+#define MTIMECMP_HI (*(volatile uint32_t *)(CLINT_MTIMECMP + 4))
+
+/* CSR 编号 */
+#define CSR_MSTATUS  0x300
+#define CSR_MIE      0x304
+#define CSR_MTVEC    0x305
+#define CSR_MEPC     0x341
+#define CSR_MCAUSE   0x342
+
+#define MSTATUS_MIE  (1UL << 3)
+#define MIE_MTIE     (1UL << 7)
+#define MCAUSE_IRQ   (1UL << 63)
+#define IRQ_M_TIMER  7
+
+extern void _trap_entry(void);
+
+static volatile uint64_t s_tick;
+static uint64_t s_interval;
+static bool s_active;
+
+static inline uint64_t csr_read(int csr)
+{
+    uint64_t v;
+    __asm__ volatile("csrr %0, %1" : "=r"(v) : "i"(csr));
+    return v;
+}
+
+static inline void csr_write(int csr, uint64_t v)
+{
+    __asm__ volatile("csrw %0, %1" : : "i"(csr), "r"(v));
+}
+
+static inline void csr_set(int csr, uint64_t mask)
+{
+    __asm__ volatile("csrrs zero, %0, %1" : : "i"(csr), "r"(mask));
+}
+
+static inline void csr_clear(int csr, uint64_t mask)
+{
+    __asm__ volatile("csrrc zero, %0, %1" : : "i"(csr), "r"(mask));
+}
+
+void hal_timer_init(uint32_t interval_ms)
+{
+    s_interval = (uint64_t)interval_ms * CLINT_TIMEBASE_HZ / 1000U;
+    s_tick = 0;
+    s_active = true;
+
+    /* 按规范顺序写 mtimecmp，避免写入瞬间产生虚假中断 */
+    MTIMECMP_LO = 0xFFFFFFFFU;
+    MTIMECMP_HI = (uint32_t)((MTIME + s_interval) >> 32);
+    MTIMECMP_LO = (uint32_t)(MTIME + s_interval);
+
+    csr_write(CSR_MTVEC, (uint64_t)_trap_entry);
+    csr_set(CSR_MIE, MIE_MTIE);
+    csr_set(CSR_MSTATUS, MSTATUS_MIE);
+}
+
+void hal_timer_deinit(void)
+{
+    csr_clear(CSR_MIE, MIE_MTIE);
+    MTIMECMP = 0xFFFFFFFFFFFFFFFFULL;   /* 空模式：定时器不再触发 */
+    s_active = false;
+}
+
+uint64_t hal_get_tick(void)
+{
+    return s_tick;
+}
+
+void hal_delay_ms(uint32_t ms)
+{
+    uint64_t target = MTIME + (uint64_t)ms * CLINT_TIMEBASE_HZ / 1000U;
+    while (MTIME < target) { }
+}
+
+void hal_irq_enable(void)
+{
+    csr_set(CSR_MSTATUS, MSTATUS_MIE);
+}
+
+void hal_irq_disable(void)
+{
+    csr_clear(CSR_MSTATUS, MSTATUS_MIE);
+}
+
+void trap_handler(void)
+{
+    uint64_t cause = csr_read(CSR_MCAUSE);
+
+    if ((cause & MCAUSE_IRQ) && ((cause & ~MCAUSE_IRQ) == IRQ_M_TIMER)) {
+        MTIMECMP = MTIME + s_interval;
+        s_tick++;
+        return;
+    }
+
+    /* 非预期异常：记录现场，跳过出错指令，避免死循环 */
+    hal_uart_puts("\n[HAL] unexpected trap, cause=");
+    hal_hex(cause);
+    hal_uart_puts(" mepc=");
+    hal_hex(csr_read(CSR_MEPC));
+    hal_uart_putc('\n');
+    csr_write(CSR_MEPC, csr_read(CSR_MEPC) + 4);
+}

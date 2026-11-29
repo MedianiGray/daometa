@@ -1,0 +1,63 @@
+# DaoMeta —— P0-1 启动与 HAL
+# 目标平台：QEMU virt (RV64GC, M 模式)
+
+CROSS   ?= riscv64-unknown-elf-
+CC      := $(CROSS)gcc
+OBJCOPY := $(CROSS)objcopy
+OBJDUMP := $(CROSS)objdump
+SIZE    := $(CROSS)size
+
+BUILD   := build
+ELF     := $(BUILD)/daometa.elf
+
+ARCH    := -march=rv64gc -mabi=lp64 -mcmodel=medany
+CFLAGS  := $(ARCH) -ffreestanding -nostdlib -nostartfiles -std=c11 \
+           -Wall -Wextra -Werror -O2 -g -Ifirmware/hal
+LDFLAGS := $(ARCH) -nostdlib -T firmware/linker.ld -Wl,--gc-sections
+
+SRCS    := firmware/boot/start.S \
+           firmware/hal/uart.c \
+           firmware/hal/timer.c \
+           firmware/kernel/main.c
+
+OBJS    := $(patsubst firmware/%,$(BUILD)/%,$(SRCS:.c=.o))
+OBJS    := $(OBJS:.S=.o)
+
+.PHONY: all run test clean
+
+all: $(ELF) $(BUILD)/daometa.bin $(BUILD)/daometa.dump
+	$(SIZE) $(ELF)
+
+$(BUILD)/%.o: firmware/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD)/%.o: firmware/%.S
+	@mkdir -p $(dir $@)
+	$(CC) $(ARCH) -c $< -o $@
+
+$(ELF): $(OBJS)
+	$(CC) $(LDFLAGS) $(OBJS) -o $@
+
+$(BUILD)/daometa.bin: $(ELF)
+	$(OBJCOPY) -O binary $< $@
+
+$(BUILD)/daometa.dump: $(ELF)
+	$(OBJDUMP) -d -S $< > $@
+
+QEMU := qemu-system-riscv64 -M virt -m 128M -bios none -nographic -kernel $(ELF)
+
+run: $(ELF)
+	$(QEMU)
+
+# 自动化冒烟测试：运行 4 秒，检查启动行与定时心跳
+test: $(ELF)
+	@timeout 4 $(QEMU) > $(BUILD)/smoke.log || true
+	@grep -q "DAOMETA boot ok" $(BUILD)/smoke.log \
+		&& echo "[PASS] boot banner" || { echo "[FAIL] boot"; exit 1; }
+	@test $$(grep -c "tick:" $(BUILD)/smoke.log) -ge 2 \
+		&& echo "[PASS] timer heartbeat" || { echo "[FAIL] timer"; exit 1; }
+	@echo "smoke test passed"
+
+clean:
+	rm -rf $(BUILD)

@@ -1,0 +1,3 @@
+# 源码与脚本统一 LF，保证 Linux 交叉编译不被 CRLF 干扰
+* text=auto eol=lf
+*.bat text eol=crlf

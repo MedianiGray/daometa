@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>P0-1 原理图谱（示意）</title>
+</head>
+<body style="margin:0;padding:0;background:#F4F3EE;">
+<div style="background-color:transparent;box-sizing:border-box;padding:16px;
+            font-family:'PingFang SC','Segoe UI',Arial,sans-serif;color:#1A1B1C;max-width:680px;margin:0 auto;">
+
+  <div style="font-size:17px;font-weight:600;margin-bottom:4px;">P0-1 启动与 HAL · 原理图谱</div>
+  <div style="font-size:12px;color:#6B7280;margin-bottom:16px;">示意图，依据工程实际实现整理，非官方架构图</div>
+
+  <!-- 启动链路 -->
+  <div style="font-size:14px;font-weight:600;margin-bottom:8px;">一、启动链路（-bios none，机器模式）</div>
+  <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:20px;">
+    <div style="padding:10px 12px;background:#fff;border:1px solid #E4E3DD;border-radius:10px;font-size:13px;">复位 PC=0x1000 · QEMU 内置引导</div>
+    <div style="text-align:center;color:#6B7280;font-size:13px;">↓</div>
+    <div style="padding:10px 12px;background:#fff;border:1px solid #E4E3DD;border-radius:10px;font-size:13px;">_start：初始化 gp（norelax 保护）</div>
+    <div style="text-align:center;color:#6B7280;font-size:13px;">↓</div>
+    <div style="padding:10px 12px;background:#fff;border:1px solid #E4E3DD;border-radius:10px;font-size:13px;">清零 BSS · 装载 sp=_stack_top</div>
+    <div style="text-align:center;color:#6B7280;font-size:13px;">↓</div>
+    <div style="padding:10px 12px;background:#fff;border:1px solid #E4E3DD;border-radius:10px;font-size:13px;">main：uart_init · timer_init · 主循环</div>
+  </div>
+
+  <!-- 组件关系 -->
+  <div style="font-size:14px;font-weight:600;margin-bottom:8px;">二、组件关系</div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:20px;">
+    <div style="flex:1 1 140px;min-width:0;padding:10px 12px;background:rgba(139,200,234,0.25);border-radius:10px;font-size:13px;">start.S<br><span style="font-size:11px;color:#6B7280;">复位与异常入口</span></div>
+    <div style="flex:1 1 140px;min-width:0;padding:10px 12px;background:rgba(139,200,234,0.25);border-radius:10px;font-size:13px;">main.c<br><span style="font-size:11px;color:#6B7280;">主流程与心跳</span></div>
+    <div style="flex:1 1 140px;min-width:0;padding:10px 12px;background:#fff;border:1px solid #E4E3DD;border-radius:10px;font-size:13px;">uart.c<br><span style="font-size:11px;color:#6B7280;">16550 轮询收发</span></div>
+    <div style="flex:1 1 140px;min-width:0;padding:10px 12px;background:#fff;border:1px solid #E4E3DD;border-radius:10px;font-size:13px;">timer.c<br><span style="font-size:11px;color:#6B7280;">CLINT 与异常处理</span></div>
+  </div>
+
+  <!-- 中断回路 -->
+  <div style="font-size:14px;font-weight:600;margin-bottom:8px;">三、定时器中断回路</div>
+  <div style="padding:12px;background:#fff;border:1px solid #E4E3DD;border-radius:10px;margin-bottom:20px;font-size:12.5px;line-height:1.7;">
+    CLINT mtime 达到 mtimecmp<br>
+    <span style="color:#6B7280;">↓ MTIP 挂起</span><br>
+    CPU 保存 30 个寄存器，经 mtvec 跳转<br>
+    <span style="color:#6B7280;">↓ mcause=7</span><br>
+    trap_handler：mtimecmp 推进一个间隔，tick+1<br>
+    <span style="color:#6B7280;">↓ mret 恢复现场</span><br>
+    回到主循环，等待下一次中断
+  </div>
+
+  <!-- 道元映射 -->
+  <div style="font-size:14px;font-weight:600;margin-bottom:8px;">四、道元原则映射</div>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;">
+    <div style="flex:1 1 150px;min-width:0;padding:10px;font-size:12px;background:rgba(163,213,232,0.3);border-radius:10px;">有无相生 → timer_deinit 空模式</div>
+    <div style="flex:1 1 150px;min-width:0;padding:10px;font-size:12px;background:rgba(163,213,232,0.3);border-radius:10px;">相克相成 → 异常兜底防失控</div>
+    <div style="flex:1 1 150px;min-width:0;padding:10px;font-size:12px;background:rgba(163,213,232,0.3);border-radius:10px;">道法自然 → 直观命名与最小接口</div>
+    <div style="flex:1 1 150px;min-width:0;padding:10px;font-size:12px;background:rgba(163,213,232,0.3);border-radius:10px;">极简而用 → 全模块 ≤500 行</div>
+  </div>
+
+</div>
+</body>
+</html>
