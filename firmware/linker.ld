@@ -49,6 +49,10 @@ SECTIONS
     . = ALIGN(16);
     _stack_top = . + STACK_SIZE;
 
+    /* 物理页分配器管理区间：栈顶之上按页对齐，到固件安全 RAM 边界 */
+    _heap_start = ALIGN(_stack_top, 0x1000);
+    _heap_end   = RAM_BASE + RAM_SIZE;
+
     /DISCARD/ : {
         *(.comment)
         *(.note .note.*)
