@@ -10,6 +10,7 @@
 |---|---|
 | 可见性 | Public |
 | 网页 | https://github.com/MedianiGray/daometa |
+| 展示站 | https://medianigray.github.io/daometa/ |
 | SSH | `git@github.com:MedianiGray/daometa.git` |
 | 默认分支 | `main` |
 
