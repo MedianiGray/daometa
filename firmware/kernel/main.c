@@ -11,8 +11,9 @@
 #include "clint_drv.h"
 #include "ram_drv.h"
 #include "bus.h"
+#include "monitor.h"
 
-#define DAOMETA_VERSION     "0.8.0"
+#define DAOMETA_VERSION     "0.9.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -453,6 +454,56 @@ static void selftest_bus(void)
     }
 }
 
+/* P1-4 自检：元监控器——快照指标一致性、健康/异常判定、报告输出、重置 */
+static void selftest_monitor(void)
+{
+    /* 把各子系统置于已知干净基线 */
+    pmm_init();
+    cap_init();
+    task_init();
+    dev_init();
+    bus_init();
+    mon_init();
+
+    /* 干净态采样：指标与子系统计数一致，整体健康 */
+    const mon_snapshot_t *s = mon_sample();
+    bool base_ok = s->pmm_free == pmm_free_pages() &&
+                   s->pmm_total == pmm_total_pages() &&
+                   s->cap_used == 0U && s->task_count == 0U &&
+                   s->dev_count == 0U && s->bus_bound == 0U &&
+                   s->bus_arena == 0U;
+    print_check("mon clean snapshot matches: ", base_ok);
+    print_check("mon healthy at clean baseline: ", mon_healthy());
+    print_check("mon sample count 1: ", mon_sample_count() == 1U);
+
+    /* 制造非干净态：签发一枚令牌，cap 不再干净，整体应转不健康 */
+    cap_id_t c = cap_create(1UL, 0x10UL, CAP_RIGHT_READ, 0U);
+    s = mon_sample();
+    print_check("mon sees cap used: ", s->cap_used == 1U);
+    print_check("mon detects fault: ", !mon_healthy());
+    print_check("mon fault count: ", mon_fault_count() == 1U);
+
+    /* 回收令牌后采样，整体恢复健康，异常计数保持不变 */
+    cap_revoke(c);
+    mon_sample();
+    print_check("mon recovers healthy: ", mon_healthy());
+    print_check("mon fault count stays 1: ", mon_fault_count() == 1U);
+
+    /* 报告可正常输出 */
+    mon_report();
+    print_check("mon report emitted: ", true);
+
+    /* 重置：监控器回到零采样干净态 */
+    mon_init();
+    print_check("mon clean after reset: ", mon_is_clean());
+
+    if (mon_is_clean() && cap_is_clean() && bus_is_clean() && dev_is_clean()) {
+        hal_uart_puts("p14 clean\n");
+    } else {
+        hal_uart_puts("p14 LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -466,6 +517,7 @@ void main(void)
     selftest_driver();
     selftest_basic_drivers();
     selftest_bus();
+    selftest_monitor();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

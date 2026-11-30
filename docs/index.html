@@ -149,8 +149,8 @@
       <span class="badge">设备注册表</span>
     </div>
     <div class="stats">
-      <div class="stat"><div class="num">8</div><div class="lab">已落地子项（P0-1～P0-5、P1-1、P1-2、P1-3）</div></div>
-      <div class="stat"><div class="num">0.8.0</div><div class="lab">当前固件版本（9 项断言全通过）</div></div>
+      <div class="stat"><div class="num">9</div><div class="lab">已落地子项（P0-1～P0-5、P1-1～P1-4）</div></div>
+      <div class="stat"><div class="num">0.9.0</div><div class="lab">当前固件版本（10 项断言全通过）</div></div>
       <div class="stat"><div class="num">16</div><div class="lab">A/B 双版任务书与总纲日志</div></div>
     </div>
   </section>
@@ -173,7 +173,7 @@
   <!-- 模块清单 -->
   <section id="modules">
     <h2>已落地模块</h2>
-    <p class="sec-note">自下而上分层，每层都有回收路径；自检结束回到干净态。阶段 0 五子项与阶段 1 P1-1、P1-2、P1-3 均已在 xPack 工具链（riscv-none-elf-gcc 15.2.0 + QEMU 9.2.4）全量编译并冒烟复验通过，零警告。</p>
+    <p class="sec-note">自下而上分层，每层都有回收路径；自检结束回到干净态。阶段 0 五子项与阶段 1 P1-1～P1-4 均已在云主机 Linux 原生工具链（riscv64-unknown-elf-gcc 10.2 + QEMU 6.2）全量编译并冒烟复验通过，零警告。</p>
     <table>
       <colgroup><col class="c-mod"><col class="c-file"><col class="c-desc"><col class="c-mark"></colgroup>
       <thead><tr><th>层</th><th>文件</th><th>职责</th><th>干净态</th></tr></thead>
@@ -233,7 +233,7 @@
   <!-- 路线图 -->
   <section id="roadmap">
     <h2>六阶段路线</h2>
-    <p class="sec-note">阶段 0 五子项已复验通过，阶段 1 P1-1、P1-2、P1-3 已落地；后续按依赖顺序推进，条件不齐的模块挂起不硬闯。</p>
+    <p class="sec-note">阶段 0 五子项已复验通过，阶段 1 P1-1～P1-4 已落地；后续按依赖顺序推进，条件不齐的模块挂起不硬闯。</p>
     <div class="timeline">
       <div class="tl-node done">阶段 0</div>
       <div class="tl-axis"><div class="tl-dot done"></div></div>
@@ -248,7 +248,7 @@
       <div class="tl-axis"><div class="tl-dot doing"></div></div>
       <div class="tl-body">
         <div class="tl-card">
-          <h3>驱动框架与基础服务 <span class="tl-status st-doing">P1-1/P1-2/P1-3 已落地 · 进行中</span></h3>
+          <h3>驱动框架与基础服务 <span class="tl-status st-doing">P1-1～P1-4 已落地 · 阶段 1 接近收口</span></h3>
           <p>统一驱动接口、基础驱动集、总线抽象框架、编译服务、元监控器原型。</p>
         </div>
       </div>
@@ -339,6 +339,8 @@
           <li><span class="id">16</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/16-P1-1任务书-B型-原理图谱.md">P1-1 统一驱动接口</a></li>
           <li><span class="id">18</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/18-P1-2任务书-B型-原理图谱.md">P1-2 基础驱动集</a></li>
           <li><span class="id">20</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/20-P1-3任务书-B型-原理图谱.md">P1-3 平台总线框架</a></li>
+          <li><span class="id">21</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/21-P1-4任务书-A型-路径步骤.md">P1-4 元监控器（A 型）</a></li>
+          <li><span class="id">22</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/22-P1-4任务书-B型-原理图谱.md">P1-4 元监控器（B 型）</a></li>
         </ul>
       </div>
       <div class="doc-group">
@@ -369,7 +371,7 @@ make test
 # 手动运行（Ctrl+A 后按 X 退出 QEMU）
 make run</pre>
       <div class="note">
-        <strong>验证状态：</strong>阶段 0 五子项（P0-1～P0-5）与阶段 1 P1-1、P1-2、P1-3 已在 Windows xPack 免安装环境（riscv-none-elf-gcc 15.2.0 + QEMU 9.2.4 + Make 4.4.1）完成全量编译与冒烟复验，零警告，<code>make test</code> 9 项断言全部通过；已纳管 16550 UART、CLINT 定时器与 RAM 回环块设备，并由平台总线统一枚举绑定，链接脚本 LOAD 段为 RX/R/RW 独立权限。
+        <strong>验证状态：</strong>阶段 0 五子项（P0-1～P0-5）与阶段 1 P1-1～P1-4 已在云主机 Linux 原生环境（riscv64-unknown-elf-gcc 10.2 + QEMU 6.2 + Make 4.3）完成全量编译与冒烟复验，零警告，<code>make test</code> 10 项断言全部通过；已纳管 16550 UART、CLINT 定时器与 RAM 回环块设备，由平台总线统一枚举绑定，并由元监控器统一采集指标与健康快照，链接脚本 LOAD 段为 RX/R/RW 独立权限。
       </div>
     </div>
   </section>
@@ -379,7 +381,7 @@ make run</pre>
 <footer>
   <div class="wrap row">
     <div>仓库：<a href="https://github.com/MedianiGray/daometa">MedianiGray/daometa</a> · Public · 默认分支 <span class="cell-code">main</span></div>
-    <div>固件版本 <span class="cell-code">0.8.0</span> · 本页由仓库 docs 目录静态托管</div>
+    <div>固件版本 <span class="cell-code">0.9.0</span> · 本页由仓库 docs 目录静态托管</div>
   </div>
 </footer>
 
