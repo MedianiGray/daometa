@@ -13,7 +13,7 @@ ELF     := $(BUILD)/daometa.elf
 ARCH    := -march=rv64gc -mabi=lp64 -mcmodel=medany
 CFLAGS  := $(ARCH) -ffreestanding -nostdlib -nostartfiles -std=c11 \
            -Wall -Wextra -Werror -O2 -g -Ifirmware/hal -Ifirmware/mm -Ifirmware/cap \
-           -Ifirmware/task -Ifirmware/ipc -Ifirmware/dev -Ifirmware/drv
+           -Ifirmware/task -Ifirmware/ipc -Ifirmware/dev -Ifirmware/drv -Ifirmware/bus
 LDFLAGS := $(ARCH) -nostdlib -T firmware/linker.ld -Wl,--gc-sections
 
 SRCS    := firmware/boot/start.S \
@@ -27,6 +27,7 @@ SRCS    := firmware/boot/start.S \
            firmware/drv/uart_drv.c \
            firmware/drv/clint_drv.c \
            firmware/drv/ram_drv.c \
+           firmware/bus/bus.c \
            firmware/kernel/main.c
 
 OBJS    := $(patsubst firmware/%,$(BUILD)/%,$(SRCS:.c=.o))
@@ -82,6 +83,10 @@ test: $(ELF)
 		&& grep -q "p12 ram data match: ok" $(BUILD)/smoke.log \
 		&& echo "[PASS] basic drivers (clint timer + ram loopback)" \
 		|| { echo "[FAIL] basic drivers"; exit 1; }
+	@grep -q "p13 clean" $(BUILD)/smoke.log \
+	   && grep -q "bus ram ctx works: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] platform bus (match/ctx arena/probe/auto-register)" \
+	   || { echo "[FAIL] platform bus"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

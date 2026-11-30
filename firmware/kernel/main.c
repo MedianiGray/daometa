@@ -10,8 +10,9 @@
 #include "uart_drv.h"
 #include "clint_drv.h"
 #include "ram_drv.h"
+#include "bus.h"
 
-#define DAOMETA_VERSION     "0.7.0"
+#define DAOMETA_VERSION     "0.8.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -383,6 +384,75 @@ static void selftest_basic_drivers(void)
     }
 }
 
+/* P1-3 自检：平台总线枚举——驱动匹配、ctx 自动分配、无驱动挂起、统一销毁回收 */
+static void selftest_bus(void)
+{
+    dev_init();
+    bus_init();
+
+    /* 平台驱动：uart/clint 无 ctx，ram 需 ram_ctx_t 大小的实例上下文 */
+    const platform_driver_t drv_uart  = { "uart",    &uart_driver, 0U };
+    const platform_driver_t drv_clint = { "clint",   &clint_driver, 0U };
+    const platform_driver_t drv_ram   = { "ramdisk", &ram_driver, sizeof(ram_ctx_t) };
+
+    print_check("bus register uart drv: ", bus_register_driver(&drv_uart));
+    print_check("bus register clint drv: ", bus_register_driver(&drv_clint));
+    print_check("bus register ram drv: ", bus_register_driver(&drv_ram));
+    print_check("bus duplicate drv reject: ", !bus_register_driver(&drv_uart));
+
+    /* 板级设备：3 个可匹配 + 1 个无驱动设备（应被挂起） */
+    clint_config_t clint_cfg = { .interval_ms = 100U };
+    const platform_device_t dev_uart = {
+        "uart", 1U, VIRT_UART0_BASE, 0U, NULL, DEV_INVALID_CAP };
+    const platform_device_t dev_clint = {
+        "clint", 4U, 0U, 7U, &clint_cfg, DEV_INVALID_CAP };
+    const platform_device_t dev_ram = {
+        "ramdisk", 5U, 0U, 0U, NULL, DEV_INVALID_CAP };
+    const platform_device_t dev_unknown = {
+        "phantom", 6U, 0U, 0U, NULL, DEV_INVALID_CAP };
+
+    print_check("bus add uart dev: ", bus_add_device(&dev_uart));
+    print_check("bus add clint dev: ", bus_add_device(&dev_clint));
+    print_check("bus add ram dev: ", bus_add_device(&dev_ram));
+    print_check("bus add unknown dev: ", bus_add_device(&dev_unknown));
+    print_check("bus duplicate dev reject: ", !bus_add_device(&dev_uart));
+
+    /* 枚举：3 个绑定，unknown 无驱动被挂起 */
+    int bound = bus_probe();
+    print_check("bus probe bound 3: ", bound == 3);
+    print_check("bus bound count: ", bus_bound_count() == 3U);
+    print_check("bus uart auto-registered: ", dev_lookup(1U) != NULL);
+    print_check("bus ram auto-registered: ", dev_lookup(5U) != NULL);
+    print_check("bus unknown not registered: ", dev_lookup(6U) == NULL);
+
+    /* 总线为 ram 分配的 ctx 真正可工作：写后读回 */
+    const char payload[] = "bus-ctx-ok";
+    const size_t plen = sizeof(payload) - 1U;
+    uint8_t back[16];
+    bool ctx_ok = dev_write(5U, DEV_INVALID_CAP, 0U, payload, plen) == DEV_OK
+               && dev_read(5U, DEV_INVALID_CAP, 0U, back, plen) == DEV_OK;
+    for (size_t i = 0U; ctx_ok && i < plen; i++) {
+        if (back[i] != (uint8_t)payload[i]) {
+            ctx_ok = false;
+        }
+    }
+    print_check("bus ram ctx works: ", ctx_ok);
+    print_check("bus arena used: ", bus_arena_used() == sizeof(ram_ctx_t));
+
+    /* 销毁：全部注销、arena 重置、回到干净态 */
+    bus_destroy();
+    print_check("bus clean after destroy: ", bus_is_clean());
+    print_check("bus all devices gone: ",
+                dev_lookup(1U) == NULL && dev_lookup(5U) == NULL);
+    print_check("bus registry clean: ", dev_is_clean());
+
+    if (bus_is_clean() && dev_is_clean()) {
+        hal_uart_puts("p13 clean\n");
+    } else {
+        hal_uart_puts("p13 LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -395,6 +465,7 @@ void main(void)
     selftest_dev();
     selftest_driver();
     selftest_basic_drivers();
+    selftest_bus();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");
