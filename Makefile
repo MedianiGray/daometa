@@ -13,7 +13,7 @@ ELF     := $(BUILD)/daometa.elf
 ARCH    := -march=rv64gc -mabi=lp64 -mcmodel=medany
 CFLAGS  := $(ARCH) -ffreestanding -nostdlib -nostartfiles -std=c11 \
            -Wall -Wextra -Werror -O2 -g -Ifirmware/hal -Ifirmware/mm -Ifirmware/cap \
-           -Ifirmware/task -Ifirmware/ipc -Ifirmware/dev
+           -Ifirmware/task -Ifirmware/ipc -Ifirmware/dev -Ifirmware/drv
 LDFLAGS := $(ARCH) -nostdlib -T firmware/linker.ld -Wl,--gc-sections
 
 SRCS    := firmware/boot/start.S \
@@ -24,6 +24,7 @@ SRCS    := firmware/boot/start.S \
            firmware/task/task.c \
            firmware/ipc/mq.c \
            firmware/dev/reg.c \
+           firmware/drv/uart_drv.c \
            firmware/kernel/main.c
 
 OBJS    := $(patsubst firmware/%,$(BUILD)/%,$(SRCS:.c=.o))
@@ -71,6 +72,10 @@ test: $(ELF)
 		&& echo "[PASS] task state machine + message queue" || { echo "[FAIL] sched"; exit 1; }
 	@grep -q "dev clean" $(BUILD)/smoke.log \
 		&& echo "[PASS] device registry register/lookup/access" || { echo "[FAIL] dev"; exit 1; }
+	@grep -q "drv clean" $(BUILD)/smoke.log \
+		&& grep -q "unified write path" $(BUILD)/smoke.log \
+		&& echo "[PASS] unified driver interface (probe/read/write/ioctl/error codes)" \
+		|| { echo "[FAIL] driver"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

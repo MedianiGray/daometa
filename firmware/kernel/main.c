@@ -7,8 +7,9 @@
 #include "task.h"
 #include "mq.h"
 #include "reg.h"
+#include "uart_drv.h"
 
-#define DAOMETA_VERSION     "0.5.3"
+#define DAOMETA_VERSION     "0.6.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -222,8 +223,8 @@ static void selftest_dev(void)
 
     const uint32_t UART0  = 1U;
     const uint32_t TIMER0 = 2U;
-    dev_register(UART0,  "uart0",  &null_driver, cap);
-    dev_register(TIMER0, "timer0", NULL,         DEV_INVALID_CAP);
+    dev_register(UART0,  "uart0",  &null_driver, NULL, cap);
+    dev_register(TIMER0, "timer0", NULL,         NULL, DEV_INVALID_CAP);
 
     const dev_entry_t *u = dev_lookup(UART0);
     print_check("dev uart0 registered: ", u != NULL && name_eq(u->name, "uart0"));
@@ -248,6 +249,52 @@ static void selftest_dev(void)
     }
 }
 
+/* P1-1 自检：统一驱动接口分发——真实 UART 驱动纳管、能力门槛、统一错误码 */
+static void selftest_driver(void)
+{
+    dev_init();
+
+    void *page = pmm_alloc_page();
+    if (page == NULL) {
+        hal_uart_puts("drv: page alloc failed\n");
+        return;
+    }
+    cap_id_t cap = cap_create(0, (uint64_t)page,
+                              CAP_RIGHT_READ | CAP_RIGHT_WRITE, 0);
+
+    const uint32_t CON_ID = 3U;          /* 注册表已 dev_init，重置无残留 */
+    const char mark[] = "drv: unified write path\n";
+    const size_t mark_len = sizeof(mark) - 1U;
+
+    print_check("drv register real device: ",
+                dev_register(CON_ID, "console", &uart_driver, NULL, cap));
+    print_check("drv open (probe): ",
+                dev_open(CON_ID, cap, NULL) == DEV_OK);
+    print_check("drv open wrong cap (expect deny): ",
+                dev_open(CON_ID, 99, NULL) == DEV_ERR_DENIED);
+    print_check("drv write via interface: ",
+                dev_write(CON_ID, cap, 0U, mark, mark_len) == DEV_OK);
+    print_check("drv write wrong cap (expect deny): ",
+                dev_write(CON_ID, 99, 0U, mark, mark_len) == DEV_ERR_DENIED);
+    print_check("drv ioctl unsupported: ",
+                dev_ioctl(CON_ID, cap, 1, NULL) == DEV_ERR_NOSUPPORT);
+    print_check("drv missing device noent: ",
+                dev_write(404U, cap, 0U, mark, 1U) == DEV_ERR_NOENT);
+
+    dev_unregister(CON_ID);
+    print_check("drv after unregister noent: ",
+                dev_open(CON_ID, cap, NULL) == DEV_ERR_NOENT);
+
+    cap_revoke(cap);
+    pmm_free_page(page);
+
+    if (dev_is_clean() && cap_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("drv clean\n");
+    } else {
+        hal_uart_puts("drv LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -258,6 +305,7 @@ void main(void)
     selftest_cap();
     selftest_task_ipc();
     selftest_dev();
+    selftest_driver();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

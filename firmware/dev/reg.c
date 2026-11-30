@@ -35,13 +35,14 @@ void dev_init(void)
         s_devs[i].dev_id = 0U;
         s_devs[i].name[0] = '\0';
         s_devs[i].driver = NULL;
+        s_devs[i].ctx = NULL;
         s_devs[i].cap = DEV_INVALID_CAP;
         s_devs[i].active = false;
     }
     s_count = 0U;
 }
 
-bool dev_register(uint32_t id, const char *name, const driver_t *drv, int cap)
+bool dev_register(uint32_t id, const char *name, const driver_t *drv, void *ctx, int cap)
 {
     if (name == NULL || name[0] == '\0') {
         return false;
@@ -56,6 +57,7 @@ bool dev_register(uint32_t id, const char *name, const driver_t *drv, int cap)
             s_devs[i].dev_id = id;
             copy_name(s_devs[i].name, name);
             s_devs[i].driver = drv;
+            s_devs[i].ctx    = ctx;
             s_devs[i].cap    = cap;
             s_devs[i].active = true;
             s_count++;
@@ -72,6 +74,7 @@ bool dev_unregister(uint32_t id)
             s_devs[i].used   = false;
             s_devs[i].active = false;
             s_devs[i].driver = NULL;
+            s_devs[i].ctx    = NULL;
             s_devs[i].cap    = DEV_INVALID_CAP;
             s_devs[i].name[0] = '\0';
             s_count--;
@@ -106,4 +109,81 @@ size_t dev_count(void)
 bool dev_is_clean(void)
 {
     return s_count == 0U;
+}
+
+/* 统一授权：查找 → 激活 → 能力门槛；失败时通过 *err 返回负码 */
+static const dev_entry_t *authorize(uint32_t id, int cap, int *err)
+{
+    const dev_entry_t *e = find_by_id(id);
+    if (e == NULL) {
+        *err = DEV_ERR_NOENT;
+        return NULL;
+    }
+    if (!e->active) {
+        *err = DEV_ERR_INACTIVE;
+        return NULL;
+    }
+    if (e->cap != DEV_INVALID_CAP && e->cap != cap) {
+        *err = DEV_ERR_DENIED;
+        return NULL;
+    }
+    return e;
+}
+
+int dev_open(uint32_t id, int cap, void *config)
+{
+    int err;
+    const dev_entry_t *e = authorize(id, cap, &err);
+    if (e == NULL) {
+        return err;
+    }
+    if (e->driver == NULL || e->driver->probe == NULL) {
+        return DEV_ERR_NOSUPPORT;
+    }
+    return e->driver->probe(e->ctx, config);
+}
+
+int dev_read(uint32_t id, int cap, uint32_t offset, void *buf, size_t len)
+{
+    int err;
+    const dev_entry_t *e = authorize(id, cap, &err);
+    if (e == NULL) {
+        return err;
+    }
+    if (buf == NULL) {
+        return DEV_ERR_PARAM;
+    }
+    if (e->driver == NULL || e->driver->read == NULL) {
+        return DEV_ERR_NOSUPPORT;
+    }
+    return e->driver->read(e->ctx, offset, buf, len);
+}
+
+int dev_write(uint32_t id, int cap, uint32_t offset, const void *buf, size_t len)
+{
+    int err;
+    const dev_entry_t *e = authorize(id, cap, &err);
+    if (e == NULL) {
+        return err;
+    }
+    if (buf == NULL) {
+        return DEV_ERR_PARAM;
+    }
+    if (e->driver == NULL || e->driver->write == NULL) {
+        return DEV_ERR_NOSUPPORT;
+    }
+    return e->driver->write(e->ctx, offset, buf, len);
+}
+
+int dev_ioctl(uint32_t id, int cap, int cmd, void *args)
+{
+    int err;
+    const dev_entry_t *e = authorize(id, cap, &err);
+    if (e == NULL) {
+        return err;
+    }
+    if (e->driver == NULL || e->driver->ioctl == NULL) {
+        return DEV_ERR_NOSUPPORT;
+    }
+    return e->driver->ioctl(e->ctx, cmd, args);
 }
