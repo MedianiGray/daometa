@@ -8,8 +8,10 @@
 #include "mq.h"
 #include "reg.h"
 #include "uart_drv.h"
+#include "clint_drv.h"
+#include "ram_drv.h"
 
-#define DAOMETA_VERSION     "0.6.0"
+#define DAOMETA_VERSION     "0.7.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -295,6 +297,92 @@ static void selftest_driver(void)
     }
 }
 
+/* P1-2 自检：CLINT 定时器驱动 + RAM 回环驱动（实例上下文端到端使用） */
+static void selftest_basic_drivers(void)
+{
+    dev_init();
+
+    void *page = pmm_alloc_page();
+    if (page == NULL) {
+        hal_uart_puts("p12: page alloc failed\n");
+        return;
+    }
+    cap_id_t cap = cap_create(0, (uint64_t)page,
+                              CAP_RIGHT_READ | CAP_RIGHT_WRITE, 0);
+
+    /* ---- CLINT 定时器驱动 ---- */
+    const uint32_t CLINT_ID = 4U;
+    clint_config_t clint_cfg = { .interval_ms = 100U };
+
+    print_check("p12 clint register: ",
+                dev_register(CLINT_ID, "clint", &clint_driver, NULL, cap));
+    print_check("p12 clint probe: ",
+                dev_open(CLINT_ID, cap, &clint_cfg) == DEV_OK);
+    uint64_t tick = 0U;
+    print_check("p12 clint get tick: ",
+                dev_ioctl(CLINT_ID, cap, CLINT_IOCTL_GET_TICK, &tick) == DEV_OK);
+    uint32_t interval = 0U;
+    print_check("p12 clint get interval: ",
+                dev_ioctl(CLINT_ID, cap, CLINT_IOCTL_GET_INTERVAL, &interval) == DEV_OK
+                && interval == 100U);
+    print_check("p12 clint write nosupport: ",
+                dev_write(CLINT_ID, cap, 0U, &tick, 1U) == DEV_ERR_NOSUPPORT);
+    print_check("p12 clint wrong cap deny: ",
+                dev_open(CLINT_ID, 99, NULL) == DEV_ERR_DENIED);
+
+    /* ---- RAM 回环驱动 ---- */
+    static ram_ctx_t ram;
+    const uint32_t RAM_ID = 5U;
+    const char payload[] = "ram-loop-1234";
+    const size_t plen = sizeof(payload) - 1U;
+    uint8_t back[16];
+
+    print_check("p12 ram register with ctx: ",
+                dev_register(RAM_ID, "ramdisk", &ram_driver, &ram, cap));
+    print_check("p12 ram probe: ",
+                dev_open(RAM_ID, cap, NULL) == DEV_OK);
+    print_check("p12 ram write: ",
+                dev_write(RAM_ID, cap, 0U, payload, plen) == DEV_OK);
+    print_check("p12 ram read: ",
+                dev_read(RAM_ID, cap, 0U, back, plen) == DEV_OK);
+
+    bool match = true;
+    for (size_t i = 0U; i < plen; i++) {
+        if (back[i] != (uint8_t)payload[i]) {
+            match = false;
+        }
+    }
+    print_check("p12 ram data match: ", match);
+
+    const char at20[] = "AB";
+    print_check("p12 ram offset write: ",
+                dev_write(RAM_ID, cap, 20U, at20, sizeof(at20) - 1U) == DEV_OK);
+    print_check("p12 ram offset read: ",
+                dev_read(RAM_ID, cap, 20U, back, 2U) == DEV_OK
+                && back[0] == 'A' && back[1] == 'B');
+
+    print_check("p12 ram overflow reject: ",
+                dev_write(RAM_ID, cap, RAM_DEV_SIZE, payload, 1U) == DEV_ERR_PARAM);
+
+    uint32_t capacity = 0U;
+    print_check("p12 ram capacity: ",
+                dev_ioctl(RAM_ID, cap, RAM_IOCTL_GET_CAPACITY, &capacity) == DEV_OK
+                && capacity == RAM_DEV_SIZE);
+    print_check("p12 ram wrong cap deny: ",
+                dev_read(RAM_ID, 99, 0U, back, 1U) == DEV_ERR_DENIED);
+
+    dev_unregister(CLINT_ID);
+    dev_unregister(RAM_ID);
+    cap_revoke(cap);
+    pmm_free_page(page);
+
+    if (dev_is_clean() && cap_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p12 clean\n");
+    } else {
+        hal_uart_puts("p12 LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -306,6 +394,7 @@ void main(void)
     selftest_task_ipc();
     selftest_dev();
     selftest_driver();
+    selftest_basic_drivers();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

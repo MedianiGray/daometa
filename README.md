@@ -2,7 +2,7 @@
 
 > 硅基为骨，道元为魂。从一行启动代码开始，构建可自反、可演化的底层系统。
 
-本仓库是「大道元灵」体系的工程化落地，阶段 0 裸机核心五子项（P0-1～P0-5）骨架已全部落地，阶段 1 首个子项 P1-1 统一驱动接口已落地并把 16550 UART 真实纳管；在 QEMU `virt`（RV64GC，机器模式）上自检编排，后续可平滑移植到真实 RISC-V 开发板。
+本仓库是「大道元灵」体系的工程化落地，阶段 0 裸机核心五子项（P0-1～P0-5）骨架已全部落地，阶段 1 已落地 P1-1 统一驱动接口（16550 UART 真实纳管）与 P1-2 基础驱动集（CLINT 定时器 + RAM 回环块设备）；在 QEMU `virt`（RV64GC，机器模式）上自检编排，后续可平滑移植到真实 RISC-V 开发板。
 
 ## 仓库
 
@@ -43,8 +43,9 @@ daometa/
 │   │   └── reg.c           # 授权、注册/注销/查找与 open/read/write/ioctl 分发
 │   ├── drv/
 │   │   ├── driver.h        # 统一驱动接口（带 ctx）与统一错误码
-│   │   ├── uart_drv.h      # 16550 驱动实例声明
-│   │   └── uart_drv.c      # 16550 真实驱动适配
+│   │   ├── uart_drv.h/.c   # 16550 真实驱动适配
+│   │   ├── clint_drv.h/.c  # CLINT 定时器驱动（probe/ioctl）
+│   │   └── ram_drv.h/.c    # RAM 回环块设备（ctx、offset 读写）
 │   └── kernel/main.c       # 固件主流程与启动自检
 ├── docs/                   # 项目书、演进日志、任务书（A/B 双版）、附属调研与理念定稿
 └── build/                  # 构建产物（不入库）
@@ -80,10 +81,12 @@ make test
 | 设备注册表注册 / 查找 / 访问校验 / 注销 | 通过（QEMU 9.2.4 / GCC 15.2.0） |
 | 统一驱动接口：probe/read/write/ioctl 分发、能力门槛与错误码 | 通过（QEMU 9.2.4 / GCC 15.2.0） |
 | 16550 真实驱动纳管（probe + 统一 write 输出） | 通过（QEMU 9.2.4 / GCC 15.2.0） |
-| 冒烟测试自动化（`make test`） | 通过（7 项断言） |
+| CLINT 定时器驱动（probe 配置、ioctl 读 tick/周期） | 通过（QEMU 9.2.4 / GCC 15.2.0） |
+| RAM 回环块设备（ctx、offset 读写、写后读回一致） | 通过（QEMU 9.2.4 / GCC 15.2.0） |
+| 冒烟测试自动化（`make test`） | 通过（8 项断言） |
 
 ## 版本
 
-- 固件版本：`0.6.0`（P1-1 统一驱动接口 + 16550 真实驱动纳管）
-- 文档版本：`0.6.0`（代际记录见 `docs/01-版本演进日志.md`）
-- 复验环境：Windows xPack 免安装工具链，riscv-none-elf-gcc 15.2.0、QEMU 9.2.4、Make 4.4.1；`make CROSS=riscv-none-elf- all` 零警告，`make CROSS=riscv-none-elf- test` 7 项断言全部通过。
+- 固件版本：`0.7.0`（P1-2 基础驱动集：CLINT 定时器 + RAM 回环）
+- 文档版本：`0.7.0`（代际记录见 `docs/01-版本演进日志.md`）
+- 复验环境：Windows xPack 免安装工具链，riscv-none-elf-gcc 15.2.0、QEMU 9.2.4、Make 4.4.1；`make CROSS=riscv-none-elf- all` 零警告，`make CROSS=riscv-none-elf- test` 8 项断言全部通过。

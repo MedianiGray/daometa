@@ -25,6 +25,8 @@ SRCS    := firmware/boot/start.S \
            firmware/ipc/mq.c \
            firmware/dev/reg.c \
            firmware/drv/uart_drv.c \
+           firmware/drv/clint_drv.c \
+           firmware/drv/ram_drv.c \
            firmware/kernel/main.c
 
 OBJS    := $(patsubst firmware/%,$(BUILD)/%,$(SRCS:.c=.o))
@@ -76,6 +78,10 @@ test: $(ELF)
 		&& grep -q "unified write path" $(BUILD)/smoke.log \
 		&& echo "[PASS] unified driver interface (probe/read/write/ioctl/error codes)" \
 		|| { echo "[FAIL] driver"; exit 1; }
+	@grep -q "p12 clean" $(BUILD)/smoke.log \
+		&& grep -q "p12 ram data match: ok" $(BUILD)/smoke.log \
+		&& echo "[PASS] basic drivers (clint timer + ram loopback)" \
+		|| { echo "[FAIL] basic drivers"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

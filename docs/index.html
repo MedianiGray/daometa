@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>大道元灵 · DaoMeta 裸机体系工程</title>
-<meta name="description" content="从裸机启动到统一语义层的自反式底层系统。阶段 0 裸机核心五子项已复验通过，阶段 1 P1-1 统一驱动接口已落地并纳管 16550 UART。">
+<meta name="description" content="从裸机启动到统一语义层的自反式底层系统。阶段 0 五子项已复验通过，阶段 1 已落地统一驱动接口与基础驱动集（CLINT 定时器、RAM 回环）。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%233E7CB1'/%3E%3Ctext x='16' y='22' font-size='17' text-anchor='middle' fill='%23F4F3EE' font-family='serif'%3E元%3C/text%3E%3C/svg%3E">
 <style>
   :root{
@@ -149,9 +149,9 @@
       <span class="badge">设备注册表</span>
     </div>
     <div class="stats">
-      <div class="stat"><div class="num">6</div><div class="lab">已落地子项（P0-1～P0-5、P1-1）</div></div>
-      <div class="stat"><div class="num">0.6.0</div><div class="lab">当前固件版本（7 项断言全通过）</div></div>
-      <div class="stat"><div class="num">14</div><div class="lab">A/B 双版任务书与总纲日志</div></div>
+      <div class="stat"><div class="num">7</div><div class="lab">已落地子项（P0-1～P0-5、P1-1、P1-2）</div></div>
+      <div class="stat"><div class="num">0.7.0</div><div class="lab">当前固件版本（8 项断言全通过）</div></div>
+      <div class="stat"><div class="num">16</div><div class="lab">A/B 双版任务书与总纲日志</div></div>
     </div>
   </section>
 
@@ -173,7 +173,7 @@
   <!-- 模块清单 -->
   <section id="modules">
     <h2>已落地模块</h2>
-    <p class="sec-note">自下而上分层，每层都有回收路径；自检结束回到干净态。阶段 0 五子项与阶段 1 P1-1 统一驱动接口均已在 xPack 工具链（riscv-none-elf-gcc 15.2.0 + QEMU 9.2.4）全量编译并冒烟复验通过，零警告。</p>
+    <p class="sec-note">自下而上分层，每层都有回收路径；自检结束回到干净态。阶段 0 五子项与阶段 1 P1-1、P1-2 均已在 xPack 工具链（riscv-none-elf-gcc 15.2.0 + QEMU 9.2.4）全量编译并冒烟复验通过，零警告。</p>
     <table>
       <colgroup><col class="c-mod"><col class="c-file"><col class="c-desc"><col class="c-mark"></colgroup>
       <thead><tr><th>层</th><th>文件</th><th>职责</th><th>干净态</th></tr></thead>
@@ -214,6 +214,18 @@
           <td>带实例上下文的 probe/read/write/ioctl 与统一错误码；注册表统一分发，16550 UART 真实驱动纳管。</td>
           <td><span class="mark">drv clean</span></td>
         </tr>
+        <tr>
+          <td>CLINT 定时器驱动</td>
+          <td class="cell-code">drv/clint_drv.c</td>
+          <td>probe 配置定时周期，ioctl 读取 tick 与周期；定时器非字符设备，read/write 留空。</td>
+          <td><span class="mark">p12 clean</span></td>
+        </tr>
+        <tr>
+          <td>RAM 回环块设备</td>
+          <td class="cell-code">drv/ram_drv.c</td>
+          <td>ctx 持有 256 字节缓冲，offset 读写、越界拒绝与容量查询；写后读回数据一致。</td>
+          <td><span class="mark">p12 clean</span></td>
+        </tr>
       </tbody>
     </table>
   </section>
@@ -221,7 +233,7 @@
   <!-- 路线图 -->
   <section id="roadmap">
     <h2>六阶段路线</h2>
-    <p class="sec-note">阶段 0 五子项已复验通过，阶段 1 首个子项 P1-1 已落地；后续按依赖顺序推进，条件不齐的模块挂起不硬闯。</p>
+    <p class="sec-note">阶段 0 五子项已复验通过，阶段 1 P1-1、P1-2 已落地；后续按依赖顺序推进，条件不齐的模块挂起不硬闯。</p>
     <div class="timeline">
       <div class="tl-node done">阶段 0</div>
       <div class="tl-axis"><div class="tl-dot done"></div></div>
@@ -236,7 +248,7 @@
       <div class="tl-axis"><div class="tl-dot doing"></div></div>
       <div class="tl-body">
         <div class="tl-card">
-          <h3>驱动框架与基础服务 <span class="tl-status st-doing">P1-1 已落地 · 进行中</span></h3>
+          <h3>驱动框架与基础服务 <span class="tl-status st-doing">P1-1/P1-2 已落地 · 进行中</span></h3>
           <p>统一驱动接口、基础驱动集、总线抽象框架、编译服务、元监控器原型。</p>
         </div>
       </div>
@@ -312,6 +324,7 @@
           <li><span class="id">08</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/08-P0-4任务书-A型-路径步骤.md">P0-4 调度与 IPC</a></li>
           <li><span class="id">10</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/10-P0-5任务书-A型-路径步骤.md">P0-5 设备注册表</a></li>
           <li><span class="id">15</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/15-P1-1任务书-A型-路径步骤.md">P1-1 统一驱动接口</a></li>
+          <li><span class="id">17</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/17-P1-2任务书-A型-路径步骤.md">P1-2 基础驱动集</a></li>
         </ul>
       </div>
       <div class="doc-group">
@@ -323,6 +336,7 @@
           <li><span class="id">09</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/09-P0-4任务书-B型-原理图谱.md">P0-4 调度与 IPC</a></li>
           <li><span class="id">11</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/11-P0-5任务书-B型-原理图谱.md">P0-5 设备注册表</a></li>
           <li><span class="id">16</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/16-P1-1任务书-B型-原理图谱.md">P1-1 统一驱动接口</a></li>
+          <li><span class="id">18</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/18-P1-2任务书-B型-原理图谱.md">P1-2 基础驱动集</a></li>
         </ul>
       </div>
       <div class="doc-group">
@@ -353,7 +367,7 @@ make test
 # 手动运行（Ctrl+A 后按 X 退出 QEMU）
 make run</pre>
       <div class="note">
-        <strong>验证状态：</strong>阶段 0 五子项（P0-1～P0-5）与阶段 1 P1-1 统一驱动接口已在 Windows xPack 免安装环境（riscv-none-elf-gcc 15.2.0 + QEMU 9.2.4 + Make 4.4.1）完成全量编译与冒烟复验，零警告，<code>make test</code> 7 项断言全部通过；16550 UART 已作为真实驱动纳管，链接脚本 LOAD 段为 RX/R/RW 独立权限。
+        <strong>验证状态：</strong>阶段 0 五子项（P0-1～P0-5）与阶段 1 P1-1、P1-2 已在 Windows xPack 免安装环境（riscv-none-elf-gcc 15.2.0 + QEMU 9.2.4 + Make 4.4.1）完成全量编译与冒烟复验，零警告，<code>make test</code> 8 项断言全部通过；已纳管 16550 UART、CLINT 定时器与 RAM 回环块设备，链接脚本 LOAD 段为 RX/R/RW 独立权限。
       </div>
     </div>
   </section>
@@ -363,7 +377,7 @@ make run</pre>
 <footer>
   <div class="wrap row">
     <div>仓库：<a href="https://github.com/MedianiGray/daometa">MedianiGray/daometa</a> · Public · 默认分支 <span class="cell-code">main</span></div>
-    <div>固件版本 <span class="cell-code">0.6.0</span> · 本页由仓库 docs 目录静态托管</div>
+    <div>固件版本 <span class="cell-code">0.7.0</span> · 本页由仓库 docs 目录静态托管</div>
   </div>
 </footer>
 
