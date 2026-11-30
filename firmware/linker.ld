@@ -1,6 +1,7 @@
 /*
  * 链接脚本 —— QEMU virt (RV64)
  * DRAM 基址 0x80000000，固件加载于 0x80000000
+ * 显式 PHDRS 权限：text=RX(5)、rodata=R(4)、data/bss=RW(6)，避免 RWX LOAD 段
  */
 OUTPUT_ARCH(riscv)
 ENTRY(_start)
@@ -8,6 +9,13 @@ ENTRY(_start)
 RAM_BASE = 0x80000000;
 RAM_SIZE = 0x00100000;          /* 固件自身可用 1 MiB */
 STACK_SIZE = 0x4000;            /* 16 KiB 内核栈 */
+
+PHDRS
+{
+    text   PT_LOAD FLAGS(5);     /* PF_R=4 | PF_X=1 */
+    rodata PT_LOAD FLAGS(4);     /* PF_R=4 */
+    data   PT_LOAD FLAGS(6);     /* PF_R=4 | PF_W=2 */
+}
 
 SECTIONS
 {
@@ -17,24 +25,24 @@ SECTIONS
     .text : {
         KEEP(*(.text.boot))
         *(.text .text.*)
-    }
+    } :text
     _text_end = .;
 
-    . = ALIGN(8);
+    . = ALIGN(0x1000);
     _rodata_start = .;
     .rodata : {
         *(.rodata .rodata.*)
         *(.srodata .srodata.*)
-    }
+    } :rodata
     _rodata_end = .;
 
-    . = ALIGN(8);
+    . = ALIGN(0x1000);
     _data_start = .;
     __global_pointer$ = . + 0x800;   /* GP 相对寻址（±2 KiB）锚点 */
     .data : {
         *(.data .data.*)
         *(.sdata .sdata.*)
-    }
+    } :data
     _data_end = .;
 
     . = ALIGN(8);
@@ -43,7 +51,7 @@ SECTIONS
         *(.bss .bss.*)
         *(.sbss .sbss.*)
         *(COMMON)
-    }
+    } :data
     _bss_end = .;
 
     . = ALIGN(16);

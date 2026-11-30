@@ -8,7 +8,7 @@
 #include "mq.h"
 #include "reg.h"
 
-#define DAOMETA_VERSION     "0.5.0"
+#define DAOMETA_VERSION     "0.5.3"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 

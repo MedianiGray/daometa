@@ -147,7 +147,7 @@
     </div>
     <div class="stats">
       <div class="stat"><div class="num">5</div><div class="lab">阶段 0 子项骨架落地（P0-1～P0-5）</div></div>
-      <div class="stat"><div class="num">0.5.0</div><div class="lab">当前固件版本</div></div>
+      <div class="stat"><div class="num">0.5.3</div><div class="lab">当前固件版本（已全量复验通过）</div></div>
       <div class="stat"><div class="num">11</div><div class="lab">A/B 双版任务书与总纲日志</div></div>
     </div>
   </section>
@@ -170,7 +170,7 @@
   <!-- 模块清单 -->
   <section id="modules">
     <h2>阶段 0 落地模块</h2>
-    <p class="sec-note">自下而上分层，每层都有回收路径；自检结束回到干净态。P0-1 启动与 HAL 已在 QEMU 验证通过，其余模块代码就绪，待 Linux 工具链环境复验。</p>
+    <p class="sec-note">自下而上分层，每层都有回收路径；自检结束回到干净态。P0-1 启动与 HAL 已在 QEMU 验证通过，P0-2～P0-5 已在 xPack 工具链（riscv-none-elf-gcc 15.2.0 + QEMU 9.2.4）全量编译并冒烟复验通过，零警告。</p>
     <table>
       <colgroup><col class="c-mod"><col class="c-file"><col class="c-desc"><col class="c-mark"></colgroup>
       <thead><tr><th>层</th><th>文件</th><th>职责</th><th>干净态</th></tr></thead>
@@ -342,7 +342,7 @@ make test
 # 手动运行（Ctrl+A 后按 X 退出 QEMU）
 make run</pre>
       <div class="note">
-        <strong>验证状态：</strong>P0-1 启动与 HAL（复位、串口、定时器中断、空模式）已在 QEMU 验证通过；P0-2～P0-5 代码就绪，当前本机无 RISC-V 交叉工具链与 QEMU，编译与冒烟复验待装有工具链的 Linux 环境执行 <code>make test</code>。
+        <strong>验证状态：</strong>阶段 0 五子项（P0-1～P0-5）已在 Windows xPack 免安装环境（riscv-none-elf-gcc 15.2.0 + QEMU 9.2.4 + Make 4.4.1）完成全量编译与冒烟复验，零警告，<code>make test</code> 6 项断言全部通过；链接脚本已将 LOAD 段拆分为 RX/R/RW 独立权限。
       </div>
     </div>
   </section>
@@ -352,7 +352,7 @@ make run</pre>
 <footer>
   <div class="wrap row">
     <div>仓库：<a href="https://github.com/MedianiGray/daometa">MedianiGray/daometa</a> · Public · 默认分支 <span class="cell-code">main</span></div>
-    <div>固件版本 <span class="cell-code">0.5.0</span> · 本页由仓库 docs 目录静态托管</div>
+    <div>固件版本 <span class="cell-code">0.5.3</span> · 本页由仓库 docs 目录静态托管</div>
   </div>
 </footer>
 
