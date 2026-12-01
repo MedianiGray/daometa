@@ -13,7 +13,8 @@ ELF     := $(BUILD)/daometa.elf
 ARCH    := -march=rv64gc -mabi=lp64 -mcmodel=medany
 CFLAGS  := $(ARCH) -ffreestanding -nostdlib -nostartfiles -std=c11 \
            -Wall -Wextra -Werror -O2 -g -Ifirmware/hal -Ifirmware/mm -Ifirmware/cap \
-           -Ifirmware/task -Ifirmware/ipc -Ifirmware/dev -Ifirmware/drv -Ifirmware/bus -Ifirmware/mon
+           -Ifirmware/task -Ifirmware/ipc -Ifirmware/dev -Ifirmware/drv -Ifirmware/bus \
+           -Ifirmware/mon -Ifirmware/sync
 LDFLAGS := $(ARCH) -nostdlib -T firmware/linker.ld -Wl,--gc-sections
 
 SRCS    := firmware/boot/start.S \
@@ -30,6 +31,7 @@ SRCS    := firmware/boot/start.S \
            firmware/drv/ram_drv.c \
            firmware/bus/bus.c \
            firmware/mon/monitor.c \
+           firmware/sync/sync.c \
            firmware/kernel/main.c
 
 OBJS    := $(patsubst firmware/%,$(BUILD)/%,$(SRCS:.c=.o))
@@ -101,6 +103,12 @@ test: $(ELF)
 	   && grep -q "sched stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] preemptive scheduler (timer switch/blocking delay/reclaim)" \
 	   || { echo "[FAIL] scheduler"; exit 1; }
+	@grep -q "p17 clean" $(BUILD)/smoke.log \
+	   && grep -q "mutex no lost update: ok" $(BUILD)/smoke.log \
+	   && grep -q "sem wait/post sync: ok" $(BUILD)/smoke.log \
+	   && grep -q "sync stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] sync primitives (mutex ownership/counting semaphore/reclaim)" \
+	   || { echo "[FAIL] sync"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

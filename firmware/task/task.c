@@ -23,7 +23,8 @@ typedef struct {
     task_state_t  state;
     void         *stack_base;
     uint64_t      frame_sp;               /* 恢复该任务时的 trap frame 指针 */
-    uint64_t      wake_tick;              /* SLEEPING 到期的系统 tick */
+    uint64_t      wake_tick;              /* 时间睡眠到期的系统 tick */
+    uint64_t      wait_chan;              /* 通道阻塞标识：0=未在等待，非0=等待对象地址 */
 } task_t;
 
 static task_t   s_tasks[TASK_TABLE_SIZE];
@@ -132,6 +133,7 @@ void task_init(void)
         s_tasks[i].stack_base = NULL;
         s_tasks[i].frame_sp = 0U;
         s_tasks[i].wake_tick = 0U;
+        s_tasks[i].wait_chan = 0U;
     }
     s_used = 0U;
     s_current = TASK_INVALID;
@@ -166,6 +168,7 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->state = TASK_READY;
     t->stack_base = stack;
     t->wake_tick = 0U;
+    t->wait_chan = 0U;
     build_first_frame(t);
 
     s_used++;
@@ -234,8 +237,9 @@ void task_tick_wake(void)
 {
     uint64_t now = hal_get_tick();
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        /* 仅时间睡眠（wait_chan==0）按 tick 唤醒；通道阻塞由 task_wake_channel 唤醒 */
         if (s_tasks[i].used && s_tasks[i].state == TASK_SLEEPING &&
-            s_tasks[i].wake_tick <= now) {
+            s_tasks[i].wait_chan == 0U && s_tasks[i].wake_tick <= now) {
             s_tasks[i].state = TASK_READY;
         }
     }
@@ -313,8 +317,38 @@ void task_delay(uint32_t ticks)
         return;
     }
     s_tasks[cur].state = TASK_SLEEPING;
+    s_tasks[cur].wait_chan = 0U;
     s_tasks[cur].wake_tick = hal_get_tick() + ticks;
     __asm__ volatile("ecall");                /* 立即让出，到期唤醒后回到这里 */
+}
+
+/*
+ * 在等待通道上阻塞：调用者已在关中断临界区。
+ * 标记 SLEEPING + wait_chan 后 ecall 让出；被唤醒、重新调度回到此处时，
+ * frame 保存的 mstatus 仍是关中断，故 while 复检条件依旧原子。
+ */
+void task_block_on(uint64_t chan)
+{
+    int cur = s_current;
+    if (cur < 0) {
+        return;
+    }
+    s_tasks[cur].state = TASK_SLEEPING;
+    s_tasks[cur].wait_chan = chan;
+    __asm__ volatile("ecall");
+    s_tasks[cur].wait_chan = 0U;
+}
+
+/* 唤醒同一等待通道上的所有阻塞任务（调用者在关中断临界区） */
+void task_wake_channel(uint64_t chan)
+{
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && s_tasks[i].state == TASK_SLEEPING &&
+            s_tasks[i].wait_chan == chan) {
+            s_tasks[i].wait_chan = 0U;
+            s_tasks[i].state = TASK_READY;
+        }
+    }
 }
 
 /* 创建内部 idle 任务（静态栈，不计入普通任务计数 s_used） */

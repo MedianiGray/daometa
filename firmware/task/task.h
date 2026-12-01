@@ -83,7 +83,11 @@ void     task_reclaim_pending(void);
 
 /* 由 trap 处理调用：当前 frame 指针传入，返回应恢复的目标 frame 指针 */
 uint64_t task_schedule(uint64_t current_frame);
-void     task_tick_wake(void);     /* 检查并唤醒到期的睡眠任务 */
+void     task_tick_wake(void);     /* 检查并唤醒到期的时间睡眠任务 */
+
+/* 等待通道阻塞/唤醒（供同步原语使用，调用者在关中断临界区） */
+void     task_block_on(uint64_t chan);
+void     task_wake_channel(uint64_t chan);
 
 task_state_t task_state_of(int tid);
 int      task_current(void);

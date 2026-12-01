@@ -12,8 +12,9 @@
 #include "ram_drv.h"
 #include "bus.h"
 #include "monitor.h"
+#include "sync.h"
 
-#define DAOMETA_VERSION     "1.1.0"
+#define DAOMETA_VERSION     "1.2.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -569,6 +570,75 @@ static void selftest_scheduling(void)
     }
 }
 
+/* P1-7 同步原语：互斥锁消除抢占竞态、计数信号量做任务间同步 */
+static mutex_t s_mtx;
+static sem_t   s_sem;
+static volatile int s_locked_counter;
+static volatile int s_sem_steps;
+
+#define MUTEX_ROUNDS 5
+#define SEM_STEPS    3
+
+static void mutex_worker(void *arg)
+{
+    int rounds = (int)(int64_t)arg;
+    for (int i = 0; i < rounds; i++) {
+        mutex_lock(&s_mtx);
+        int v = s_locked_counter;
+        hal_delay_ms(20);                     /* 持锁忙等，制造被抢占窗口 */
+        s_locked_counter = v + 1;
+        mutex_unlock(&s_mtx);
+    }
+}
+
+static void sem_sender(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < SEM_STEPS; i++) {
+        hal_delay_ms(150);
+        sem_post(&s_sem);
+    }
+}
+
+static void sem_receiver(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < SEM_STEPS; i++) {
+        sem_wait(&s_sem);                     /* 无资源则阻塞，post 后唤醒 */
+        s_sem_steps++;
+    }
+}
+
+static void selftest_sync(void)
+{
+    task_init();
+    mutex_init(&s_mtx);
+    sem_init(&s_sem, 0, 0);
+    s_locked_counter = 0;
+    s_sem_steps = 0;
+
+    int t1 = task_create(mutex_worker, (void *)(int64_t)MUTEX_ROUNDS, 1U, -1);
+    int t2 = task_create(mutex_worker, (void *)(int64_t)MUTEX_ROUNDS, 1U, -1);
+    int t3 = task_create(sem_sender, NULL, 1U, -1);
+    int t4 = task_create(sem_receiver, NULL, 1U, -1);
+    print_check("sync four tasks created: ",
+                t1 >= 0 && t2 >= 0 && t3 >= 0 && t4 >= 0);
+
+    task_run();
+
+    /* 两任务各加 5 次，锁保护下无丢失更新，最终恰为 10 */
+    print_check("mutex no lost update: ", s_locked_counter == (2 * MUTEX_ROUNDS));
+    print_check("sem wait/post sync: ", s_sem_steps == SEM_STEPS);
+    print_check("sync all exited: ", task_is_clean());
+    print_check("sync stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p17 clean\n");
+    } else {
+        hal_uart_puts("p17 LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -584,6 +654,7 @@ void main(void)
     selftest_bus();
     selftest_monitor();
     selftest_scheduling();
+    selftest_sync();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");
