@@ -34,6 +34,7 @@ typedef struct {
     uint32_t      slice_ticks;            /* 配置的时间片，0=沿用全局默认 */
     uint32_t      slice_left;             /* 本片剩余 tick，0=已用尽/未装载 */
     uint64_t      slice_tick;             /* 上次记账的系统 tick（只对运行时间计费） */
+    uint64_t      run_ticks;              /* 累计实际占用 CPU 的 tick（不含睡眠/被抢占） */
     int           q_next;                 /* 等待队列后继槽位，-1 为队尾 */
 } task_t;
 
@@ -53,6 +54,10 @@ static uint32_t s_slice_default = 1U;
 static uint64_t s_switches;
 static uint64_t s_preempts;
 static uint64_t s_slice_expire;
+
+/* 采样窗口基线：snapshot 时把当时累计抄进来，since 取差值 */
+static uint64_t s_run_base[TASK_TABLE_SIZE];
+static uint64_t s_run_base_total;
 static uint64_t s_idle_ctx[14];           /* 内核 callee-saved 上下文 */
 
 /* 内部 idle 任务的静态栈（内核设施，不占 pmm 页），16 字节对齐 */
@@ -153,6 +158,14 @@ static bool slice_consume(task_t *t, uint64_t now)
     }
     uint64_t delta = now - t->slice_tick;
     t->slice_tick = now;
+    /*
+     * 这里累加 CPU 时间：delta 是「自上次结账以来本任务真正在 RUNNING 的时长」，
+     * 因为离开 CPU 时 slice_tick 会被推平。必须放在所有提前返回之前——
+     * 切片刚好用尽那一次同样是一段真实的运行时间，漏掉就会少记。
+     */
+    if (!t->is_idle) {
+        t->run_ticks += delta;
+    }
     if (t->slice_left == 0U) {
         return true;
     }
@@ -237,12 +250,15 @@ void task_init(void)
         s_tasks[i].slice_ticks = 0U;
         s_tasks[i].slice_left = 0U;
         s_tasks[i].slice_tick = 0U;
+        s_tasks[i].run_ticks = 0U;
         s_tasks[i].q_next = TASK_INVALID;
+        s_run_base[i] = 0U;
     }
     s_used = 0U;
     s_switches = 0U;
     s_preempts = 0U;
     s_slice_expire = 0U;
+    s_run_base_total = 0U;
     s_current = TASK_INVALID;
     s_reclaim_n = 0U;
     s_idle_tid = TASK_INVALID;
@@ -288,6 +304,7 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->slice_ticks = 0U;                     /* 默认沿用全局；要改走 task_set_slice */
     t->slice_left = 0U;
     t->slice_tick = 0U;
+    t->run_ticks = 0U;                       /* 槽位复用必须从 0 起，不能带着上一个任务的账 */
     build_first_frame(t);
 
     s_used++;
@@ -460,6 +477,9 @@ void task_exit_current(void)
         hal_irq_enable();
         return;
     }
+
+    /* 退出前结清本次运行的最后一段，否则「上次记账到退出」这段时间会丢账 */
+    (void)slice_consume(&s_tasks[prev], hal_get_tick());
 
     s_tasks[prev].state = TASK_EXITED;
     s_tasks[prev].used = false;
@@ -1081,6 +1101,69 @@ uint64_t task_slice_expire_count(void)
     return s_slice_expire;
 }
 
+/* ---- CPU 时间统计与采样窗口 ---- */
+
+uint64_t task_run_ticks(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t) || t->is_idle) {
+        return 0U;
+    }
+    return t->run_ticks;
+}
+
+uint64_t task_run_ticks_since(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t) || t->is_idle) {
+        return 0U;
+    }
+    if (t->run_ticks <= s_run_base[tid]) {
+        return 0U;
+    }
+    return t->run_ticks - s_run_base[tid];
+}
+
+uint64_t task_run_ticks_total(void)
+{
+    uint64_t sum = 0U;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && !s_tasks[i].is_idle) {
+            sum += s_tasks[i].run_ticks;
+        }
+    }
+    return sum;
+}
+
+uint64_t task_run_ticks_total_since(void)
+{
+    uint64_t sum = task_run_ticks_total();
+    return (sum <= s_run_base_total) ? 0U : (sum - s_run_base_total);
+}
+
+void task_stats_snapshot(void)
+{
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        s_run_base[i] = s_tasks[i].run_ticks;
+    }
+    s_run_base_total = task_run_ticks_total();
+}
+
+void task_stats_reset(void)
+{
+    /* 关中断：正在跑的任务可能恰好被 tick 记账，逐字段清零不能被打断 */
+    hal_irq_disable();
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        s_tasks[i].run_ticks = 0U;
+        s_run_base[i] = 0U;
+    }
+    s_run_base_total = 0U;
+    s_switches = 0U;
+    s_preempts = 0U;
+    s_slice_expire = 0U;
+    hal_irq_enable();
+}
+
 /* 创建内部 idle 任务（静态栈，不计入普通任务计数 s_used）。
    已存在则复用槽位并重建首帧，支持多次 task_run（分阶段自检）。 */
 static void create_idle(void)
@@ -1107,6 +1190,7 @@ static void create_idle(void)
     t->slice_ticks = 0U;
     t->slice_left = 0U;
     t->slice_tick = 0U;
+    t->run_ticks = 0U;
 
     uint64_t top = (uint64_t)s_idle_stack + STACK_BYTES;
     uint64_t *f = (uint64_t *)(top - TF_BYTES);

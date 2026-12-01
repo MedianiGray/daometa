@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.10.0"
+#define DAOMETA_VERSION     "1.11.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -1924,6 +1924,135 @@ static void selftest_slice(void)
     }
 }
 
+/* ============ 第 21 项：CPU 时间统计与采样窗口 ============ */
+
+static uint64_t s_st_sleeper_delta;
+static uint64_t s_st_busy_val;
+static uint64_t s_st_win_self;
+static uint64_t s_st_win_total;
+static uint64_t s_st_reset_before;
+static uint64_t s_st_reset_after;
+static uint64_t s_st_rebase;
+
+/* 空转 n 个 tick，期间只做无副作用的指令，保证时间真的花在本任务上 */
+static void st_busy(uint32_t n)
+{
+    uint64_t t0 = hal_get_tick();
+    while ((hal_get_tick() - t0) < (uint64_t)n) {
+        __asm__ volatile("nop");
+    }
+}
+
+/* 段一：睡 4 tick 的任务，其 CPU 时间不应跟着墙钟涨 */
+static void st_sleeper(void *arg)
+{
+    (void)arg;
+    uint64_t before = task_run_ticks(task_current());
+    task_delay(4U);
+    s_st_sleeper_delta = task_run_ticks(task_current()) - before;
+}
+
+/* 段一陪跑：整段都在跑，CPU 时间应接近墙钟 */
+static void st_busy_task(void *arg)
+{
+    (void)arg;
+    st_busy(5U);
+    s_st_busy_val = task_run_ticks(task_current());
+}
+
+/* 段二：快照之后的窗口应覆盖这一段的 CPU 时间，且不含 idle */
+static void st_window(void *arg)
+{
+    (void)arg;
+    st_busy(5U);
+    s_st_win_self = task_run_ticks_since(task_current());
+    s_st_win_total = task_run_ticks_total_since();
+}
+
+/* 段三：清零应把累计归零 */
+static void st_reset_demo(void *arg)
+{
+    (void)arg;
+    st_busy(3U);
+    s_st_reset_before = task_run_ticks(task_current());
+    task_stats_reset();
+    s_st_reset_after = task_run_ticks(task_current());
+}
+
+/* 段四：中途再快照一次，增量只覆盖后半段 */
+static void st_double(void *arg)
+{
+    (void)arg;
+    st_busy(3U);
+    task_stats_snapshot();
+    st_busy(3U);
+    s_st_rebase = task_run_ticks_since(task_current());
+}
+
+static void selftest_stats(void)
+{
+    /* 段一：睡眠不计 CPU 时间 */
+    task_init();
+    int sl = task_create(st_sleeper, NULL, 3U, -1);
+    int bu = task_create(st_busy_task, NULL, 2U, -1);
+    print_check("stats tasks created: ", sl >= 0 && bu >= 0);
+    task_run();
+    hal_uart_puts("stats sleeper delta: ");
+    q_print_dec((uint32_t)s_st_sleeper_delta);
+    hal_uart_puts("  busy cpu: ");
+    q_print_dec((uint32_t)s_st_busy_val);
+    hal_uart_putc('\n');
+    print_check("stats sleep not charged: ", s_st_sleeper_delta <= 1U);
+    print_check("stats busy time counted: ", s_st_busy_val >= 3U);
+
+    /* 段二：采样窗口 */
+    task_init();
+    int w = task_create(st_window, NULL, 3U, -1);
+    print_check("stats window task created: ", w >= 0);
+    task_stats_snapshot();                      /* 起点：全为 0 */
+    task_run();
+    hal_uart_puts("stats window self/total: ");
+    q_print_dec((uint32_t)s_st_win_self);
+    hal_uart_putc('/');
+    q_print_dec((uint32_t)s_st_win_total);
+    hal_uart_putc('\n');
+    print_check("stats window tracks cpu: ",
+                s_st_win_self >= 4U && s_st_win_self <= 6U &&
+                s_st_win_total >= 4U && s_st_win_total <= 6U);
+
+    /* 段三：清零 */
+    task_init();
+    int rs = task_create(st_reset_demo, NULL, 3U, -1);
+    print_check("stats reset task created: ", rs >= 0);
+    task_run();
+    hal_uart_puts("stats reset: ");
+    q_print_dec((uint32_t)s_st_reset_before);
+    hal_uart_puts(" -> ");
+    q_print_dec((uint32_t)s_st_reset_after);
+    hal_uart_putc('\n');
+    print_check("stats reset clears counters: ",
+                s_st_reset_before >= 2U && s_st_reset_after == 0U);
+
+    /* 段四：中途重新快照，增量只看后半段 */
+    task_init();
+    int d = task_create(st_double, NULL, 3U, -1);
+    print_check("stats rebase task created: ", d >= 0);
+    task_run();
+    hal_uart_puts("stats rebase: ");
+    q_print_dec((uint32_t)s_st_rebase);
+    hal_uart_putc('\n');
+    print_check("stats snapshot re-based: ", s_st_rebase >= 2U && s_st_rebase <= 4U);
+
+    print_check("stats all exited: ", task_is_clean());
+    print_check("stats stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p116 clean\n");
+    } else {
+        hal_uart_puts("p116 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -2012,6 +2141,7 @@ void main(void)
     selftest_deadlock();
     selftest_rwbarrier();
     selftest_slice();
+    selftest_stats();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

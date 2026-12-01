@@ -164,6 +164,23 @@ uint64_t task_switch_count(void);          /* 真正发生上下文切换的次�
 uint64_t task_preempt_count(void);         /* 被更高优先级就绪任务顶掉的次数 */
 uint64_t task_slice_expire_count(void);    /* 切片用尽导致同级轮转的次数 */
 
+/*
+ * CPU 时间统计
+ *
+ * run_ticks 只累计「任务实际处于 RUNNING 并被 tick 记账」的时长：睡眠、阻塞、
+ * 被抢占的时间都不计入，因此它量的是 CPU 时间而不是墙钟时间。idle 不参与
+ * （它只在无普通任务可跑时占 CPU，计入会污染总量）。
+ *
+ * 采样窗口用「快照 + 增量」表达：snapshot 把当前累计存为基线，since 取相对
+ * 基线的差值。重复 snapshot 即重新起算窗口，不需要额外的清零动作。
+ */
+uint64_t task_run_ticks(int tid);           /* 该任务累计 CPU tick；无效句柄为 0 */
+uint64_t task_run_ticks_since(int tid);     /* 自最近一次快照以来的增量 */
+uint64_t task_run_ticks_total(void);        /* 所有普通任务累计之和 */
+uint64_t task_run_ticks_total_since(void);  /* 总量自最近一次快照以来的增量 */
+void     task_stats_snapshot(void);         /* 把当前累计设为基线 */
+void     task_stats_reset(void);            /* 清零全部累计与基线 */
+
 task_state_t task_state_of(int tid);
 int      task_current(void);
 size_t   task_count(void);

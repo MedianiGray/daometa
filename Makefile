@@ -9,8 +9,8 @@ SIZE    := $(CROSS)size
 
 BUILD   := build
 GDB_PORT ?= 1234
-SMOKE_LIMIT ?= 30
-DONE_MARK ?= p115 clean
+SMOKE_LIMIT ?= 32
+DONE_MARK ?= p116 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -212,6 +212,15 @@ test: $(ELF)
 	   && echo "[PASS] configurable time slice (per-task quantum/full-quantum run/kept on preempt/" \
 	   && echo "       reloaded on yield/expire rotation/bounds)" \
 	   || { echo "[FAIL] time-slice"; exit 1; }
+	@grep -q "p116 clean" $(BUILD)/smoke.log \
+	   && grep -q "stats sleep not charged: ok" $(BUILD)/smoke.log \
+	   && grep -q "stats busy time counted: ok" $(BUILD)/smoke.log \
+	   && grep -q "stats window tracks cpu: ok" $(BUILD)/smoke.log \
+	   && grep -q "stats snapshot re-based: ok" $(BUILD)/smoke.log \
+	   && grep -q "stats reset clears counters: ok" $(BUILD)/smoke.log \
+	   && grep -q "stats stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] cpu time accounting (sleep excluded/busy counted/window/rebase/reset)" \
+	   || { echo "[FAIL] cpu-stats"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
