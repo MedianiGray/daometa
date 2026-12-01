@@ -9,8 +9,8 @@ SIZE    := $(CROSS)size
 
 BUILD   := build
 GDB_PORT ?= 1234
-SMOKE_LIMIT ?= 46
-DONE_MARK ?= p119 clean
+SMOKE_LIMIT ?= 60
+DONE_MARK ?= p120 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -249,6 +249,14 @@ test: $(ELF)
 	   && echo "[PASS] wake-up boost (off keeps full/halved on wake/re-armed/" \
 	   && echo "       busy untouched/stacks back)" \
 	   || { echo "[FAIL] wake-boost"; exit 1; }
+	@grep -q "p120 clean" $(BUILD)/smoke.log \
+	   && grep -q "auto quiet when alone: ok" $(BUILD)/smoke.log \
+	   && grep -q "auto boosts io under contention: ok" $(BUILD)/smoke.log \
+	   && grep -q "auto leaves cpu peer alone: ok" $(BUILD)/smoke.log \
+	   && grep -q "always boosts even alone: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] automatic boost (alone stays quiet/io halved under contention/" \
+	   && echo "       cpu peer untouched/always mode boosts alone)" \
+	   || { echo "[FAIL] auto-boost"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

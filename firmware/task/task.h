@@ -227,8 +227,26 @@ uint32_t task_slice_len(int tid);           /* 本次装载的实际片长（含
  * 默认关闭：它缩短的是片长，如果任务其实不阻塞也不会触发，但一旦触发就会让
  * 片长序列变成 4/8/4/8 这种交替，排查调度问题时必须先知道它在开。
  */
-void     task_wait_boost_set(bool on);
-bool     task_wait_boost_get(void);
+typedef enum {
+    TASK_BOOST_OFF = 0,      /* 关闭 */
+    TASK_BOOST_ALWAYS = 1,   /* 只要醒来就给 */
+    TASK_BOOST_AUTO = 2      /* 只在「确实在等、且同级有竞争」时给 */
+} task_boost_mode_t;
+
+/*
+ * 自动档的判据（两版合成一条策略）
+ *
+ * 1.13.0 能判「这个任务主要在等」，1.14.0 能给「醒来首片减半」，但中间缺一个
+ * 决断：谁该被补贴。自动档把两条接起来——**任务被判为 IO 型（等不短于跑）
+ * 且同级存在竞争者**，才在醒来首片减半。
+ *
+ * 为什么要加「同级有竞争」这道门：单任务场景下没人跟它抢 CPU，减半只是让它
+ * 多切一次片、多一次上下文切换，纯属噪声。补贴的价值只在有人排队时才成立。
+ */
+void     task_boost_mode_set(task_boost_mode_t mode);
+task_boost_mode_t task_boost_mode_get(void);
+void     task_wait_boost_set(bool on);      /* 兼容写法：true=ALWAYS，false=OFF */
+bool     task_wait_boost_get(void);         /* 任一非关档开启即为真 */
 uint64_t task_wait_boost_count(void);       /* 补贴实际生效的次数 */
 
 task_state_t task_state_of(int tid);

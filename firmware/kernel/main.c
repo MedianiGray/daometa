@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.14.0"
+#define DAOMETA_VERSION     "1.15.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -2384,6 +2384,99 @@ static void selftest_boost(void)
     }
 }
 
+/* ============ 第 25 项：自动补贴——判据与竞争门 ============ */
+
+static uint32_t s_ba_alone;
+static uint32_t s_ba_io;
+static uint32_t s_ba_cpu;
+static uint32_t s_ba_always;
+
+static void ba_sleep_once(void *arg)
+{
+    (void)arg;
+    task_delay(3U);
+    s_ba_alone = task_slice_len(task_current());
+}
+
+static void ba_io_peer(void *arg)
+{
+    (void)arg;
+    task_delay(3U);
+    s_ba_io = task_slice_len(task_current());
+}
+
+static void ba_cpu_peer(void *arg)
+{
+    (void)arg;
+    st_busy(10U);                            /* 撑到 IO 任务醒来之后才退 */
+    s_ba_cpu = task_slice_len(task_current());
+}
+
+static void ba_always_alone(void *arg)
+{
+    (void)arg;
+    task_delay(3U);
+    s_ba_always = task_slice_len(task_current());
+}
+
+static void selftest_boost_auto(void)
+{
+    /* 段一：自动档 + 单任务——没有竞争者，不该给短片 */
+    task_init();
+    task_boost_mode_set(TASK_BOOST_AUTO);
+    int a = task_create(ba_sleep_once, NULL, 3U, -1);
+    print_check("auto alone task created: ", a >= 0);
+    task_set_slice(a, 8U);
+    task_run();
+    hal_uart_puts("boost auto alone: slice ");
+    q_print_dec(s_ba_alone);
+    hal_uart_putc('\n');
+    print_check("auto quiet when alone: ", s_ba_alone == 8U);
+
+    /* 段二：自动档 + 两个同级——IO 的给短片，纯 CPU 的不给 */
+    task_init();
+    task_boost_mode_set(TASK_BOOST_AUTO);
+    int io = task_create(ba_io_peer, NULL, 3U, -1);
+    int cp = task_create(ba_cpu_peer, NULL, 3U, -1);
+    print_check("auto peer tasks created: ", io >= 0 && cp >= 0);
+    if (io >= 0) {
+        task_set_slice(io, 8U);
+    }
+    if (cp >= 0) {
+        task_set_slice(cp, 8U);
+    }
+    task_run();
+    hal_uart_puts("boost auto peers: io ");
+    q_print_dec(s_ba_io);
+    hal_uart_puts(" cpu ");
+    q_print_dec(s_ba_cpu);
+    hal_uart_putc('\n');
+    print_check("auto boosts io under contention: ", s_ba_io == 4U);
+    print_check("auto leaves cpu peer alone: ", s_ba_cpu == 8U);
+
+    /* 段三：同一场景换常开档——单任务也给，证明段一的抑制确实来自竞争门 */
+    task_init();
+    task_boost_mode_set(TASK_BOOST_ALWAYS);
+    int b = task_create(ba_always_alone, NULL, 3U, -1);
+    print_check("always alone task created: ", b >= 0);
+    task_set_slice(b, 8U);
+    task_run();
+    hal_uart_puts("boost always alone: slice ");
+    q_print_dec(s_ba_always);
+    hal_uart_putc('\n');
+    print_check("always boosts even alone: ", s_ba_always == 4U);
+
+    task_boost_mode_set(TASK_BOOST_OFF);
+    print_check("auto boost all exited: ", task_is_clean());
+    print_check("auto boost stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p120 clean\n");
+    } else {
+        hal_uart_puts("p120 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -2476,6 +2569,7 @@ void main(void)
     selftest_adaptive();
     selftest_waitstats();
     selftest_boost();
+    selftest_boost_auto();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

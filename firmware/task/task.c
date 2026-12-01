@@ -68,8 +68,8 @@ static uint64_t s_wait_base_total;
 /* 自适应时间片开关：默认关闭，开启后同级按 CPU 时间补差 */
 static bool     s_adaptive_slice;
 
-/* 唤醒补贴开关与计数：默认关闭，开启后醒来首片减半 */
-static bool     s_boost_on;
+/* 唤醒补贴档位与计数：默认关闭，开启后醒来首片减半 */
+static task_boost_mode_t s_boost_mode;
 static uint64_t s_boost_applied;
 static uint64_t s_idle_ctx[14];           /* 内核 callee-saved 上下文 */
 
@@ -198,12 +198,39 @@ static uint32_t adapt_slice(const task_t *t, uint32_t base)
 }
 
 /* 装载整片：切片归位，记账时刻对齐到此刻 */
+/*
+ * 补贴是否适用于这个任务。三档里 AUTO 要看两件事：它是不是真的在等
+ * （等不短于跑），以及同级有没有别的任务在竞争。
+ */
+static bool boost_applies(const task_t *t)
+{
+    if (s_boost_mode == TASK_BOOST_OFF) {
+        return false;
+    }
+    if (s_boost_mode == TASK_BOOST_ALWAYS) {
+        return true;
+    }
+    /* AUTO */
+    uint64_t extra = (t->wait_start != 0U) ? (hal_get_tick() - t->wait_start) : 0U;
+    uint64_t w = t->wait_ticks + extra;
+    if (w == 0U || w < t->run_ticks) {
+        return false;                        /* 没等过，或跑得比等得多 */
+    }
+    uint32_t peers = 0U;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && !s_tasks[i].is_idle && s_tasks[i].prio == t->prio) {
+            peers++;
+        }
+    }
+    return peers >= 2U;                      /* 独占 CPU 时补贴没有收益 */
+}
+
 static void slice_load(task_t *t, uint64_t now)
 {
     uint32_t len = adapt_slice(t, eff_slice(t));
     if (t->boost_pending) {
         t->boost_pending = false;             /* 每次醒来只补贴一次 */
-        if (s_boost_on && len > 1U) {
+        if (boost_applies(t) && len > 1U) {
             len /= 2U;                        /* 首片取半，快速响应后回去等 */
             s_boost_applied++;
         }
@@ -565,7 +592,7 @@ uint64_t task_schedule(uint64_t current_frame)
     s_tasks[next].state = TASK_RUNNING;
     if (s_tasks[next].slice_left == 0U) {
         slice_load(&s_tasks[next], now);     /* 首次运行，或主动让出后重新起算 */
-    } else if (s_tasks[next].boost_pending && s_boost_on) {
+    } else if (s_tasks[next].boost_pending && boost_applies(&s_tasks[next])) {
         /*
          * 刚脱离阻塞又带补贴标记：此时不能沿用剩余额度。任务在阻塞前剩下的那点
          * 额度是「被打断的旧片」，醒来的第一件事应该是快速响应，给它一个全新的
@@ -1315,11 +1342,14 @@ bool task_is_io_bound(int tid)
 
 /* ---- 唤醒补贴 ---- */
 
-void task_wait_boost_set(bool on)
+void task_boost_mode_set(task_boost_mode_t mode)
 {
+    if (mode != TASK_BOOST_OFF && mode != TASK_BOOST_ALWAYS && mode != TASK_BOOST_AUTO) {
+        return;
+    }
     hal_irq_disable();
-    s_boost_on = on;
-    if (!on) {
+    s_boost_mode = mode;
+    if (mode == TASK_BOOST_OFF) {
         /* 关闭时把待补贴标记全部清掉，避免开关来回拨留下半片残留 */
         for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
             s_tasks[i].boost_pending = false;
@@ -1328,9 +1358,19 @@ void task_wait_boost_set(bool on)
     hal_irq_enable();
 }
 
+void task_wait_boost_set(bool on)
+{
+    task_boost_mode_set(on ? TASK_BOOST_ALWAYS : TASK_BOOST_OFF);
+}
+
+task_boost_mode_t task_boost_mode_get(void)
+{
+    return s_boost_mode;
+}
+
 bool task_wait_boost_get(void)
 {
-    return s_boost_on;
+    return s_boost_mode != TASK_BOOST_OFF;
 }
 
 uint64_t task_wait_boost_count(void)

@@ -106,23 +106,23 @@
       <span>RV64GC</span><span>M 模式</span><span>QEMU virt</span><span>freestanding C11</span><span>零运行时依赖</span>
     </div>
     <div class="figures">
-      <div class="fig"><b>24</b><span>落地子项</span></div>
-      <div class="fig"><b>1.14.0</b><span>固件版本</span></div>
-      <div class="fig"><b>24</b><span>自检断言</span></div>
-      <div class="fig"><b>217</b><span>通过条目</span></div>
+      <div class="fig"><b>25</b><span>落地子项</span></div>
+      <div class="fig"><b>1.15.0</b><span>固件版本</span></div>
+      <div class="fig"><b>25</b><span>自检断言</span></div>
+      <div class="fig"><b>226</b><span>通过条目</span></div>
     </div>
   </section>
 
   <section id="modules">
-    <h2>已落地模块<em>P0-1～P0-5 / P1-1～P1-19</em></h2>
+    <h2>已落地模块<em>P0-1～P0-5 / P1-1～P1-20</em></h2>
     <p class="note">每项都有回收路径，自检结束回到干净态。</p>
     <div class="group">
       <span class="glabel">阶段 0 · 裸机核心（5 项）</span>
       <span class="chip">启动与 HAL</span><span class="chip">物理内存</span><span class="chip">能力模型</span><span class="chip">调度与 IPC</span><span class="chip">设备注册表</span>
     </div>
     <div class="group">
-      <span class="glabel">阶段 1 · 驱动框架与基础服务（19 项）</span>
-      <span class="chip">统一驱动接口</span><span class="chip">基础驱动集</span><span class="chip">平台总线</span><span class="chip">元监控器</span><span class="chip">协作式轮转</span><span class="chip">抢占式调度</span><span class="chip">同步原语</span><span class="chip">优先级调度</span><span class="chip">超时等待</span><span class="chip">优先级天花板</span><span class="chip">条件变量与递归锁</span><span class="chip">显式等待队列</span><span class="chip">死锁检测</span><span class="chip">读写锁与屏障</span><span class="chip">可配置时间片</span><span class="chip">CPU 时间统计</span><span class="chip">自适应片长</span><span class="chip">阻塞时长统计</span><span class="chip now">唤醒补贴</span>
+      <span class="glabel">阶段 1 · 驱动框架与基础服务（20 项）</span>
+      <span class="chip">统一驱动接口</span><span class="chip">基础驱动集</span><span class="chip">平台总线</span><span class="chip">元监控器</span><span class="chip">协作式轮转</span><span class="chip">抢占式调度</span><span class="chip">同步原语</span><span class="chip">优先级调度</span><span class="chip">超时等待</span><span class="chip">优先级天花板</span><span class="chip">条件变量与递归锁</span><span class="chip">显式等待队列</span><span class="chip">死锁检测</span><span class="chip">读写锁与屏障</span><span class="chip">可配置时间片</span><span class="chip">CPU 时间统计</span><span class="chip">自适应片长</span><span class="chip">阻塞时长统计</span><span class="chip">唤醒补贴</span><span class="chip now">自动补贴</span>
     </div>
   </section>
 
@@ -131,19 +131,19 @@
     <div class="bar">
       <span class="seg done"></span><span class="seg doing"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span>
     </div>
-    <p class="note" style="margin:0">阶段 0 已通过（0.5.3）· 阶段 1 十九项落地，仅编译服务因条件不齐挂起 · 阶段 2～5 未开始</p>
+    <p class="note" style="margin:0">阶段 0 已通过（0.5.3）· 阶段 1 二十项落地，仅编译服务因条件不齐挂起 · 阶段 2～5 未开始</p>
   </section>
 
   <section id="docs">
     <h2>文档<em>每子项 A / B 双版</em></h2>
     <div class="rows">
+      <div class="row"><span class="id">54 / 55</span><span>P1-20 自动补贴</span><span class="st">1.15.0</span></div>
       <div class="row"><span class="id">52 / 53</span><span>P1-19 唤醒补贴</span><span class="st">1.14.0</span></div>
       <div class="row"><span class="id">50 / 51</span><span>P1-18 阻塞时长统计</span><span class="st">1.13.0</span></div>
-      <div class="row"><span class="id">48 / 49</span><span>P1-17 自适应时间片</span><span class="st">1.12.0</span></div>
       <div class="row"><span class="id">00 / 01</span><span>项目总纲 · 版本演进日志</span><span class="st">随提交</span></div>
     </div>
     <details>
-      <summary>全部 48 份任务书</summary>
+      <summary>全部 50 份任务书</summary>
       <div class="all">
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/02-P0-1任务书-A型-路径步骤.md"><i>02</i>P0-1 A · 启动与 HAL</a>
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/03-P0-1任务书-B型-原理图谱.md"><i>03</i>P0-1 B · 启动与 HAL</a>
@@ -193,6 +193,8 @@
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/51-P1-18任务书-B型-原理图谱.md"><i>51</i>P1-18 B · 阻塞时长统计</a>
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/52-P1-19任务书-A型-路径步骤.md"><i>52</i>P1-19 A · 唤醒补贴</a>
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/53-P1-19任务书-B型-原理图谱.md"><i>53</i>P1-19 B · 唤醒补贴</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/54-P1-20任务书-A型-路径步骤.md"><i>54</i>P1-20 A · 自动补贴</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/55-P1-20任务书-B型-原理图谱.md"><i>55</i>P1-20 B · 自动补贴</a>
       </div>
     </details>
   </section>
@@ -200,9 +202,9 @@
   <section id="repro">
     <h2>构建与复现</h2>
     <div class="cmd"><span>make</span>        <i># 构建</i>
-<span>make test</span>   <i># 冒烟测试（24 项断言）</i>
+<span>make test</span>   <i># 冒烟测试（25 项断言）</i>
 <span>make run</span>    <i># 运行，Ctrl+A 再按 X 退出</i></div>
-    <p class="note" style="margin:10px 0 0">riscv-none-elf-gcc 14.2 + QEMU 9.2.4，链接基址 0x80000000。全量 24 项 / 217 条 ok / 约 23.7 秒；text 44518 · data 16 · bss 10816；编译与静态分析零告警。</p>
+    <p class="note" style="margin:10px 0 0">riscv-none-elf-gcc 14.2 + QEMU 9.2.4，链接基址 0x80000000。全量 25 项 / 226 条 ok / 约 24.8 秒；text 44742 · data 16 · bss 10816；编译与静态分析零告警。</p>
   </section>
 
 </main>
@@ -210,7 +212,7 @@
 <footer>
   <div class="wrap row2">
     <div><span><a href="https://github.com/MedianiGray/daometa">MedianiGray/daometa</a> · Public · main</span></div>
-    <div><span>固件 1.14.0 · docs 目录静态托管</span></div>
+    <div><span>固件 1.15.0 · docs 目录静态托管</span></div>
   </div>
 </footer>
 
