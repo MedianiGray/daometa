@@ -35,6 +35,7 @@ typedef struct {
     uint32_t      slice_left;             /* 本片剩余 tick，0=已用尽/未装载 */
     uint64_t      slice_tick;             /* 上次记账的系统 tick（只对运行时间计费） */
     uint64_t      run_ticks;              /* 累计实际占用 CPU 的 tick（不含睡眠/被抢占） */
+    uint32_t      slice_len;              /* 本次装载的实际片长（补差调整后的值） */
     int           q_next;                 /* 等待队列后继槽位，-1 为队尾 */
 } task_t;
 
@@ -58,6 +59,9 @@ static uint64_t s_slice_expire;
 /* 采样窗口基线：snapshot 时把当时累计抄进来，since 取差值 */
 static uint64_t s_run_base[TASK_TABLE_SIZE];
 static uint64_t s_run_base_total;
+
+/* 自适应时间片开关：默认关闭，开启后同级按 CPU 时间补差 */
+static bool     s_adaptive_slice;
 static uint64_t s_idle_ctx[14];           /* 内核 callee-saved 上下文 */
 
 /* 内部 idle 任务的静态栈（内核设施，不占 pmm 页），16 字节对齐 */
@@ -139,10 +143,56 @@ static uint32_t eff_slice(const task_t *t)
     return v;
 }
 
+/*
+ * 同级补差：把片长向「同级配置片长的平均」缓慢推进，削峰填谷。
+ *
+ * 首版按「累计 CPU 时间超过平均两倍才减半」判，问题是阈值太粗——片长 8 与 1
+ * 的两个任务，A 的 CPU 时间一直在平均的 1.5~1.8 倍之间，永远触发不了，等于没生效。
+ * 改成直接对配置片长的平均收敛：每次装载最多移动 2 格，天然不会抖动，也不会
+ * 因为一次采样偏差就把片长甩到极端。
+ *
+ * 片长配置仍然生效，只不过是「起点」——收敛后的目标是同级趋同，而不是放大差异。
+ */
+static uint32_t adapt_slice(const task_t *t, uint32_t base)
+{
+    if (!s_adaptive_slice) {
+        return base;
+    }
+    uint64_t sum = 0U;
+    uint32_t n = 0U;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && !s_tasks[i].is_idle && s_tasks[i].prio == t->prio) {
+            sum += eff_slice(&s_tasks[i]);
+            n++;
+        }
+    }
+    if (n < 2U) {
+        return base;                         /* 同级没有比较对象，保持原样 */
+    }
+    uint32_t avg = (uint32_t)(sum / n);
+    if (avg == 0U) {
+        return base;
+    }
+    uint32_t cur = (t->slice_len != 0U) ? t->slice_len : base;
+    if (cur > avg) {
+        cur = ((cur - avg) >= 2U) ? (cur - 2U) : avg;
+    } else if (cur < avg) {
+        cur = ((avg - cur) >= 2U) ? (cur + 2U) : avg;
+    }
+    if (cur == 0U) {
+        cur = 1U;
+    }
+    if (cur > TASK_SLICE_MAX) {
+        cur = TASK_SLICE_MAX;
+    }
+    return cur;
+}
+
 /* 装载整片：切片归位，记账时刻对齐到此刻 */
 static void slice_load(task_t *t, uint64_t now)
 {
-    t->slice_left = eff_slice(t);
+    t->slice_len = adapt_slice(t, eff_slice(t));
+    t->slice_left = t->slice_len;
     t->slice_tick = now;
 }
 
@@ -251,6 +301,7 @@ void task_init(void)
         s_tasks[i].slice_left = 0U;
         s_tasks[i].slice_tick = 0U;
         s_tasks[i].run_ticks = 0U;
+        s_tasks[i].slice_len = 0U;
         s_tasks[i].q_next = TASK_INVALID;
         s_run_base[i] = 0U;
     }
@@ -305,6 +356,7 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->slice_left = 0U;
     t->slice_tick = 0U;
     t->run_ticks = 0U;                       /* 槽位复用必须从 0 起，不能带着上一个任务的账 */
+    t->slice_len = 0U;
     build_first_frame(t);
 
     s_used++;
@@ -1164,6 +1216,29 @@ void task_stats_reset(void)
     hal_irq_enable();
 }
 
+/* ---- 自适应时间片 ---- */
+
+void task_adaptive_slice_set(bool on)
+{
+    hal_irq_disable();
+    s_adaptive_slice = on;
+    hal_irq_enable();
+}
+
+bool task_adaptive_slice_get(void)
+{
+    return s_adaptive_slice;
+}
+
+uint32_t task_slice_len(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t)) {
+        return 0U;
+    }
+    return t->slice_len;
+}
+
 /* 创建内部 idle 任务（静态栈，不计入普通任务计数 s_used）。
    已存在则复用槽位并重建首帧，支持多次 task_run（分阶段自检）。 */
 static void create_idle(void)
@@ -1191,6 +1266,7 @@ static void create_idle(void)
     t->slice_left = 0U;
     t->slice_tick = 0U;
     t->run_ticks = 0U;
+    t->slice_len = 0U;
 
     uint64_t top = (uint64_t)s_idle_stack + STACK_BYTES;
     uint64_t *f = (uint64_t *)(top - TF_BYTES);

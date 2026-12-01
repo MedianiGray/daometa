@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.11.0"
+#define DAOMETA_VERSION     "1.12.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -2053,6 +2053,133 @@ static void selftest_stats(void)
     }
 }
 
+/* ============ 第 22 项：自适应时间片（同级补差） ============ */
+
+typedef struct {
+    uint64_t run;
+    uint32_t minlen;
+    uint32_t maxlen;
+} ad_res_t;
+
+static ad_res_t   s_ad_off[2];
+static ad_res_t   s_ad_on[2];
+static ad_res_t  *s_ad_target;
+static uint32_t   s_ad_single_len;
+static uint64_t   s_ad_t0;
+
+/* 跑满 24 tick，全程采样自己实际拿到的片长，退出时记下 CPU 时间 */
+static void ad_worker(void *arg)
+{
+    int idx = (int)(uintptr_t)arg;
+    uint32_t maxlen = 0U;
+    uint32_t minlen = 0xFFFFFFFFU;
+    while ((hal_get_tick() - s_ad_t0) < 24U) {
+        uint32_t l = task_slice_len(task_current());
+        if (l > maxlen) {
+            maxlen = l;
+        }
+        if (l < minlen) {
+            minlen = l;
+        }
+    }
+    s_ad_target[idx].run = task_run_ticks(task_current());
+    s_ad_target[idx].minlen = minlen;
+    s_ad_target[idx].maxlen = maxlen;
+}
+
+/* 单任务场景：同级没有比较对象，片长应保持配置值 */
+static void ad_short(void *arg)
+{
+    (void)arg;
+    st_busy(2U);
+    s_ad_single_len = task_slice_len(task_current());
+}
+
+/* 同一组参数跑一轮，供开关关闭/开启两次对照 */
+static void ad_round(bool adaptive, ad_res_t *out)
+{
+    task_init();
+    task_adaptive_slice_set(adaptive);
+    s_ad_target = out;
+    int a = task_create(ad_worker, (void *)(uintptr_t)0, 3U, -1);
+    int b = task_create(ad_worker, (void *)(uintptr_t)1, 3U, -1);
+    if (a >= 0) {
+        task_set_slice(a, 8U);
+    }
+    if (b >= 0) {
+        task_set_slice(b, 1U);
+    }
+    s_ad_t0 = hal_get_tick();   /* 两任务共用同一绝对起点，否则晚起的那个窗口错位 */
+    task_run();
+}
+
+static void selftest_adaptive(void)
+{
+    /* 段一：关闭补差，片长就是配置值，8:1 垄断照旧 */
+    ad_round(false, s_ad_off);
+    hal_uart_puts("adaptive off: A run ");
+    q_print_dec((uint32_t)s_ad_off[0].run);
+    hal_uart_puts(" len ");
+    q_print_dec(s_ad_off[0].minlen);
+    hal_uart_putc('-');
+    q_print_dec(s_ad_off[0].maxlen);
+    hal_uart_puts(" | B run ");
+    q_print_dec((uint32_t)s_ad_off[1].run);
+    hal_uart_puts(" len ");
+    q_print_dec(s_ad_off[1].minlen);
+    hal_uart_putc('-');
+    q_print_dec(s_ad_off[1].maxlen);
+    hal_uart_putc('\n');
+    print_check("adaptive off keeps configured slice: ",
+                s_ad_off[0].minlen == 8U && s_ad_off[0].maxlen == 8U &&
+                s_ad_off[1].minlen == 1U && s_ad_off[1].maxlen == 1U);
+
+    /* 段二：开启补差，超的一方片被压、欠的一方被抬 */
+    ad_round(true, s_ad_on);
+    hal_uart_puts("adaptive on:  A run ");
+    q_print_dec((uint32_t)s_ad_on[0].run);
+    hal_uart_puts(" len ");
+    q_print_dec(s_ad_on[0].minlen);
+    hal_uart_putc('-');
+    q_print_dec(s_ad_on[0].maxlen);
+    hal_uart_puts(" | B run ");
+    q_print_dec((uint32_t)s_ad_on[1].run);
+    hal_uart_puts(" len ");
+    q_print_dec(s_ad_on[1].minlen);
+    hal_uart_putc('-');
+    q_print_dec(s_ad_on[1].maxlen);
+    hal_uart_putc('\n');
+    print_check("adaptive shortens hog: ", s_ad_on[0].minlen <= 6U);
+    print_check("adaptive lengthens laggard: ", s_ad_on[1].maxlen >= 3U);
+    print_check("adaptive raises laggard cpu: ",
+                s_ad_on[1].run >= s_ad_off[1].run + 3U);
+
+    /* 段三：单任务时补差没有比较对象，不该改变配置值 */
+    task_init();
+    task_adaptive_slice_set(true);
+    int one = task_create(ad_short, NULL, 3U, -1);
+    print_check("adaptive single task created: ", one >= 0);
+    if (one >= 0) {
+        task_set_slice(one, 8U);
+    }
+    task_run();
+    hal_uart_puts("adaptive single len: ");
+    q_print_dec(s_ad_single_len);
+    hal_uart_putc('\n');
+    print_check("adaptive single task untouched: ", s_ad_single_len == 8U);
+
+    task_adaptive_slice_set(false);          /* 收尾恢复默认，避免影响后续 */
+
+    print_check("adaptive all exited: ", task_is_clean());
+    print_check("adaptive stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p117 clean\n");
+    } else {
+        hal_uart_puts("p117 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -2142,6 +2269,7 @@ void main(void)
     selftest_rwbarrier();
     selftest_slice();
     selftest_stats();
+    selftest_adaptive();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

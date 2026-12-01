@@ -181,6 +181,21 @@ uint64_t task_run_ticks_total_since(void);  /* 总量自最近一次快照以来
 void     task_stats_snapshot(void);         /* 把当前累计设为基线 */
 void     task_stats_reset(void);            /* 清零全部累计与基线 */
 
+/*
+ * 自适应时间片（同级补差）
+ *
+ * 固定优先级下同级靠轮转分享 CPU，但片长固定时「片长 8 与片长 1」的两个任务
+ * 会按 8:1 分走 CPU，配置一旦设歪就会长期垄断。开启补差后，每次装载新片时
+ * 拿自己的累计 CPU 时间与同级平均比较：明显欠（≤ 平均一半）的片翻倍、明显
+ * 超（≥ 平均两倍）的片减半，其余维持原片长。这是负反馈，不是重新分配优先级。
+ *
+ * 默认关闭：它改变的是「片有多长」，而不是「谁先跑」，开启前请确认同级任务
+ * 确实存在 CPU 需求不均的情况，否则只会让行为更难解释。
+ */
+void     task_adaptive_slice_set(bool on);
+bool     task_adaptive_slice_get(void);
+uint32_t task_slice_len(int tid);           /* 本次装载的实际片长（含补差调整） */
+
 task_state_t task_state_of(int tid);
 int      task_current(void);
 size_t   task_count(void);

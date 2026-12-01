@@ -9,8 +9,8 @@ SIZE    := $(CROSS)size
 
 BUILD   := build
 GDB_PORT ?= 1234
-SMOKE_LIMIT ?= 32
-DONE_MARK ?= p116 clean
+SMOKE_LIMIT ?= 34
+DONE_MARK ?= p117 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -221,6 +221,16 @@ test: $(ELF)
 	   && grep -q "stats stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] cpu time accounting (sleep excluded/busy counted/window/rebase/reset)" \
 	   || { echo "[FAIL] cpu-stats"; exit 1; }
+	@grep -q "p117 clean" $(BUILD)/smoke.log \
+	   && grep -q "adaptive off keeps configured slice: ok" $(BUILD)/smoke.log \
+	   && grep -q "adaptive shortens hog: ok" $(BUILD)/smoke.log \
+	   && grep -q "adaptive lengthens laggard: ok" $(BUILD)/smoke.log \
+	   && grep -q "adaptive raises laggard cpu: ok" $(BUILD)/smoke.log \
+	   && grep -q "adaptive single task untouched: ok" $(BUILD)/smoke.log \
+	   && grep -q "adaptive stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] adaptive time slice (off keeps config/converges to peer average/" \
+	   && echo "       laggard cpu uplift/single task untouched)" \
+	   || { echo "[FAIL] adaptive-slice"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
