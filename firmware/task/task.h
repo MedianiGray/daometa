@@ -24,6 +24,9 @@ typedef enum {
     TASK_EXITED        /* 已退出，槽位待回收 */
 } task_state_t;
 
+/* 任务表容量：等待队列、锁归属表与各同步原语的环检测缓冲区都以此为上界 */
+#define TASK_TABLE_SIZE 8U
+
 typedef void (*task_entry_t)(void *arg);
 
 /*
@@ -117,6 +120,13 @@ uint32_t task_waitq_flush(task_waitq_t *q, uint64_t chan);
 bool task_waitq_empty(const task_waitq_t *q);
 uint32_t task_waitq_count(const task_waitq_t *q, uint64_t chan);
 uint32_t task_waiter_count(uint64_t chan);
+
+/*
+ * 运行期死锁探测：从 tid 出发沿「本任务在等的通道 → 该通道的持有者」逐跳前进，
+ * 若回到已走过的任务即成环（等待图里的回路）。返回环长，0 表示不在环上。
+ * path 输出环上任务槽位（环起点在前），最多 cap 个；传 NULL 只查长度。
+ */
+size_t   task_deadlock_probe(int tid, int *path, size_t cap);
 
 /* 优先级：数值越大优先级越高。锁归属 + 链式传播同时承载基础继承与天花板仿真 */
 bool     task_lock_bind(uint64_t chan, int owner, uint32_t ceiling);

@@ -5,7 +5,9 @@
 #include "hal.h"
 #include "pmm.h"
 
+#ifndef TASK_TABLE_SIZE
 #define TASK_TABLE_SIZE   8U
+#endif
 #define TASK_INVALID      (-1)
 #define STACK_BYTES       4096U          /* 每个任务一个 4 KiB 页帧作为栈 */
 #define TASK_LOCK_BIND_SIZE 8U           /* 锁归属表项数，与任务表同量级 */
@@ -702,6 +704,65 @@ uint32_t task_waiter_count(uint64_t chan)
         }
     }
     return n;
+}
+
+static lock_bind_t *bind_find(uint64_t chan);
+
+/*
+ * 运行期死锁探测。
+ *
+ * 等待图的两类边都已经现成：任务 TCB 的 wait_chan 记「我在等谁」（资源边），
+ * 锁归属表 s_binds 记「这个资源被谁持有」（持有边）。两者一接，等待图就完整了：
+ *   T --wait_chan--> R --owner--> T'
+ * 从起点一路走，走到重复出现的任务即为环。走不动（不在等待、通道不是互斥锁、
+ * 持有者无效）就说明链在此处断了——那是「等信号量/等条件变量」这类没有单一
+ * 持有者的资源，本探测不覆盖（见文档「已知边界」）。
+ *
+ * 深度上界取任务表大小：环长不可能超过任务数，超过即视为链损坏而放弃。
+ */
+size_t task_deadlock_probe(int tid, int *path, size_t cap)
+{
+    if (tid < 0 || (size_t)tid >= TASK_TABLE_SIZE || !s_tasks[tid].used) {
+        return 0U;
+    }
+    int   seq[TASK_TABLE_SIZE];
+    size_t len = 0U;
+    int   cur = tid;
+
+    for (size_t step = 0; step < TASK_TABLE_SIZE; step++) {
+        if (cur < 0 || (size_t)cur >= TASK_TABLE_SIZE || !s_tasks[cur].used) {
+            return 0U;
+        }
+        if (s_tasks[cur].state != TASK_SLEEPING || s_tasks[cur].wait_chan == 0U) {
+            return 0U;                       /* 不在等待：链到此为止 */
+        }
+        lock_bind_t *b = bind_find(s_tasks[cur].wait_chan);
+        if (b == NULL || b->owner < 0) {
+            return 0U;                       /* 等的是非互斥资源，无持有者可追 */
+        }
+        int owner = b->owner;
+        if ((size_t)owner >= TASK_TABLE_SIZE || !s_tasks[owner].used) {
+            return 0U;
+        }
+        /* 先看是否已走过这个任务：遇到重复即找到回路 */
+        for (size_t i = 0U; i < len; i++) {
+            if (seq[i] == cur) {
+                size_t cycle = len - i;
+                if (path != NULL) {
+                    for (size_t k = 0U; k < cycle && k < cap; k++) {
+                        path[k] = seq[i + k];
+                    }
+                }
+                return cycle;
+            }
+        }
+        if (len >= TASK_TABLE_SIZE) {
+            return 0U;
+        }
+        seq[len++] = cur;
+        cur = owner;
+    }
+    return 0U;
 }
 
 static lock_bind_t *bind_find(uint64_t chan)

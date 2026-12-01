@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.7.0"
+#define DAOMETA_VERSION     "1.8.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -1272,6 +1272,276 @@ static void selftest_waitq(void)
     }
 }
 
+/* ---------------- P1-13 运行期死锁检测 ---------------- */
+
+static mutex_t  s_d_m1, s_d_m2, s_d_m3;
+static bool     s_d_a_got, s_d_b_got, s_d_c_got;
+static bool     s_d_guard_a, s_d_guard_b;
+static uint32_t s_d_gap;
+static bool     s_d_try_free, s_d_try_reenter, s_d_try_held;
+
+/* 阶段一（ABBA）：A 先持 m1 睡 1 tick 再去等 m2；B 持 m2 睡 2 tick 再去等 m1。
+   后进入等待的一方必能看到环：A 等 m2 时 B 还在 delay（链断），B 等 m1 时 A 已睡在 m2。 */
+static void d_abba_a(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_d_m1);
+    task_delay(1U);
+    bool got = mutex_lock_timeout(&s_d_m2, 8U);
+    s_d_a_got = got;
+    if (got) {
+        mutex_unlock(&s_d_m2);
+    }
+    mutex_unlock(&s_d_m1);
+}
+
+static void d_abba_b(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_d_m2);
+    task_delay(2U);
+    bool got = mutex_lock_timeout(&s_d_m1, 8U);
+    s_d_b_got = got;
+    if (got) {
+        mutex_unlock(&s_d_m1);
+    }
+    mutex_unlock(&s_d_m2);
+}
+
+/* 阶段二：三任务三角环。C 最先醒（等 m1）、B 次之（等 m3，链被 A 的 delay 截断）、
+   A 最后醒（等 m2），此时三方都在等，从 A 出发正好走回 A，环长 3。 */
+static void d_tri_a(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_d_m1);
+    task_delay(3U);
+    bool got = mutex_lock_timeout(&s_d_m2, 10U);
+    s_d_a_got = got;
+    if (got) {
+        mutex_unlock(&s_d_m2);
+    }
+    mutex_unlock(&s_d_m1);
+}
+
+static void d_tri_b(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_d_m2);
+    task_delay(2U);
+    bool got = mutex_lock_timeout(&s_d_m3, 10U);
+    s_d_b_got = got;
+    if (got) {
+        mutex_unlock(&s_d_m3);
+    }
+    mutex_unlock(&s_d_m2);
+}
+
+static void d_tri_c(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_d_m3);
+    task_delay(1U);
+    bool got = mutex_lock_timeout(&s_d_m1, 10U);
+    s_d_c_got = got;
+    if (got) {
+        mutex_unlock(&s_d_m1);
+    }
+    mutex_unlock(&s_d_m3);
+}
+
+/* 阶段三：普通排队等同一把锁——大家都是等「同一个持有者」，不构成环，不该报 */
+static void d_hold(void *arg)
+{
+    uint32_t hold = (uint32_t)(uintptr_t)arg;
+    mutex_lock(&s_d_m1);
+    task_delay(hold);
+    mutex_unlock(&s_d_m1);
+}
+
+static void d_chase(void *arg)
+{
+    uint32_t wait = (uint32_t)(uintptr_t)arg;
+    task_delay(wait);
+    bool got = mutex_lock_timeout(&s_d_m1, 8U);
+    if (got) {
+        mutex_unlock(&s_d_m1);
+    }
+}
+
+/* 阶段四：guard 开启后，成环的一方拒绝入环。A 后进入，B 已经在等 m1。 */
+static void d_guard_a(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_d_m1);
+    task_delay(2U);
+    s_d_guard_a = mutex_lock_timeout(&s_d_m2, 6U);
+    if (s_d_guard_a) {
+        mutex_unlock(&s_d_m2);
+    }
+    mutex_unlock(&s_d_m1);
+}
+
+static void d_guard_b(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_d_m2);
+    task_delay(1U);
+    s_d_guard_b = mutex_lock_timeout(&s_d_m1, 6U);
+    if (s_d_guard_b) {
+        mutex_unlock(&s_d_m1);
+    }
+    mutex_unlock(&s_d_m2);
+}
+
+/* 阶段五：try_lock 三种情形——空闲可拿、自己持有时可重入、别人持有时立即失败 */
+static void d_try_self(void *arg)
+{
+    (void)arg;
+    s_d_try_free = mutex_try_lock(&s_d_m1) && mutex_depth(&s_d_m1) == 1;
+    mutex_unlock(&s_d_m1);
+    mutex_lock(&s_d_m1);
+    s_d_try_reenter = mutex_try_lock(&s_d_m1) && mutex_depth(&s_d_m1) == 2;
+    mutex_unlock(&s_d_m1);
+    mutex_unlock(&s_d_m1);
+}
+
+static void d_try_holder(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_d_m1);
+    task_delay(4U);
+    mutex_unlock(&s_d_m1);
+}
+
+static void d_try_other(void *arg)
+{
+    (void)arg;
+    task_delay(1U);
+    uint64_t t0 = hal_get_tick();
+    s_d_try_held = !mutex_try_lock(&s_d_m1);
+    uint64_t t1 = hal_get_tick();
+    s_d_gap = (uint32_t)(t1 - t0);
+}
+
+static void d_print_cycle(void)
+{
+    int path[TASK_TABLE_SIZE];
+    size_t len = sync_deadlock_last(path, TASK_TABLE_SIZE);
+    hal_uart_puts("deadlock last cycle: len ");
+    q_print_dec((uint32_t)len);
+    hal_uart_puts(" path");
+    for (size_t i = 0U; i < len; i++) {
+        hal_uart_putc(' ');
+        q_print_dec((uint32_t)path[i]);
+    }
+    hal_uart_putc('\n');
+}
+
+static void selftest_deadlock(void)
+{
+    uint32_t base;
+
+    /* 阶段一：两任务交叉等锁 */
+    task_init();
+    mutex_init(&s_d_m1);
+    mutex_init(&s_d_m2);
+    s_d_a_got = false;
+    s_d_b_got = false;
+    base = sync_deadlock_count();
+    int a = task_create(d_abba_a, NULL, 2U, -1);
+    int b = task_create(d_abba_b, NULL, 1U, -1);
+    print_check("deadlock abba tasks created: ", a >= 0 && b >= 0);
+    task_run();
+    print_check("deadlock detected in two-task cycle: ", sync_deadlock_count() > base);
+    print_check("deadlock cycle length is two: ", sync_deadlock_last(NULL, 0U) == 2U);
+    print_check("deadlock timeout hands lock over: ", s_d_a_got || s_d_b_got);
+
+    /* 阶段二：三任务三角环 */
+    task_init();
+    mutex_init(&s_d_m1);
+    mutex_init(&s_d_m2);
+    mutex_init(&s_d_m3);
+    s_d_a_got = false;
+    s_d_b_got = false;
+    s_d_c_got = false;
+    base = sync_deadlock_count();
+    int ta = task_create(d_tri_a, NULL, 3U, -1);
+    int tb = task_create(d_tri_b, NULL, 2U, -1);
+    int tc = task_create(d_tri_c, NULL, 1U, -1);
+    print_check("deadlock tri tasks created: ", ta >= 0 && tb >= 0 && tc >= 0);
+    task_run();
+    print_check("deadlock detected in three-task cycle: ", sync_deadlock_count() > base);
+    print_check("deadlock cycle length is three: ", sync_deadlock_max_len() >= 3U);
+
+    /* 阶段三：普通竞争不得误报 */
+    task_init();
+    mutex_init(&s_d_m1);
+    base = sync_deadlock_count();
+    int h  = task_create(d_hold, (void *)(uintptr_t)6, 1U, -1);
+    int c1 = task_create(d_chase, (void *)(uintptr_t)1, 2U, -1);
+    int c2 = task_create(d_chase, (void *)(uintptr_t)2, 3U, -1);
+    print_check("deadlock plain tasks created: ", h >= 0 && c1 >= 0 && c2 >= 0);
+    task_run();
+    print_check("deadlock not reported for plain contention: ", sync_deadlock_count() == base);
+
+    /* 阶段四：guard 拒环 */
+    task_init();
+    mutex_init(&s_d_m1);
+    mutex_init(&s_d_m2);
+    s_d_guard_a = true;
+    s_d_guard_b = false;
+    base = sync_deadlock_refuse_count();
+    sync_deadlock_guard(true);
+    int ga = task_create(d_guard_a, NULL, 2U, -1);
+    int gb = task_create(d_guard_b, NULL, 1U, -1);
+    print_check("deadlock guard tasks created: ", ga >= 0 && gb >= 0);
+    task_run();
+    sync_deadlock_guard(false);
+    print_check("deadlock guard refuses circular wait: ",
+                !s_d_guard_a && sync_deadlock_refuse_count() > base);
+    print_check("deadlock guard unblocks peer: ", s_d_guard_b);
+
+    /* 阶段五 a：空闲 try 与重入 try */
+    task_init();
+    mutex_init(&s_d_m1);
+    s_d_try_free = false;
+    s_d_try_reenter = false;
+    int t = task_create(d_try_self, NULL, 1U, -1);
+    print_check("deadlock trylock task created: ", t >= 0);
+    task_run();
+    print_check("try lock succeeds when free: ", s_d_try_free);
+    print_check("try lock reenters on own lock: ", s_d_try_reenter);
+
+    /* 阶段五 b：别人持锁时 try 立即失败且不睡眠 */
+    task_init();
+    mutex_init(&s_d_m1);
+    s_d_try_held = false;
+    s_d_gap = 1U;
+    int th = task_create(d_try_holder, NULL, 3U, -1);
+    int to = task_create(d_try_other,  NULL, 1U, -1);
+    print_check("deadlock trylock pair created: ", th >= 0 && to >= 0);
+    task_run();
+    print_check("try lock fails when held without blocking: ", s_d_try_held && s_d_gap == 0U);
+
+    /* 收尾 */
+    hal_uart_puts("deadlock detect count: ");
+    q_print_dec(sync_deadlock_count());
+    hal_uart_puts("  guard refuse: ");
+    q_print_dec(sync_deadlock_refuse_count());
+    hal_uart_puts("  max cycle: ");
+    q_print_dec((uint32_t)sync_deadlock_max_len());
+    hal_uart_putc('\n');
+    d_print_cycle();
+    print_check("deadlock all exited: ", task_is_clean());
+    print_check("deadlock stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p113 clean\n");
+    } else {
+        hal_uart_puts("p113 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -1357,6 +1627,7 @@ void main(void)
     selftest_ceiling();
     selftest_condvar();
     selftest_waitq();
+    selftest_deadlock();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

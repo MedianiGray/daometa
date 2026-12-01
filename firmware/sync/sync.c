@@ -15,6 +15,75 @@ uint32_t mutex_handoff_count(void)
     return s_handoff_count;
 }
 
+/* ---------------- 运行期死锁检测 ---------------- */
+
+static uint32_t s_dl_count;                        /* 累计检测到的环 */
+static uint32_t s_dl_refuse;                       /* guard 拒掉的环 */
+static bool     s_dl_guard;                        /* 成环即拒？ */
+static size_t   s_dl_len;                          /* 最近一次环长 */
+static size_t   s_dl_max;                          /* 见过的最长环（多任务环最有诊断价值） */
+static int      s_dl_path[TASK_TABLE_SIZE];        /* 最近一次环的任务槽位 */
+
+uint32_t sync_deadlock_count(void)
+{
+    return s_dl_count;
+}
+
+uint32_t sync_deadlock_refuse_count(void)
+{
+    return s_dl_refuse;
+}
+
+size_t sync_deadlock_max_len(void)
+{
+    return s_dl_max;
+}
+
+size_t sync_deadlock_last(int *out, size_t cap)
+{
+    for (size_t i = 0U; i < s_dl_len && i < cap && out != NULL; i++) {
+        out[i] = s_dl_path[i];
+    }
+    return s_dl_len;
+}
+
+void sync_deadlock_guard(bool on)
+{
+    s_dl_guard = on;
+}
+
+bool sync_deadlock_guard_of(void)
+{
+    return s_dl_guard;
+}
+
+/*
+ * 阻塞前探环。返回 true 表示「成环且 guard 已开启，应当放弃本次等待」。
+ * 未开 guard 时只记账（照常阻塞），环由限时等待打破；
+ * 这样检测与预防是同一套判定、两种处置，无需两套代码。
+ */
+static bool deadlock_would_block(void)
+{
+    int path[TASK_TABLE_SIZE];
+    size_t len = task_deadlock_probe(task_current(), path, TASK_TABLE_SIZE);
+    if (len == 0U) {
+        return false;
+    }
+    s_dl_count++;
+    s_dl_len = len;
+    if (len > s_dl_max) {
+        s_dl_max = len;
+    }
+    for (size_t i = 0U; i < len; i++) {
+        s_dl_path[i] = path[i];
+    }
+    if (s_dl_guard) {
+        s_dl_refuse++;
+        return true;
+    }
+    return false;
+}
+
 void mutex_init(mutex_t *m)
 {
     mutex_init_ceiling(m, 0U);
@@ -41,7 +110,7 @@ int mutex_depth(mutex_t *m)
  * 阻塞前把持有者优先级按「天花板 + 仍在等待者」重算并沿持有链传播，
  * 避免无界优先级反转，也避免等待者超时离开后提升残留。
  */
-static bool mutex_acquire_core(mutex_t *m, uint32_t ticks)
+static bool mutex_acquire_core(mutex_t *m, uint32_t ticks, bool may_refuse)
 {
     int cur = task_current();
     uint64_t chan = (uint64_t)(uintptr_t)m;
@@ -67,6 +136,12 @@ static bool mutex_acquire_core(mutex_t *m, uint32_t ticks)
         /* 先进队列再传播：队列里已有自己，持有者才会按「仍在等待者」被提升；
            同级排队靠插入位置保证先来后到，不再依赖扫描时的覆盖顺序 */
         (void)task_waitq_push(&m->wait, chan, remain);
+        if (may_refuse && deadlock_would_block()) {
+            /* 环形等待被拒：把自己从队列里摘下，别让持有者继续为我背负优先级 */
+            (void)task_waitq_remove(&m->wait, cur, chan);
+            task_priority_propagate(m->owner);
+            return false;
+        }
         task_priority_propagate(m->owner);
         bool timed_out = task_wait_end();
         if (timed_out) {
@@ -96,14 +171,14 @@ static bool mutex_acquire_core(mutex_t *m, uint32_t ticks)
 void mutex_lock(mutex_t *m)
 {
     hal_irq_disable();
-    (void)mutex_acquire_core(m, 0U);
+    (void)mutex_acquire_core(m, 0U, false);
     hal_irq_enable();
 }
 
 bool mutex_lock_timeout(mutex_t *m, uint32_t ticks)
 {
     hal_irq_disable();
-    bool ok = mutex_acquire_core(m, ticks);
+    bool ok = mutex_acquire_core(m, ticks, true);
     hal_irq_enable();
     return ok;
 }
@@ -140,6 +215,34 @@ static void mutex_release_core(mutex_t *m)
         task_wake_channel(chan);                   /* 兜底：队列空但仍有通道等待者 */
     }
     task_priority_propagate(cur);                  /* 放锁方按剩余锁重算，回落基础优先级 */
+}
+
+/*
+ * 非阻塞尝试。三个可成功的情形：锁自由、自己是持有者（重入）、锁已直接交接给自己。
+ * 其余一律立即失败——不入队、不传播优先级、不睡眠。这让「探测一下再决定」这种
+ * 用法不必付出睡下再被唤醒的代价，也是 guard 之外另一种避免死等的入口。
+ */
+bool mutex_try_lock(mutex_t *m)
+{
+    hal_irq_disable();
+    int cur = task_current();
+    bool ok = false;
+    if (m->locked && m->owner == cur) {
+        m->depth++;
+        ok = true;
+    } else if (!m->locked) {
+        m->locked = true;
+        m->owner = cur;
+        m->depth = 1;
+        (void)task_lock_bind((uint64_t)(uintptr_t)m, cur, m->ceiling);
+        task_priority_propagate(cur);
+        ok = true;
+    } else if (m->locked && m->handed == cur) {
+        m->handed = NO_OWNER;              /* 已交接给我，收下即可 */
+        ok = true;
+    }
+    hal_irq_enable();
+    return ok;
 }
 
 void mutex_unlock(mutex_t *m)
@@ -204,6 +307,22 @@ bool sem_wait_timeout(sem_t *s, uint32_t ticks)
     return sem_acquire(s, ticks);
 }
 
+bool sem_try_wait(sem_t *s)
+{
+    hal_irq_disable();
+    int cur = task_current();
+    bool ok = false;
+    if (s->handed == cur) {
+        s->handed = NO_OWNER;
+        ok = true;
+    } else if (s->count > 0) {
+        s->count--;
+        ok = true;
+    }
+    hal_irq_enable();
+    return ok;
+}
+
 void sem_post(sem_t *s)
 {
     hal_irq_disable();
@@ -252,7 +371,7 @@ static bool cond_wait_core(cond_t *c, mutex_t *m, uint32_t ticks)
     if (task_waitq_remove(&c->wait, cur, chan) && c->waiters > 0U) {
         c->waiters--;
     }
-    (void)mutex_acquire_core(m, 0U);        /* 返回前重新持有，可能再次阻塞 */
+    (void)mutex_acquire_core(m, 0U, false);  /* 返回前重新持有，可能再次阻塞 */
     hal_irq_enable();
     return woken;
 }

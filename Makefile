@@ -10,7 +10,7 @@ SIZE    := $(CROSS)size
 BUILD   := build
 GDB_PORT ?= 1234
 SMOKE_LIMIT ?= 10
-DONE_MARK ?= p112 clean
+DONE_MARK ?= p113 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -176,6 +176,22 @@ test: $(ELF)
 	   && grep -q "mutex handoff happened repeatedly: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] explicit priority wait queue + lock handoff (ordered/FIFO/direct transfer)" \
 	   || { echo "[FAIL] waitq"; exit 1; }
+	@grep -q "p113 clean" $(BUILD)/smoke.log \
+	   && grep -q "deadlock detected in two-task cycle: ok" $(BUILD)/smoke.log \
+	   && grep -q "deadlock cycle length is two: ok" $(BUILD)/smoke.log \
+	   && grep -q "deadlock timeout hands lock over: ok" $(BUILD)/smoke.log \
+	   && grep -q "deadlock detected in three-task cycle: ok" $(BUILD)/smoke.log \
+	   && grep -q "deadlock cycle length is three: ok" $(BUILD)/smoke.log \
+	   && grep -q "deadlock not reported for plain contention: ok" $(BUILD)/smoke.log \
+	   && grep -q "deadlock guard refuses circular wait: ok" $(BUILD)/smoke.log \
+	   && grep -q "deadlock guard unblocks peer: ok" $(BUILD)/smoke.log \
+	   && grep -q "try lock succeeds when free: ok" $(BUILD)/smoke.log \
+	   && grep -q "try lock reenters on own lock: ok" $(BUILD)/smoke.log \
+	   && grep -q "try lock fails when held without blocking: ok" $(BUILD)/smoke.log \
+	   && grep -q "deadlock all exited: ok" $(BUILD)/smoke.log \
+	   && grep -q "deadlock stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] runtime deadlock detection + guarded refusal + trylock" \
+	   || { echo "[FAIL] deadlock"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
