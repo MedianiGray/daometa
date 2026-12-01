@@ -25,6 +25,7 @@ void     hal_uart_puts(const char *s);
 /* ---- 内核定时器（CLINT mtime） ---- */
 void     hal_timer_init(uint32_t interval_ms);
 void     hal_timer_deinit(void);          /* 空模式：可关闭（有无相生） */
+void     hal_timer_attach(void);          /* 从核挂定时器：本核 mtimecmp + trap 入口 + 开中断 */
 uint64_t hal_get_tick(void);
 void     hal_delay_ms(uint32_t ms);
 

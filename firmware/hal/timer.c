@@ -3,11 +3,22 @@
  */
 #include "hal.h"
 #include "task.h"
+#include "smp.h"
 
 #define MTIME       (*(volatile uint64_t *)CLINT_MTIME)
-#define MTIMECMP    (*(volatile uint64_t *)CLINT_MTIMECMP)
-#define MTIMECMP_LO (*(volatile uint32_t *)(CLINT_MTIMECMP))
-#define MTIMECMP_HI (*(volatile uint32_t *)(CLINT_MTIMECMP + 4))
+
+/*
+ * mtimecmp 在 CLINT 里是「按核排布」的：基址 0x4000 + hart*8，每个核一份。
+ * 只写 0x4000 等于只给 0 号核上了闹钟——从核永远收不到 tick，
+ * 它的 task_delay 也就永远醒不过来。这一步是「从核参与调度」的硬门槛。
+ */
+static inline volatile uint64_t *mtimecmp_of(uint32_t hart)
+{
+    return (volatile uint64_t *)(CLINT_MTIMECMP + (uint64_t)hart * 8U);
+}
+#define MTIMECMP    (*mtimecmp_of(smp_cpu_index()))
+#define MTIMECMP_LO (*(volatile uint32_t *)mtimecmp_of(smp_cpu_index()))
+#define MTIMECMP_HI (*(volatile uint32_t *)((volatile uint32_t *)mtimecmp_of(smp_cpu_index()) + 1))
 
 /* CSR 编号 */
 #define CSR_MSTATUS  0x300
@@ -24,8 +35,12 @@
 
 extern void _trap_entry(void);
 
-static volatile uint64_t s_tick;
-static uint64_t s_interval;
+/* tick 计数器必须每核一份：两核都往同一个变量上累加，时间就是双倍速，
+   task_delay(N) 会变成「睡 N/2」。各核时间轴独立但同频、同起点。 */
+static volatile uint64_t s_ticks[SMP_MAX_HARTS];
+#define s_tick (s_ticks[smp_cpu_index()])
+
+static volatile uint64_t s_interval;      /* 主核设定，从核只读 */
 static bool s_active;
 
 static inline uint64_t csr_read(int csr)
@@ -57,6 +72,26 @@ void hal_timer_init(uint32_t interval_ms)
     s_active = true;
 
     /* 按规范顺序写 mtimecmp，避免写入瞬间产生虚假中断 */
+    MTIMECMP_LO = 0xFFFFFFFFU;
+    MTIMECMP_HI = (uint32_t)((MTIME + s_interval) >> 32);
+    MTIMECMP_LO = (uint32_t)(MTIME + s_interval);
+
+    csr_write(CSR_MTVEC, (uint64_t)_trap_entry);
+    csr_set(CSR_MIE, MIE_MTIE);
+    csr_set(CSR_MSTATUS, MSTATUS_MIE);
+}
+
+/*
+ * 从核挂上定时器：配本核 mtimecmp、把 mtvec 换成真正的 trap 入口、开 MTIE 与 MIE。
+ * start.S 给从核装的是 _smp_trap_park（什么都不做的死循环），只适合「还没参与」
+ * 的阶段；一旦要跑任务，必须换成 _trap_entry，否则 tick 中断落进死循环。
+ */
+void hal_timer_attach(void)
+{
+    s_active = true;
+    if (s_interval == 0U) {
+        s_interval = 100U * CLINT_TIMEBASE_HZ / 1000U;   /* 兜底：主核没设就按 100ms */
+    }
     MTIMECMP_LO = 0xFFFFFFFFU;
     MTIMECMP_HI = (uint32_t)((MTIME + s_interval) >> 32);
     MTIMECMP_LO = (uint32_t)(MTIME + s_interval);

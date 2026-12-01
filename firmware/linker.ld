@@ -55,11 +55,19 @@ SECTIONS
     } :data
     _bss_end = .;
 
-    . = ALIGN(16);
-    _stack_top = . + STACK_SIZE;
-
-    . = ALIGN(16);
-    _smp_stack_top = . + SMP_STACK_SIZE;
+    /*
+     * 两副栈必须真正占地址：只写 `_x = . + N` 是「纯符号赋值」，. 并不前进，
+     * 主核栈顶与从核栈顶会落在同一地址，两块栈完全重叠——从核一进中断压 frame
+     * 就踩穿主核的内核栈。1.17.0 只让从核跑锁测试（栈用得浅、又不并发调度），
+     * 所以一直没暴露；一旦两核同时跑任务就会乱跳。
+     */
+    .stack (NOLOAD) : {
+        . = ALIGN(16);
+        . += STACK_SIZE;
+        _stack_top = .;
+        . += SMP_STACK_SIZE;
+        _smp_stack_top = .;
+    }
 
     /* 物理页分配器管理区间：两副栈之上按页对齐，到固件安全 RAM 边界 */
     _heap_start = ALIGN(_smp_stack_top, 0x1000);

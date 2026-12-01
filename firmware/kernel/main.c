@@ -15,7 +15,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.17.0"
+#define DAOMETA_VERSION     "1.18.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -2691,6 +2691,96 @@ static void selftest_smp(void)
     }
 }
 
+/* ============ 第 28 项：从核参与调度（任务按核分区） ============ */
+
+static volatile uint32_t s_p23_cpu_by_owner[2];
+static volatile uint32_t s_p23_done[2];
+static volatile uint32_t s_p23_short_sleep[2];
+static uint32_t s_p23_want[4] = { 0U, 0U, 1U, 1U };
+
+/*
+ * 同一个任务体跑在两核上：want 是「期望的核号」，cpu 是「实际跑在哪」。
+ * 两者一致才证明 owner 过滤真的生效——不是碰巧谁先抢到谁跑。
+ * task_delay 是第二重证据：它靠本核 tick 中断把自己唤醒；
+ * 从核若没有自己的 mtimecmp，这个 delay 会永远睡下去。
+ */
+static void p23_worker(void *arg)
+{
+    uint32_t want = *(uint32_t *)arg;
+    uint32_t slot = want & 1U;
+    __atomic_store_n(&s_p23_cpu_by_owner[slot], smp_cpu_index(), __ATOMIC_RELEASE);
+
+    uint64_t t0 = hal_get_tick();
+    task_delay(5U);
+    uint64_t t1 = hal_get_tick();
+    if ((t1 - t0) < 5U) {
+        __atomic_store_n(&s_p23_short_sleep[slot], 1U, __ATOMIC_RELEASE);
+    }
+    __atomic_add_fetch(&s_p23_done[slot], 1U, __ATOMIC_RELAXED);
+}
+
+static void selftest_smp_sched(void)
+{
+    hal_uart_puts("\n[p23] secondary hart joins scheduling\n");
+
+    task_init();
+    s_p23_cpu_by_owner[0] = 0xFFFFFFFFU;
+    s_p23_cpu_by_owner[1] = 0xFFFFFFFFU;
+    s_p23_done[0] = 0U;
+    s_p23_done[1] = 0U;
+    s_p23_short_sleep[0] = 0U;
+    s_p23_short_sleep[1] = 0U;
+
+    /* 先占住主核 idle 槽：两核同时 alloc_slot 会抢到同一个槽位 */
+    task_ensure_idle();
+
+    int ta = task_create(p23_worker, &s_p23_want[0], 1U, -1);
+    int tb = task_create(p23_worker, &s_p23_want[1], 1U, -1);
+    int tc = task_create(p23_worker, &s_p23_want[2], 1U, -1);
+    int td = task_create(p23_worker, &s_p23_want[3], 1U, -1);
+    print_check("p23 create four jobs: ",
+                ta >= 0 && tb >= 0 && tc >= 0 && td >= 0);
+
+    bool own = task_set_owner(ta, 0U) && task_set_owner(tb, 0U) &&
+               task_set_owner(tc, 1U) && task_set_owner(td, 1U);
+    print_check("p23 owner assigned: ", own);
+    print_check("p23 owner readable: ",
+                task_owner_of(tc) == 1U && task_owner_of(td) == 1U &&
+                task_owner_of(ta) == 0U);
+    print_check("p23 owner hart bounded: ",
+                !task_set_owner(ta, (uint32_t)SMP_MAX_HARTS));
+
+    smp_dispatch_go();                 /* 放从核进调度：此刻任务表已建完 */
+    task_run();                        /* 主核只挑 owner==0 的两单 */
+
+    bool sec = smp_wait_dispatch(100U);
+
+    hal_uart_puts("p23 job cpu by owner: ");
+    q_print_dec(s_p23_cpu_by_owner[0]);
+    hal_uart_putc('/');
+    q_print_dec(s_p23_cpu_by_owner[1]);
+    hal_uart_puts("  done: ");
+    q_print_dec(s_p23_done[0]);
+    hal_uart_putc('/');
+    q_print_dec(s_p23_done[1]);
+    hal_uart_putc('\n');
+
+    print_check("p23 jobs ran on own hart: ",
+                s_p23_cpu_by_owner[0] == 0U && s_p23_cpu_by_owner[1] == 1U);
+    print_check("p23 both harts finished jobs: ",
+                s_p23_done[0] == 2U && s_p23_done[1] == 2U);
+    print_check("p23 delay woke on both harts: ",
+                s_p23_short_sleep[0] == 0U && s_p23_short_sleep[1] == 0U);
+    print_check("p23 secondary dispatch done: ", sec);
+    print_check("p23 resources clean: ", task_is_clean() && pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean() && sec) {
+        hal_uart_puts("p123 clean\n");
+    } else {
+        hal_uart_puts("p123 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -2790,6 +2880,9 @@ void main(void)
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");
+
+    /* 必须放在定时器起来之后：从核要跑任务、要延时，两核都得有自己的 tick */
+    selftest_smp_sched();
 
     uint64_t last_second = 0;
 

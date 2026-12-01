@@ -26,7 +26,15 @@ void     smp_spin_lock(smp_spin_t *l);
 bool     smp_spin_trylock(smp_spin_t *l);
 void     smp_spin_unlock(smp_spin_t *l);
 
-uint32_t smp_hart_id(void);              /* 当前 hart 的 mhartid */
+uint32_t smp_hart_id(void);
+/* 本核索引：直接读 mhartid 并钳制到 [0, SMP_MAX_HARTS)，不用全局缓存
+   （全局缓存会被从核写坏，主核读到的就不是自己的号了） */
+uint32_t smp_cpu_index(void);
+
+/* 第二次放行：主核准备好 owner=1 的任务后置位，从核据此进入调度循环 */
+void     smp_dispatch_go(void);
+bool     smp_dispatch_done(void);
+bool     smp_wait_dispatch(uint64_t ticks);   /* 主核等从核跑完，超时返回 false */              /* 当前 hart 的 mhartid */
 uint32_t smp_secondary_started(void);    /* 1 号核已进入 C 世界（可能是脏标记） */
 uint32_t smp_secondary_online(void);     /* 1 号核已通过放行门（BSS 干净之后） */
 bool     smp_wait_secondary(uint64_t ticks);   /* 主核等 1 号核上线，按 tick 超时 */

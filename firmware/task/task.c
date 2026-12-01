@@ -4,6 +4,7 @@
 #include "task.h"
 #include "hal.h"
 #include "pmm.h"
+#include "smp.h"
 
 #ifndef TASK_TABLE_SIZE
 #define TASK_TABLE_SIZE   8U
@@ -24,6 +25,7 @@ typedef struct {
     uint32_t      base_prio;              /* 创建时的原始优先级 */
     uint32_t      prio;                   /* 生效优先级（优先级继承时临时提升） */
     int           cap;
+    uint32_t      owner;              /* 归属 hart：只在该核上被选中运行 */
     task_state_t  state;
     void         *stack_base;
     uint64_t      frame_sp;               /* 恢复该任务时的 trap frame 指针 */
@@ -45,14 +47,31 @@ typedef struct {
 
 static task_t   s_tasks[TASK_TABLE_SIZE];
 static size_t   s_used;
-static int      s_current = TASK_INVALID;
+
+/*
+ * 核私有状态。current 与 idle 的槽位必须是「每核一份」：两核各跑各的任务，
+ * 共用一个 current 会让 A 核的切换把 B 核的现场写坏。
+ * 用宏把原名映射到本核槽位——调用点一个字不改（可赋值、可比较、可取地址），
+ * 这是把单核代码改成多核改动面最小的办法；越界由 smp_cpu_index() 钳制。
+ * 初值必须显式给 TASK_INVALID：静态数组默认是 0，而 0 是合法槽位，
+ * 会被 task_schedule 当成「有当前任务」而写坏 0 号任务。
+ */
+static int      s_cur[SMP_MAX_HARTS]  = { TASK_INVALID, TASK_INVALID };
+static int      s_idle[SMP_MAX_HARTS] = { TASK_INVALID, TASK_INVALID };
+
+#define s_current    (s_cur[smp_cpu_index()])
+#define s_idle_tid   (s_idle[smp_cpu_index()])
+
+static void create_idle(void);   /* 前置声明：task_ensure_idle 要提前用到 */
 /* 待回收栈页表：按「页地址」记账，而不是按槽位。任务退出时把自己的栈页摘下
    放进这张表（此刻还跑在这张栈上，不能就地释放），由下一次回收时机统一归还。
    槽位可能被新任务复用，地址不会——按地址记账从结构上免疫这种混淆。 */
-static uintptr_t s_reclaim_pages[TASK_TABLE_SIZE];
-static size_t    s_reclaim_n;
-
-static int      s_idle_tid = TASK_INVALID;
+/* 待回收栈页表按核分区：各核只摘自己的、只还自己的，省掉一把锁，
+   也避免「A 核的退出登记被 B 核的回收顺手清空」。 */
+static uintptr_t s_recl_pages[SMP_MAX_HARTS][TASK_TABLE_SIZE];
+static size_t    s_recl_n[SMP_MAX_HARTS];
+#define s_reclaim_pages (s_recl_pages[smp_cpu_index()])
+#define s_reclaim_n     (s_recl_n[smp_cpu_index()])
 
 /* 时间片全局默认与调度统计（统计在 task_init 清零，便于逐段断言） */
 static uint32_t s_slice_default = 1U;
@@ -72,10 +91,12 @@ static bool     s_adaptive_slice;
 /* 唤醒补贴档位与计数：默认关闭，开启后醒来首片减半 */
 static task_boost_mode_t s_boost_mode;
 static uint64_t s_boost_applied;
-static uint64_t s_idle_ctx[14];           /* 内核 callee-saved 上下文 */
+static uint64_t s_idle_ctxs[SMP_MAX_HARTS][14];   /* 内核 callee-saved 上下文，每核一份 */
+#define s_idle_ctx   (s_idle_ctxs[smp_cpu_index()])
 
 /* 内部 idle 任务的静态栈（内核设施，不占 pmm 页），16 字节对齐 */
-static uint8_t  s_idle_stack[STACK_BYTES] __attribute__((aligned(16)));
+static uint8_t  s_idle_stacks[SMP_MAX_HARTS][STACK_BYTES] __attribute__((aligned(16)));
+#define s_idle_stack (s_idle_stacks[smp_cpu_index()])
 
 /*
  * 锁归属表：登记「哪把锁被谁持有、天花板多高」。
@@ -338,9 +359,11 @@ static void wait_account(uint64_t now)
  */
 static int pick_ready(void)
 {
+    uint32_t me = smp_cpu_index();
     int best_prio = -1;
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
         if (s_tasks[i].used && !s_tasks[i].is_idle &&
+            s_tasks[i].owner == me &&
             s_tasks[i].state == TASK_READY &&
             (int)s_tasks[i].prio > best_prio) {
             best_prio = (int)s_tasks[i].prio;
@@ -354,6 +377,7 @@ static int pick_ready(void)
     for (size_t k = 1U; k <= TASK_TABLE_SIZE; k++) {
         size_t idx = (start + k) % TASK_TABLE_SIZE;
         if (s_tasks[idx].used && !s_tasks[idx].is_idle &&
+            s_tasks[idx].owner == me &&
             s_tasks[idx].state == TASK_READY &&
             (int)s_tasks[idx].prio == best_prio) {
             return (int)idx;
@@ -377,6 +401,51 @@ static void build_first_frame(task_t *t)
     f[TF_S1]   = (uint64_t)t->arg;
     f[TF_MSTATUS] = MSTATUS_MPP_M | MSTATUS_MPIE_BIT;
     t->frame_sp = (uint64_t)f;
+}
+
+/*
+ * 从核自己的初始化：只复位本核的 current/idle 槽位，**不动任务表**。
+ * 主核已经建好的任务不能被从核顺手清掉；这也是从核与主核唯一必须分开的初始化。
+ */
+void task_hart_init(void)
+{
+    s_current = TASK_INVALID;
+    s_idle_tid = TASK_INVALID;
+    for (size_t i = 0; i < 14U; i++) {
+        s_idle_ctx[i] = 0U;
+    }
+}
+
+/* 提前建好本核 idle：让「抢槽位」发生在放行从核之前，从结构上避免两核同时 alloc_slot */
+void task_ensure_idle(void)
+{
+    create_idle();
+}
+
+/* 把任务挂到指定核。只允许未运行的任务搬家：跑起来的任务换核等于 mid-air 搬现场。 */
+bool task_set_owner(int tid, uint32_t hart)
+{
+    task_t *t;
+    if (hart >= SMP_MAX_HARTS) {
+        return false;
+    }
+    if (!lookup(tid, &t) || t->is_idle) {
+        return false;
+    }
+    if (t->state != TASK_NEW && t->state != TASK_READY) {
+        return false;
+    }
+    t->owner = hart;
+    return true;
+}
+
+uint32_t task_owner_of(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t)) {
+        return 0xFFFFFFFFU;
+    }
+    return t->owner;
 }
 
 void task_init(void)
@@ -407,6 +476,7 @@ void task_init(void)
         s_tasks[i].wait_start = 0U;
         s_tasks[i].wait_ticks = 0U;
         s_tasks[i].boost_pending = false;
+        s_tasks[i].owner = 0U;
         s_tasks[i].q_next = TASK_INVALID;
         s_run_base[i] = 0U;
         s_wait_base[i] = 0U;
@@ -453,6 +523,7 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->base_prio = priority;
     t->prio = priority;
     t->cap = cap;
+    t->owner = 0U;                           /* 默认归属主核，需要时用 task_set_owner 改 */
     t->state = TASK_READY;
     t->stack_base = stack;
     t->wake_tick = 0U;
@@ -470,7 +541,7 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->boost_pending = false;
     build_first_frame(t);
 
-    s_used++;
+    __atomic_add_fetch(&s_used, 1U, __ATOMIC_RELAXED);   /* 两核都会建任务，计数必须原子 */
     return tid;
 }
 
@@ -542,9 +613,11 @@ void task_reclaim_pending(void)
 
 void task_tick_wake(void)
 {
+    uint32_t me = smp_cpu_index();
     uint64_t now = hal_get_tick();
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
-        if (!s_tasks[i].used || s_tasks[i].state != TASK_SLEEPING) {
+        if (!s_tasks[i].used || s_tasks[i].owner != me ||
+            s_tasks[i].state != TASK_SLEEPING) {
             continue;
         }
         if (s_tasks[i].wait_chan == 0U) {
@@ -658,7 +731,7 @@ void task_exit_current(void)
 
     s_tasks[prev].state = TASK_EXITED;
     s_tasks[prev].used = false;
-    s_used--;
+    __atomic_sub_fetch(&s_used, 1U, __ATOMIC_RELAXED);
     task_lock_release_all(prev);
 
     task_tick_wake();
@@ -1508,6 +1581,7 @@ static void create_idle(void)
     t->base_prio = 0U;                          /* idle 最低优先级 */
     t->prio = 0U;
     t->cap = TASK_INVALID;
+    t->owner = (uint32_t)smp_cpu_index();        /* 每核一个 idle，归属本核 */
     t->state = TASK_READY;
     t->stack_base = s_idle_stack;
     t->weight = 1U;
@@ -1533,9 +1607,11 @@ static void create_idle(void)
 
 void task_run(void)
 {
+    uint32_t me = smp_cpu_index();
     int first = TASK_INVALID;
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
         if (s_tasks[i].used && !s_tasks[i].is_idle &&
+            s_tasks[i].owner == me &&
             s_tasks[i].state == TASK_READY) {
             first = (int)i;
             break;

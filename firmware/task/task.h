@@ -79,6 +79,10 @@ bool     task_exit(int tid);       /* 外部回收非运行任务 */
 
 /* 调度器 */
 void     task_run(void);           /* 从内核上下文启动；全部普通任务退出后返回主流程 */
+void     task_hart_init(void);     /* 从核调用：只复位本核 current/idle，不动任务表 */
+void     task_ensure_idle(void);   /* 提前建好本核 idle，避免两核并发抢槽位 */
+bool     task_set_owner(int tid, uint32_t hart);  /* 把任务挂到指定核，仅 NEW/READY 可搬 */
+uint32_t task_owner_of(int tid);   /* 查询归属核，无效 tid 返回 0xFFFFFFFF */
 void     task_yield(void);         /* 主动让出（ecall 触发统一调度） */
 void     task_delay(uint32_t ticks);/* 阻塞延时若干系统 tick，到期自动唤醒 */
 void     task_exit_current(void);  /* 当前任务退出并重新调度（不返回） */

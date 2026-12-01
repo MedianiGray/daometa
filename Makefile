@@ -11,7 +11,7 @@ BUILD   := build
 GDB_PORT ?= 1234
 SMOKE_LIMIT ?= 100
 SMP ?= 2
-DONE_MARK ?= p122 clean
+DONE_MARK ?= p123 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -279,6 +279,19 @@ test: $(ELF)
 	   && echo "[PASS] smp bring-up (hart1 started/online/counter kept/" \
 	   && echo "       no overlap inside critical/secondary round-trip)" \
 	   || { echo "[FAIL] smp"; exit 1; }
+	@grep -q "p123 clean" $(BUILD)/smoke.log \
+	   && grep -q "p23 create four jobs: ok" $(BUILD)/smoke.log \
+	   && grep -q "p23 owner assigned: ok" $(BUILD)/smoke.log \
+	   && grep -q "p23 owner readable: ok" $(BUILD)/smoke.log \
+	   && grep -q "p23 owner hart bounded: ok" $(BUILD)/smoke.log \
+	   && grep -q "p23 jobs ran on own hart: ok" $(BUILD)/smoke.log \
+	   && grep -q "p23 both harts finished jobs: ok" $(BUILD)/smoke.log \
+	   && grep -q "p23 delay woke on both harts: ok" $(BUILD)/smoke.log \
+	   && grep -q "p23 secondary dispatch done: ok" $(BUILD)/smoke.log \
+	   && grep -q "p23 resources clean: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] secondary hart scheduling (jobs pinned to own hart/" \
+	   && echo "       both harts finished/per-hart tick wakes delay/clean)" \
+	   || { echo "[FAIL] smp-scheduling"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

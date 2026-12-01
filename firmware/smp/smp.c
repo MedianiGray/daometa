@@ -7,11 +7,15 @@
  */
 #include "smp.h"
 #include "hal.h"
+#include "task.h"
 
 static uint32_t s_hart_id;
 static volatile uint32_t s_secondary_started;
 static volatile uint32_t s_secondary_online;
 static smp_job_t s_job;
+static volatile uint32_t s_dispatch_go;
+static volatile uint32_t s_dispatch_done;
+
 
 /* 放行暗号：非零初值 → 进 .data 而非 .bss */
 volatile uint32_t s_smp_ready __attribute__((section(".data"))) = SMP_IDLE_MAGIC;
@@ -61,6 +65,33 @@ void smp_spin_unlock(smp_spin_t *l)
 uint32_t smp_hart_id(void)
 {
     return s_hart_id;
+}
+
+uint32_t smp_cpu_index(void)
+{
+    uint64_t id = read_mhartid();
+    return (id < (uint64_t)SMP_MAX_HARTS) ? (uint32_t)id : 0U;
+}
+
+void smp_dispatch_go(void)
+{
+    __atomic_store_n(&s_dispatch_go, 1U, __ATOMIC_RELEASE);
+}
+
+bool smp_dispatch_done(void)
+{
+    return __atomic_load_n(&s_dispatch_done, __ATOMIC_ACQUIRE) != 0U;
+}
+
+bool smp_wait_dispatch(uint64_t ticks)
+{
+    uint64_t start = hal_get_tick();
+    while (!smp_dispatch_done()) {
+        if (hal_get_tick() - start >= ticks) {
+            return false;
+        }
+    }
+    return true;
 }
 
 uint32_t smp_secondary_started(void)
@@ -161,7 +192,24 @@ void smp_secondary_main(uint32_t hartid)
     fence_rw();
     smp_job_run_side(1U);
 
+    /*
+     * 第二次放行：这次才是「参与调度」。
+     * 必须等主核把 owner=1 的任务建完再进来——任务表是全局单份且没有锁，
+     * 两核同时 alloc_slot / pmm_alloc_page 会撞同一槽位、同一页。
+     * 从核自己要做三件事：复位本核 current/idle、起本核定时器、进调度循环。
+     */
+    while (__atomic_load_n(&s_dispatch_go, __ATOMIC_ACQUIRE) == 0U) {
+        __asm__ volatile("nop");
+    }
+    fence_rw();
+
+    task_hart_init();
+    hal_timer_attach();                     /* 本核 mtimecmp + trap 入口 + 开中断 */
+    task_run();                             /* 只挑 owner==本核 的任务 */
+
+    __atomic_store_n(&s_dispatch_done, 1U, __ATOMIC_RELEASE);
+
     for (;;) {
-        __asm__ volatile("wfi");            /* 本核任务到此为止，后续版本再接调度 */
+        __asm__ volatile("wfi");            /* 自己那份跑完，本核闲着 */
     }
 }
