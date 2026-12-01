@@ -637,6 +637,26 @@ int task_waitq_pop(task_waitq_t *q, uint64_t chan)
     return TASK_INVALID;
 }
 
+/*
+ * 只读队列头部，不出队：跳过已失效的残留节点，返回第一个存活节点。
+ * 读写锁需要在「授予前」判断队首是读者还是写者，但又不能先摘下来再看。
+ */
+int task_waitq_peek(const task_waitq_t *q, uint64_t chan)
+{
+    int t = q->head;
+    while (t >= 0) {
+        if (queue_node_alive(t, chan)) {
+            return t;
+        }
+        task_t *tt = queue_at(t);
+        if (tt == NULL) {
+            return TASK_INVALID;
+        }
+        t = tt->q_next;
+    }
+    return TASK_INVALID;
+}
+
 bool task_waitq_remove(task_waitq_t *q, int tid, uint64_t chan)
 {
     (void)chan;   /* 按槽位摘链：调用方刚 push 过自己，身份无需再校验 */

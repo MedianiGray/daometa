@@ -336,6 +336,268 @@ void sem_post(sem_t *s)
     hal_irq_enable();
 }
 
+
+/* ---------------- 读写锁 ---------------- */
+
+#define RW_NONE   0U
+#define RW_READ   1U
+#define RW_WRITE  2U
+#define RW_HELD   3U     /* 已在解锁时被直接授予，醒来不必再判条件 */
+
+void rwlock_init(rwlock_t *r)
+{
+    r->readers = 0U;
+    r->writer = NO_OWNER;
+    r->rd_wait = 0U;
+    r->wr_wait = 0U;
+    task_waitq_init(&r->wait);
+    for (size_t i = 0U; i < TASK_TABLE_SIZE; i++) {
+        r->kind[i] = RW_NONE;
+    }
+}
+
+uint32_t rw_readers(rwlock_t *r)
+{
+    hal_irq_disable();
+    uint32_t n = r->readers;
+    hal_irq_enable();
+    return n;
+}
+
+int rw_writer(rwlock_t *r)
+{
+    hal_irq_disable();
+    int w = r->writer;
+    hal_irq_enable();
+    return w;
+}
+
+/* 「现在能不能进」：写者要求无人读且无写；读者要求无写者且没有写者在排队 */
+static bool rw_can(const rwlock_t *r, bool want_write)
+{
+    if (want_write) {
+        return r->readers == 0U && r->writer == NO_OWNER;
+    }
+    return r->writer == NO_OWNER && r->wr_wait == 0U;
+}
+
+/*
+ * 解锁时决定授予谁。规则只有两条：
+ *   - 队首是写者：只有「无人读」时才放它，且一次只放一个（写者独占）
+ *   - 队首是读者：只有「无写者持锁、也无写者在排队」时才放，且可以连续放一批
+ * 授予时顺手把状态改好（读者 readers++、写者 writer=该任务），并给获授者打
+ * RW_HELD 标记——它醒来看到标记就直接持有，不必再判条件、也不会重复计数。
+ */
+static void rw_grant(rwlock_t *r, uint64_t chan)
+{
+    while (true) {
+        int next = task_waitq_peek(&r->wait, chan);
+        if (next < 0) {
+            return;
+        }
+        uint8_t k = r->kind[next];
+        if (k == RW_WRITE) {
+            if (r->readers > 0U || r->writer != NO_OWNER) {
+                return;                        /* 还有读者在读，写者必须等 */
+            }
+            (void)task_waitq_pop(&r->wait, chan);
+            if (r->wr_wait > 0U) {
+                r->wr_wait--;
+            }
+            r->kind[next] = RW_HELD;
+            r->writer = next;
+            return;                            /* 一次只放一个写者 */
+        }
+        if (k == RW_READ) {
+            if (r->writer != NO_OWNER || r->wr_wait > 0U) {
+                return;                        /* 有写者持锁或在排队：读者不许越过 */
+            }
+            (void)task_waitq_pop(&r->wait, chan);
+            if (r->rd_wait > 0U) {
+                r->rd_wait--;
+            }
+            r->kind[next] = RW_HELD;
+            r->readers++;                      /* 预置，醒来即成持有者 */
+            continue;                          /* 同一批读者可以一起放行 */
+        }
+        (void)task_waitq_pop(&r->wait, chan);  /* 残留节点：摘掉 */
+    }
+}
+
+static bool rw_acquire(rwlock_t *r, bool want_write, uint32_t ticks)
+{
+    hal_irq_disable();
+    int cur = task_current();
+    uint64_t chan = (uint64_t)(uintptr_t)r;
+    uint64_t deadline = (ticks == 0U) ? 0U : hal_get_tick() + (uint64_t)ticks;
+
+    /* 快路径：条件当场满足，直接登记，不进队列 */
+    if (rw_can(r, want_write)) {
+        if (want_write) {
+            r->writer = cur;
+        } else {
+            r->readers++;
+        }
+        hal_irq_enable();
+        return true;
+    }
+
+    while (true) {
+        uint32_t remain = 0U;
+        if (deadline != 0U) {
+            uint64_t now = hal_get_tick();
+            if (now >= deadline) {
+                hal_irq_enable();
+                return false;
+            }
+            remain = (uint32_t)(deadline - now);
+        }
+        (void)task_waitq_push(&r->wait, chan, remain);
+        r->kind[cur] = want_write ? RW_WRITE : RW_READ;
+        if (want_write) {
+            r->wr_wait++;
+        } else {
+            r->rd_wait++;
+        }
+        if (task_wait_end()) {                 /* 超时：自己摘队并撤回计数 */
+            (void)task_waitq_remove(&r->wait, cur, chan);
+            if (r->kind[cur] == RW_WRITE && r->wr_wait > 0U) {
+                r->wr_wait--;
+            } else if (r->kind[cur] == RW_READ && r->rd_wait > 0U) {
+                r->rd_wait--;
+            }
+            r->kind[cur] = RW_NONE;
+            hal_irq_enable();
+            return false;
+        }
+        /* 醒来先看是不是解锁时直接授予的 */
+        if (r->kind[cur] == RW_HELD) {
+            r->kind[cur] = RW_NONE;
+            hal_irq_enable();
+            return true;
+        }
+        /* 普通唤醒（非授予）：条件若已满足就自行登记，否则回到循环重新排队 */
+        if (rw_can(r, want_write)) {
+            if (want_write) {
+                r->writer = cur;
+            } else {
+                r->readers++;
+            }
+            r->kind[cur] = RW_NONE;
+            hal_irq_enable();
+            return true;
+        }
+    }
+}
+
+void rw_read_lock(rwlock_t *r)
+{
+    (void)rw_acquire(r, false, 0U);
+}
+
+bool rw_read_lock_timeout(rwlock_t *r, uint32_t ticks)
+{
+    return rw_acquire(r, false, ticks);
+}
+
+void rw_write_lock(rwlock_t *r)
+{
+    (void)rw_acquire(r, true, 0U);
+}
+
+bool rw_write_lock_timeout(rwlock_t *r, uint32_t ticks)
+{
+    return rw_acquire(r, true, ticks);
+}
+
+bool rw_read_try_lock(rwlock_t *r)
+{
+    hal_irq_disable();
+    bool ok = rw_can(r, false);
+    if (ok) {
+        r->readers++;
+    }
+    hal_irq_enable();
+    return ok;
+}
+
+bool rw_write_try_lock(rwlock_t *r)
+{
+    hal_irq_disable();
+    bool ok = rw_can(r, true);
+    if (ok) {
+        r->writer = task_current();
+    }
+    hal_irq_enable();
+    return ok;
+}
+
+void rw_unlock(rwlock_t *r)
+{
+    hal_irq_disable();
+    int cur = task_current();
+    uint64_t chan = (uint64_t)(uintptr_t)r;
+    if (r->writer == cur) {
+        r->writer = NO_OWNER;
+    } else if (r->readers > 0U) {
+        r->readers--;
+    } else {
+        hal_irq_enable();
+        return;                               /* 未持有：忽略 */
+    }
+    rw_grant(r, chan);
+    hal_irq_enable();
+}
+
+/* ---------------- 屏障 ---------------- */
+
+void barrier_init(barrier_t *b, uint32_t parties)
+{
+    b->parties = parties;
+    b->arrived = 0U;
+    b->generation = 0U;
+    task_waitq_init(&b->wait);
+}
+
+uint32_t barrier_generation(barrier_t *b)
+{
+    hal_irq_disable();
+    uint32_t g = b->generation;
+    hal_irq_enable();
+    return g;
+}
+
+/*
+ * 最后一个到达者不睡：把本轮已等的人全部放行、代次加一，自己直接返回。
+ * 等待者以「代次是否变化」判断自己是否被放行，所以屏障天然可重复使用。
+ */
+void barrier_wait(barrier_t *b)
+{
+    hal_irq_disable();
+    int cur = task_current();
+    uint64_t chan = (uint64_t)(uintptr_t)b;
+
+    b->arrived++;
+    if (b->arrived >= b->parties) {
+        b->arrived = 0U;
+        b->generation++;
+        (void)task_waitq_flush(&b->wait, chan);
+        hal_irq_enable();
+        return;
+    }
+
+    uint32_t gen = b->generation;
+    (void)task_waitq_push(&b->wait, chan, 0U);
+    while (b->generation == gen) {
+        (void)task_wait_end();
+        if (b->generation == gen) {
+            (void)task_waitq_push(&b->wait, chan, 0U);   /* 未被放行：重新登记再等 */
+        }
+    }
+    (void)task_waitq_remove(&b->wait, cur, chan);       /* 已被 flush 摘掉则返回 false，无害 */
+    hal_irq_enable();
+}
+
 /* ---------------- 条件变量 ---------------- */
 
 void cond_init(cond_t *c)

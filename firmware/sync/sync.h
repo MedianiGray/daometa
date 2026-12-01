@@ -64,6 +64,46 @@ uint32_t cond_broadcast(cond_t *c);                            /* 唤醒全部�
 uint32_t cond_waiters(cond_t *c);
 
 /*
+ * 读写锁：读者并发、写者独占，写者优先（有写者在排队时新读者一律排到它后面，
+ * 否则持续到达的读者会把写者饿死）。所有权不唯一（读者可以有多个），因此不接入
+ * 死锁检测的等待图——那里需要「资源 → 单一持有者」的边。
+ */
+typedef struct {
+    uint32_t     readers;       /* 当前持有读锁的任务数 */
+    int          writer;        /* 当前写者任务句柄，-1 无 */
+    uint32_t     rd_wait;       /* 排队等读的任务数 */
+    uint32_t     wr_wait;       /* 排队等写的任务数（写者优先的判据） */
+    task_waitq_t wait;          /* 统一队列：队首类型决定授予谁 */
+    uint8_t      kind[TASK_TABLE_SIZE];  /* 每个槽位在等什么：1 读 2 写 3 已授予 */
+} rwlock_t;
+
+void     rwlock_init(rwlock_t *r);
+void     rw_read_lock(rwlock_t *r);
+bool     rw_read_lock_timeout(rwlock_t *r, uint32_t ticks);
+void     rw_write_lock(rwlock_t *r);
+bool     rw_write_lock_timeout(rwlock_t *r, uint32_t ticks);
+bool     rw_read_try_lock(rwlock_t *r);
+bool     rw_write_try_lock(rwlock_t *r);
+void     rw_unlock(rwlock_t *r);        /* 读解锁/写解锁共用，按当前身份自动分辨 */
+uint32_t rw_readers(rwlock_t *r);
+int      rw_writer(rwlock_t *r);
+
+/*
+ * 屏障：若干任务在固定点集合，最后一个到达者把全部放行，然后可再次使用。
+ * 用代次计数区分「本轮放行」与「上一轮残留」，因此同一屏障可以反复跨越。
+ */
+typedef struct {
+    uint32_t     parties;       /* 参与数 */
+    uint32_t     arrived;       /* 本轮已到达数 */
+    uint32_t     generation;    /* 已放行的轮次，等待者以它判断自己是否被放行 */
+    task_waitq_t wait;
+} barrier_t;
+
+void barrier_init(barrier_t *b, uint32_t parties);
+void barrier_wait(barrier_t *b);
+uint32_t barrier_generation(barrier_t *b);
+
+/*
  * 运行期死锁检测。等待图由「任务等哪个通道」+「通道被谁持有」两类边直接构成，
  * 无需额外注册。阻塞前先探一次环：默认只记账并照常阻塞（靠限时等待兜底），
  * 开启 guard 后则拒绝进入环形等待、立刻返回失败（仅对可返回失败的接口生效）。

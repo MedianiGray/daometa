@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.8.0"
+#define DAOMETA_VERSION     "1.9.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -1542,6 +1542,196 @@ static void selftest_deadlock(void)
     }
 }
 
+/* ---------------- P1-14 读写锁与屏障 ---------------- */
+
+static rwlock_t  s_rb_rw;
+static barrier_t s_rb_bar;
+static uint32_t  s_rb_max_readers;
+static bool      s_rb_writer_failed;
+static bool      s_rb_writer_ok;
+static uint32_t  s_rb_reader_blocked;
+static uint32_t  s_rb_seq[4];
+static uint32_t  s_rb_seq_n;
+static uint32_t  s_rb_passed;
+static uint64_t  s_rb_before_tick[4];   /* 各任务进入屏障前的时刻 */
+static uint64_t  s_rb_after_tick[4];    /* 各任务被放行后的时刻 */
+
+/* 阶段一：读者并发持锁，并记录同时持有的最大人数 */
+static void rb_reader(void *arg)
+{
+    uint32_t hold = (uint32_t)(uintptr_t)arg;
+    rw_read_lock(&s_rb_rw);
+    uint32_t n = rw_readers(&s_rb_rw);
+    if (n > s_rb_max_readers) {
+        s_rb_max_readers = n;
+    }
+    task_delay(hold);
+    rw_unlock(&s_rb_rw);
+}
+
+/* 阶段一：读者占据期间写者限时抢锁，必然失败 */
+static void rb_writer_probe(void *arg)
+{
+    uint32_t wait = (uint32_t)(uintptr_t)arg;
+    task_delay(1U);
+    s_rb_writer_ok = rw_write_lock_timeout(&s_rb_rw, wait);
+    if (s_rb_writer_ok) {
+        rw_unlock(&s_rb_rw);
+    } else {
+        s_rb_writer_failed = true;
+    }
+}
+
+/* 阶段二：写者持锁，读者限时抢读必然失败 */
+static void rb_writer_hold(void *arg)
+{
+    uint32_t hold = (uint32_t)(uintptr_t)arg;
+    rw_write_lock(&s_rb_rw);
+    task_delay(hold);
+    rw_unlock(&s_rb_rw);
+}
+
+static void rb_reader_probe(void *arg)
+{
+    uint32_t wait = (uint32_t)(uintptr_t)arg;
+    task_delay(1U);
+    if (rw_read_lock_timeout(&s_rb_rw, wait)) {
+        rw_unlock(&s_rb_rw);
+    } else {
+        s_rb_reader_blocked++;
+    }
+}
+
+/* 阶段三：读→写→读的次序。写者在排队期间，后来的读者不得越过它。 */
+static void rb_r_hold(void *arg)
+{
+    uint32_t hold = (uint32_t)(uintptr_t)arg;
+    rw_read_lock(&s_rb_rw);
+    task_delay(hold);
+    rw_unlock(&s_rb_rw);
+}
+
+static void rb_w_queue(void *arg)
+{
+    (void)arg;
+    task_delay(1U);
+    rw_write_lock(&s_rb_rw);
+    s_rb_seq[s_rb_seq_n++] = 1U;          /* 1 = 写者先拿到 */
+    task_delay(1U);
+    rw_unlock(&s_rb_rw);
+}
+
+static void rb_r_late(void *arg)
+{
+    (void)arg;
+    task_delay(2U);
+    if (rw_read_lock_timeout(&s_rb_rw, 4U)) {
+        s_rb_seq[s_rb_seq_n++] = 2U;      /* 2 = 后到的读者后拿到 */
+        rw_unlock(&s_rb_rw);
+    }
+}
+
+/* 阶段四：四个任务在屏障集合，错开到达；先到者必须等最后一个 */
+static void rb_bar_task(void *arg)
+{
+    uint32_t idx = (uint32_t)(uintptr_t)arg;
+    task_delay(idx);
+    s_rb_before_tick[idx] = hal_get_tick();
+    barrier_wait(&s_rb_bar);
+    s_rb_after_tick[idx] = hal_get_tick();
+    barrier_wait(&s_rb_bar);              /* 第二轮：验证屏障可重复使用 */
+    s_rb_passed++;
+}
+
+static void selftest_rwbarrier(void)
+{
+    /* 阶段一：三读一写 */
+    task_init();
+    rwlock_init(&s_rb_rw);
+    s_rb_max_readers = 0U;
+    s_rb_writer_failed = false;
+    s_rb_writer_ok = true;
+    int r1 = task_create(rb_reader, (void *)(uintptr_t)4, 4U, -1);
+    int r2 = task_create(rb_reader, (void *)(uintptr_t)4, 3U, -1);
+    int r3 = task_create(rb_reader, (void *)(uintptr_t)4, 2U, -1);
+    int w1 = task_create(rb_writer_probe, (void *)(uintptr_t)2, 1U, -1);
+    print_check("rw reader tasks created: ", r1 >= 0 && r2 >= 0 && r3 >= 0 && w1 >= 0);
+    task_run();
+    hal_uart_puts("rw max readers: ");
+    q_print_dec(s_rb_max_readers);
+    hal_uart_putc('\n');
+    print_check("rw concurrent readers share lock: ", s_rb_max_readers == 3U);
+    print_check("rw writer blocked while readers hold: ", s_rb_writer_failed && !s_rb_writer_ok);
+
+    /* 阶段二：写者独占 */
+    task_init();
+    rwlock_init(&s_rb_rw);
+    s_rb_reader_blocked = 0U;
+    int wh = task_create(rb_writer_hold, (void *)(uintptr_t)4, 3U, -1);
+    int p1 = task_create(rb_reader_probe, (void *)(uintptr_t)2, 2U, -1);
+    int p2 = task_create(rb_reader_probe, (void *)(uintptr_t)2, 1U, -1);
+    print_check("rw excl tasks created: ", wh >= 0 && p1 >= 0 && p2 >= 0);
+    task_run();
+    print_check("rw writer excludes readers: ", s_rb_reader_blocked == 2U);
+
+    /* 阶段三：写者优先 */
+    task_init();
+    rwlock_init(&s_rb_rw);
+    s_rb_seq_n = 0U;
+    int rh = task_create(rb_r_hold,  (void *)(uintptr_t)3, 3U, -1);
+    int wq = task_create(rb_w_queue, NULL, 2U, -1);
+    int rl = task_create(rb_r_late,  NULL, 1U, -1);
+    print_check("rw priority tasks created: ", rh >= 0 && wq >= 0 && rl >= 0);
+    task_run();
+    {
+        const bool ordered = (s_rb_seq_n == 2U) && s_rb_seq[0] == 1U && s_rb_seq[1] == 2U;
+        hal_uart_puts("rw handoff order: ");
+        q_print_dec(s_rb_seq_n >= 1U ? s_rb_seq[0] : 0U);
+        hal_uart_putc(' ');
+        q_print_dec(s_rb_seq_n >= 2U ? s_rb_seq[1] : 0U);
+        hal_uart_putc('\n');
+        print_check("rw writer priority orders late reader after writer: ", ordered);
+    }
+
+    /* 阶段四：屏障 */
+    task_init();
+    barrier_init(&s_rb_bar, 4U);
+    s_rb_passed = 0U;
+    int b0 = task_create(rb_bar_task, (void *)(uintptr_t)0, 1U, -1);
+    int b1 = task_create(rb_bar_task, (void *)(uintptr_t)1, 2U, -1);
+    int b2 = task_create(rb_bar_task, (void *)(uintptr_t)2, 3U, -1);
+    int b3 = task_create(rb_bar_task, (void *)(uintptr_t)3, 4U, -1);
+    print_check("rw barrier tasks created: ", b0 >= 0 && b1 >= 0 && b2 >= 0 && b3 >= 0);
+    task_run();
+    {
+        /* 最早到的（idx 0）应该至少等到最后一个（idx 3）到达，即 >= 3 tick */
+        uint64_t waited = s_rb_after_tick[0] - s_rb_before_tick[0];
+        hal_uart_puts("rw barrier first arrival waited: ");
+        q_print_dec((uint32_t)waited);
+        hal_uart_putc('\n');
+        print_check("rw barrier holds early arrivals: ", waited >= 3U);
+        /* 四个任务必须在同一刻被放行，这才是「一起通过」 */
+        print_check("rw barrier releases all at once: ",
+                    s_rb_after_tick[0] == s_rb_after_tick[1] &&
+                    s_rb_after_tick[1] == s_rb_after_tick[2] &&
+                    s_rb_after_tick[2] == s_rb_after_tick[3]);
+    }
+    print_check("rw barrier both rounds completed: ", s_rb_passed == 4U);
+    hal_uart_puts("rw barrier generation: ");
+    q_print_dec(barrier_generation(&s_rb_bar));
+    hal_uart_putc('\n');
+    print_check("rw barrier reusable across rounds: ", barrier_generation(&s_rb_bar) == 2U);
+
+    print_check("rw all exited: ", task_is_clean());
+    print_check("rw stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p114 clean\n");
+    } else {
+        hal_uart_puts("p114 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -1628,6 +1818,7 @@ void main(void)
     selftest_condvar();
     selftest_waitq();
     selftest_deadlock();
+    selftest_rwbarrier();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

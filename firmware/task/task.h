@@ -117,6 +117,8 @@ int  task_waitq_pop(task_waitq_t *q, uint64_t chan);
 bool task_waitq_remove(task_waitq_t *q, int tid, uint64_t chan);
 /* 全部出队并置 READY（广播用），返回唤醒数 */
 uint32_t task_waitq_flush(task_waitq_t *q, uint64_t chan);
+/* 只查看队首、不出队：返回存活节点槽位，无则 -1（读写锁据此判断队首类型再决定授予谁） */
+int  task_waitq_peek(const task_waitq_t *q, uint64_t chan);
 bool task_waitq_empty(const task_waitq_t *q);
 uint32_t task_waitq_count(const task_waitq_t *q, uint64_t chan);
 uint32_t task_waiter_count(uint64_t chan);

@@ -9,8 +9,8 @@ SIZE    := $(CROSS)size
 
 BUILD   := build
 GDB_PORT ?= 1234
-SMOKE_LIMIT ?= 10
-DONE_MARK ?= p113 clean
+SMOKE_LIMIT ?= 25
+DONE_MARK ?= p114 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -70,11 +70,7 @@ run: $(ELF)
 
 # 静态分析：与编译告警互补的第二道网（抓越界、空指针、未用变量等）
 static-check:
-	@cppcheck --enable=warning,performance,portability --error-exitcode=1 -q \
-	  --std=c11 --suppressions-list=scripts/cppcheck.supp \
-	  -I firmware/hal -I firmware/mm -I firmware/cap -I firmware/task \
-	  -I firmware/ipc -I firmware/dev -I firmware/drv -I firmware/bus \
-	  -I firmware/mon -I firmware/sync firmware/ \
+	@scripts/static_check.sh \
 	  && echo "[PASS] static analysis clean" || { echo "[FAIL] static analysis"; exit 1; }
 
 # 一键调试：QEMU 停住等 gdb，连接后停在 main（依赖 apt 装好的 gdb-multiarch）
@@ -192,6 +188,19 @@ test: $(ELF)
 	   && grep -q "deadlock stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] runtime deadlock detection + guarded refusal + trylock" \
 	   || { echo "[FAIL] deadlock"; exit 1; }
+	@grep -q "p114 clean" $(BUILD)/smoke.log \
+	   && grep -q "rw concurrent readers share lock: ok" $(BUILD)/smoke.log \
+	   && grep -q "rw writer blocked while readers hold: ok" $(BUILD)/smoke.log \
+	   && grep -q "rw writer excludes readers: ok" $(BUILD)/smoke.log \
+	   && grep -q "rw writer priority orders late reader after writer: ok" $(BUILD)/smoke.log \
+	   && grep -q "rw barrier holds early arrivals: ok" $(BUILD)/smoke.log \
+	   && grep -q "rw barrier releases all at once: ok" $(BUILD)/smoke.log \
+	   && grep -q "rw barrier both rounds completed: ok" $(BUILD)/smoke.log \
+	   && grep -q "rw barrier reusable across rounds: ok" $(BUILD)/smoke.log \
+	   && grep -q "rw all exited: ok" $(BUILD)/smoke.log \
+	   && grep -q "rw stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] rwlock (concurrent readers/writer exclusion/writer priority) + reusable barrier" \
+	   || { echo "[FAIL] rwlock-barrier"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
