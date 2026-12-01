@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.3.0"
+#define DAOMETA_VERSION     "1.4.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -712,6 +712,99 @@ static void selftest_priority(void)
     }
 }
 
+/* P1-9 超时等待：等锁/等信号量可设时限，到期返回失败而不永久睡死 */
+static mutex_t s_to_mtx;
+static int     s_owner_tid = -1;
+static volatile bool     s_mtx_timeout_seen;
+static volatile uint64_t s_mtx_wait_ticks;
+static volatile uint32_t s_owner_prio_after;
+static volatile bool     s_mtx_retry_ok;
+static volatile bool     s_sem_timeout_seen;
+static volatile bool     s_sem_normal_ok;
+
+/* 持锁 6 tick 后释放，制造一段锁被长期占用的窗口 */
+static void to_owner(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_to_mtx);
+    s_owner_tid = task_current();
+    task_delay(6);
+    mutex_unlock(&s_to_mtx);
+}
+
+/* 先以 2 tick 限时抢锁（必超时），再以 12 tick 限时抢锁（应成功） */
+static void to_waiter(void *arg)
+{
+    (void)arg;
+    task_delay(1);                                        /* 先让持有者拿到锁 */
+    uint64_t start = hal_get_tick();
+    bool got = mutex_lock_timeout(&s_to_mtx, 2U);
+    s_mtx_wait_ticks = hal_get_tick() - start;
+    s_mtx_timeout_seen = !got;
+    s_owner_prio_after = task_priority_of(s_owner_tid);   /* 等待者离开后应回落到原始值 1 */
+    if (got) {
+        mutex_unlock(&s_to_mtx);
+        return;
+    }
+    bool retry = mutex_lock_timeout(&s_to_mtx, 12U);      /* 持有者 6 tick 后放锁，够用 */
+    s_mtx_retry_ok = retry;
+    if (retry) {
+        mutex_unlock(&s_to_mtx);
+    }
+}
+
+/* 无人投递时空等必超时；投递后再等应立刻成功 */
+static void to_sem(void *arg)
+{
+    (void)arg;
+    s_sem_timeout_seen = !sem_wait_timeout(&s_sem, 3U);   /* 无资源，返回 false → 超时成立 */
+    sem_post(&s_sem);
+    s_sem_normal_ok = sem_wait_timeout(&s_sem, 5U);       /* 已有资源，立即取到 */
+}
+
+static void selftest_timeout(void)
+{
+    /* 阶段一：互斥锁超时 */
+    task_init();
+    mutex_init(&s_to_mtx);
+    s_owner_tid = -1;
+    s_mtx_timeout_seen = false;
+    s_mtx_wait_ticks = 0U;
+    s_owner_prio_after = 0U;
+    s_mtx_retry_ok = false;
+
+    int owner = task_create(to_owner, NULL, 1U, -1);
+    int waiter = task_create(to_waiter, NULL, 3U, -1);
+    print_check("timeout lock tasks created: ", owner >= 0 && waiter >= 0);
+    task_run();
+
+    print_check("timeout lock wait bounded: ",
+                s_mtx_timeout_seen && s_mtx_wait_ticks >= 2U && s_mtx_wait_ticks <= 4U);
+    print_check("timeout lock prio rolled back: ", s_owner_prio_after == 1U);
+    print_check("timeout lock retry acquired: ", s_mtx_retry_ok);
+
+    /* 阶段二：信号量超时 */
+    task_init();
+    sem_init(&s_sem, 0, 0);
+    s_sem_timeout_seen = false;
+    s_sem_normal_ok = false;
+
+    int probe = task_create(to_sem, NULL, 1U, -1);
+    print_check("timeout sem task created: ", probe >= 0);
+    task_run();
+
+    print_check("timeout sem wait bounded: ", s_sem_timeout_seen);
+    print_check("timeout sem normal path: ", s_sem_normal_ok);
+    print_check("timeout all exited: ", task_is_clean());
+    print_check("timeout stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p19 clean\n");
+    } else {
+        hal_uart_puts("p19 LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -729,6 +822,7 @@ void main(void)
     selftest_scheduling();
     selftest_sync();
     selftest_priority();
+    selftest_timeout();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

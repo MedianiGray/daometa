@@ -5,13 +5,14 @@
  * （以同步对象自身地址标识）上阻塞，由持有者释放后唤醒。等待始终在 while
  * 循环中复检条件，以容忍虚假唤醒。
  *
- * 机制与策略分离：本层只做最小可用的互斥与计数，优先级继承/天花板、
- * 递归加锁、阻塞超时等待后续子项扩展。
+ * 机制与策略分离：本层做最小可用的互斥与计数，并支持限时等待（超时返回
+ * 让调用者自行决定重试或放弃）；优先级天花板、递归加锁留待后续子项。
  */
 #ifndef DAOMETA_SYNC_H
 #define DAOMETA_SYNC_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 /* 互斥锁：带所有权，只有持有者能解锁 */
 typedef struct {
@@ -27,10 +28,12 @@ typedef struct {
 
 void mutex_init(mutex_t *m);
 void mutex_lock(mutex_t *m);
+bool mutex_lock_timeout(mutex_t *m, uint32_t ticks);   /* true=拿到锁，false=超时 */
 void mutex_unlock(mutex_t *m);
 
 void sem_init(sem_t *s, int initial, int limit);
 void sem_wait(sem_t *s);
+bool sem_wait_timeout(sem_t *s, uint32_t ticks);       /* true=取到，false=超时 */
 void sem_post(sem_t *s);
 
 #endif /* DAOMETA_SYNC_H */

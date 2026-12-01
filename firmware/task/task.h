@@ -86,12 +86,16 @@ uint64_t task_schedule(uint64_t current_frame);
 void     task_tick_wake(void);     /* 检查并唤醒到期的时间睡眠任务 */
 
 /* 等待通道阻塞/唤醒（供同步原语使用，调用者在关中断临界区） */
+void     task_wait_begin(uint64_t chan, uint32_t ticks); /* 登记等待，尚未让出 */
+bool     task_wait_end(void);                            /* 让出并返回是否超时 */
 void     task_block_on(uint64_t chan);
+bool     task_block_on_timeout(uint64_t chan, uint32_t ticks);  /* true=超时返回 */
 void     task_wake_channel(uint64_t chan);
+uint32_t task_waiter_count(uint64_t chan);
 
 /* 优先级：数值越大优先级越高；优先级继承用于互斥锁防反转 */
-void     task_priority_boost(int tid, uint32_t prio);
 void     task_priority_restore(int tid);
+void     task_priority_recalc(int tid, uint64_t chan);   /* 按仍在等待者重算生效优先级 */
 bool     task_set_priority(int tid, uint32_t prio);
 uint32_t task_priority_of(int tid);
 

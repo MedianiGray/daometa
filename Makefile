@@ -116,6 +116,14 @@ test: $(ELF)
 	   && grep -q "prio stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] priority scheduling (preempt/order + inheritance/restore)" \
 	   || { echo "[FAIL] priority"; exit 1; }
+	@grep -q "p19 clean" $(BUILD)/smoke.log \
+	   && grep -q "timeout lock wait bounded: ok" $(BUILD)/smoke.log \
+	   && grep -q "timeout lock prio rolled back: ok" $(BUILD)/smoke.log \
+	   && grep -q "timeout lock retry acquired: ok" $(BUILD)/smoke.log \
+	   && grep -q "timeout sem wait bounded: ok" $(BUILD)/smoke.log \
+	   && grep -q "timeout stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] timeout waits (bounded lock/sem wait + prio rollback + reclaim)" \
+	   || { echo "[FAIL] timeout"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

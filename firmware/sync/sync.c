@@ -1,5 +1,5 @@
 /*
- * sync.c —— 互斥锁与计数信号量实现
+ * sync.c —— 互斥锁与计数信号量实现（含限时等待与优先级重算）
  */
 #include "sync.h"
 #include "hal.h"
@@ -13,19 +13,57 @@ void mutex_init(mutex_t *m)
     m->owner = NO_OWNER;
 }
 
-void mutex_lock(mutex_t *m)
+/*
+ * 尝试获取锁；ticks==0 表示无限等待。
+ * 返回 true 表示成功持有，false 表示超时放弃。
+ * 阻塞前把持有者生效优先级重算为「原始优先级与仍在等待者优先级之较大者」，
+ * 避免无界优先级反转，也避免等待者超时离开后提升残留。
+ */
+static bool mutex_acquire(mutex_t *m, uint32_t ticks)
 {
     hal_irq_disable();
     int cur = task_current();
+    uint64_t chan = (uint64_t)(uintptr_t)m;
+    uint64_t deadline = (ticks == 0U) ? 0U : hal_get_tick() + (uint64_t)ticks;
+
     while (m->locked) {
-        /* 优先级继承：阻塞前把持有者提升到等待者的优先级，避免无界优先级反转 */
-        task_priority_boost(m->owner, task_priority_of(cur));
-        /* 已被持有：在锁自身地址上阻塞，释放后被唤醒，while 复检 */
-        task_block_on((uint64_t)(uintptr_t)m);
+        /* 每次重试只用剩余时长，避免被虚假唤醒后把总时限越拖越长 */
+        uint32_t remain = 0U;
+        if (deadline != 0U) {
+            uint64_t now = hal_get_tick();
+            if (now >= deadline) {
+                task_priority_recalc(m->owner, chan);
+                hal_irq_enable();
+                return false;
+            }
+            remain = (uint32_t)(deadline - now);
+        }
+        /* 先登记为等待者，持有者的优先级才按「仍在等待者」体现出来 */
+        task_wait_begin(chan, remain);
+        task_priority_recalc(m->owner, chan);
+        bool timed_out = task_wait_end();
+        if (timed_out) {
+            /* 超时离开等待队列：持有者不再需要为本次等待继承优先级 */
+            task_priority_recalc(m->owner, chan);
+            hal_irq_enable();
+            return false;
+        }
     }
+
     m->locked = true;
     m->owner = cur;
     hal_irq_enable();
+    return true;
+}
+
+void mutex_lock(mutex_t *m)
+{
+    (void)mutex_acquire(m, 0U);
+}
+
+bool mutex_lock_timeout(mutex_t *m, uint32_t ticks)
+{
+    return mutex_acquire(m, ticks);
 }
 
 void mutex_unlock(mutex_t *m)
@@ -35,8 +73,8 @@ void mutex_unlock(mutex_t *m)
     if (m->owner == cur) {
         m->locked = false;
         m->owner = NO_OWNER;
-        task_priority_restore(cur);                    /* 释放后恢复原始优先级 */
-        task_wake_channel((uint64_t)(uintptr_t)m);    /* 唤醒等待者 */
+        task_wake_channel((uint64_t)(uintptr_t)m);    /* 先唤醒，等待登记随之清空 */
+        task_priority_restore(cur);                   /* 再回落到原始优先级 */
     }
     hal_irq_enable();
 }
@@ -47,14 +85,41 @@ void sem_init(sem_t *s, int initial, int limit)
     s->limit = limit;
 }
 
-void sem_wait(sem_t *s)
+/* 尝试取一份资源；ticks==0 表示无限等待。返回 true=取到，false=超时。 */
+static bool sem_acquire(sem_t *s, uint32_t ticks)
 {
     hal_irq_disable();
+    uint64_t chan = (uint64_t)(uintptr_t)s;
+    uint64_t deadline = (ticks == 0U) ? 0U : hal_get_tick() + (uint64_t)ticks;
     while (s->count <= 0) {
-        task_block_on((uint64_t)(uintptr_t)s);
+        uint32_t remain = 0U;
+        if (deadline != 0U) {
+            uint64_t now = hal_get_tick();
+            if (now >= deadline) {
+                hal_irq_enable();
+                return false;
+            }
+            remain = (uint32_t)(deadline - now);
+        }
+        task_wait_begin(chan, remain);
+        if (task_wait_end()) {
+            hal_irq_enable();
+            return false;
+        }
     }
     s->count--;
     hal_irq_enable();
+    return true;
+}
+
+void sem_wait(sem_t *s)
+{
+    (void)sem_acquire(s, 0U);
+}
+
+bool sem_wait_timeout(sem_t *s, uint32_t ticks)
+{
+    return sem_acquire(s, ticks);
 }
 
 void sem_post(sem_t *s)

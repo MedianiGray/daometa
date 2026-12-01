@@ -26,6 +26,8 @@ typedef struct {
     uint64_t      frame_sp;               /* 恢复该任务时的 trap frame 指针 */
     uint64_t      wake_tick;              /* 时间睡眠到期的系统 tick */
     uint64_t      wait_chan;              /* 通道阻塞标识：0=未在等待，非0=等待对象地址 */
+    uint64_t      timeout_tick;           /* 通道等待的到期 tick：0=无限等待 */
+    bool          timed_out;              /* 本次等待是否因超时返回 */
 } task_t;
 
 static task_t   s_tasks[TASK_TABLE_SIZE];
@@ -150,6 +152,8 @@ void task_init(void)
         s_tasks[i].frame_sp = 0U;
         s_tasks[i].wake_tick = 0U;
         s_tasks[i].wait_chan = 0U;
+        s_tasks[i].timeout_tick = 0U;
+        s_tasks[i].timed_out = false;
     }
     s_used = 0U;
     s_current = TASK_INVALID;
@@ -186,6 +190,8 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->stack_base = stack;
     t->wake_tick = 0U;
     t->wait_chan = 0U;
+    t->timeout_tick = 0U;
+    t->timed_out = false;
     build_first_frame(t);
 
     s_used++;
@@ -254,9 +260,20 @@ void task_tick_wake(void)
 {
     uint64_t now = hal_get_tick();
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
-        /* 仅时间睡眠（wait_chan==0）按 tick 唤醒；通道阻塞由 task_wake_channel 唤醒 */
-        if (s_tasks[i].used && s_tasks[i].state == TASK_SLEEPING &&
-            s_tasks[i].wait_chan == 0U && s_tasks[i].wake_tick <= now) {
+        if (!s_tasks[i].used || s_tasks[i].state != TASK_SLEEPING) {
+            continue;
+        }
+        if (s_tasks[i].wait_chan == 0U) {
+            /* 时间睡眠：wake_tick 到期即唤醒 */
+            if (s_tasks[i].wake_tick <= now) {
+                s_tasks[i].state = TASK_READY;
+            }
+        } else if (s_tasks[i].timeout_tick != 0U &&
+                   s_tasks[i].timeout_tick <= now) {
+            /* 通道等待到期：撤销等待登记并标记超时，由调用者决定后续 */
+            s_tasks[i].wait_chan = 0U;
+            s_tasks[i].timeout_tick = 0U;
+            s_tasks[i].timed_out = true;
             s_tasks[i].state = TASK_READY;
         }
     }
@@ -340,11 +357,11 @@ void task_delay(uint32_t ticks)
 }
 
 /*
- * 在等待通道上阻塞：调用者已在关中断临界区。
- * 标记 SLEEPING + wait_chan 后 ecall 让出；被唤醒、重新调度回到此处时，
- * frame 保存的 mstatus 仍是关中断，故 while 复检条件依旧原子。
+ * 两阶段阻塞：先用 task_wait_begin 登记为等待者（尚未让出），
+ * 调用方可在此时机调整持有者优先级等状态，再 task_wait_end 真正让出。
+ * 两阶段之间调用方须保持关中断，保证「登记→调优先级→让出」整体原子。
  */
-void task_block_on(uint64_t chan)
+void task_wait_begin(uint64_t chan, uint32_t ticks)
 {
     int cur = s_current;
     if (cur < 0) {
@@ -352,8 +369,37 @@ void task_block_on(uint64_t chan)
     }
     s_tasks[cur].state = TASK_SLEEPING;
     s_tasks[cur].wait_chan = chan;
+    s_tasks[cur].timeout_tick = (ticks == 0U) ? 0U : hal_get_tick() + (uint64_t)ticks;
+    s_tasks[cur].timed_out = false;
+}
+
+/* 让出并等待被唤醒；返回 true 表示因超时返回，false 表示被正常唤醒 */
+bool task_wait_end(void)
+{
+    int cur = s_current;
+    if (cur < 0) {
+        return true;
+    }
     __asm__ volatile("ecall");
+    bool timed_out = s_tasks[cur].timed_out;
     s_tasks[cur].wait_chan = 0U;
+    s_tasks[cur].timeout_tick = 0U;
+    s_tasks[cur].timed_out = false;
+    return timed_out;
+}
+
+/* 无限等待的便捷封装：在等待通道上阻塞直到被唤醒 */
+void task_block_on(uint64_t chan)
+{
+    task_wait_begin(chan, 0U);
+    (void)task_wait_end();
+}
+
+/* 限时等待的便捷封装：返回 true 表示超时 */
+bool task_block_on_timeout(uint64_t chan, uint32_t ticks)
+{
+    task_wait_begin(chan, ticks);
+    return task_wait_end();
 }
 
 /* 唤醒同一等待通道上的所有阻塞任务（调用者在关中断临界区） */
@@ -363,20 +409,43 @@ void task_wake_channel(uint64_t chan)
         if (s_tasks[i].used && s_tasks[i].state == TASK_SLEEPING &&
             s_tasks[i].wait_chan == chan) {
             s_tasks[i].wait_chan = 0U;
+            s_tasks[i].timeout_tick = 0U;
+            s_tasks[i].timed_out = false;              /* 正常唤醒，不算超时 */
             s_tasks[i].state = TASK_READY;
         }
     }
 }
 
-/* 优先级继承：等待者优先级更高时，临时提升持有者的生效优先级 */
-void task_priority_boost(int tid, uint32_t prio)
+/* 统计在指定通道上等待的任务数（供同步原语判断是否还有更高优先级等待者） */
+uint32_t task_waiter_count(uint64_t chan)
+{
+    uint32_t n = 0U;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && s_tasks[i].state == TASK_SLEEPING &&
+            s_tasks[i].wait_chan == chan) {
+            n++;
+        }
+    }
+    return n;
+}
+
+/*
+ * 重算持有者生效优先级 = max(原始优先级, 该通道上仍在等待者的最高优先级)。
+ * 相比一次性 boost，等待者超时离开或全部获释后都能准确回落到应有的值。
+ */
+void task_priority_recalc(int tid, uint64_t chan)
 {
     if (tid < 0 || (size_t)tid >= TASK_TABLE_SIZE || !s_tasks[tid].used) {
         return;
     }
-    if (prio > s_tasks[tid].prio) {
-        s_tasks[tid].prio = prio;
+    uint32_t top = s_tasks[tid].base_prio;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && s_tasks[i].state == TASK_SLEEPING &&
+            s_tasks[i].wait_chan == chan && s_tasks[i].prio > top) {
+            top = s_tasks[i].prio;
+        }
     }
+    s_tasks[tid].prio = top;
 }
 
 /* 释放锁后，生效优先级回到原始优先级（最小实现，不递归传递嵌套锁） */
@@ -409,13 +478,18 @@ uint32_t task_priority_of(int tid)
     return s_tasks[tid].prio;
 }
 
-/* 创建内部 idle 任务（静态栈，不计入普通任务计数 s_used） */
+/* 创建内部 idle 任务（静态栈，不计入普通任务计数 s_used）。
+   已存在则复用槽位并重建首帧，支持多次 task_run（分阶段自检）。 */
 static void create_idle(void)
 {
     extern char __global_pointer$;
-    int tid = alloc_slot();
+    int tid = s_idle_tid;
     if (tid < 0) {
-        return;
+        tid = alloc_slot();
+        if (tid < 0) {
+            return;
+        }
+        s_idle_tid = tid;
     }
     task_t *t = &s_tasks[tid];
     t->used = true;
@@ -437,7 +511,6 @@ static void create_idle(void)
     f[TF_MEPC] = (uint64_t)idle_entry;
     f[TF_MSTATUS] = MSTATUS_MPP_M | MSTATUS_MPIE_BIT;
     t->frame_sp = (uint64_t)f;
-    s_idle_tid = tid;
 }
 
 void task_run(void)
