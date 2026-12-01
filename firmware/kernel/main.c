@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.15.0"
+#define DAOMETA_VERSION     "1.16.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -2477,6 +2477,171 @@ static void selftest_boost_auto(void)
     }
 }
 
+/* ============ 第 26 项：任务权重——同级分配比例 ============ */
+
+static volatile uint32_t s_wt_stop;
+static int      s_wt_a_tid;
+static int      s_wt_b_tid;
+static uint64_t s_wt_snap_a;
+static uint64_t s_wt_snap_b;
+static uint32_t s_wt_len_a;
+static uint32_t s_wt_len_b;
+static uint32_t s_wt_clamp;
+static uint32_t s_wt_adapt_a;
+static uint32_t s_wt_adapt_b;
+
+static void wt_probe(void *arg)
+{
+    uint32_t which = (uint32_t)(uintptr_t)arg;
+    st_busy(2U);
+    uint32_t len = task_slice_len(task_current());
+    if (which == 0U) {
+        s_wt_len_a = len;
+    } else {
+        s_wt_len_b = len;
+    }
+}
+
+static void wt_busy_loop(void *arg)
+{
+    (void)arg;
+    while (s_wt_stop == 0U) {
+        st_busy(3U);
+    }
+}
+
+static void wt_watch(void *arg)
+{
+    (void)arg;
+    task_delay(24U);
+    s_wt_snap_a = task_run_ticks(s_wt_a_tid);
+    s_wt_snap_b = task_run_ticks(s_wt_b_tid);
+    s_wt_stop = 1U;
+}
+
+static void wt_clamp_probe(void *arg)
+{
+    (void)arg;
+    st_busy(2U);
+    s_wt_clamp = task_slice_len(task_current());
+}
+
+static void wt_adapt_probe(void *arg)
+{
+    uint32_t which = (uint32_t)(uintptr_t)arg;
+    st_busy(6U);
+    uint32_t len = task_slice_len(task_current());
+    if (which == 0U) {
+        s_wt_adapt_a = len;
+    } else {
+        s_wt_adapt_b = len;
+    }
+}
+
+static void selftest_weight(void)
+{
+    /* 段一：权重是基准片长的乘数 */
+    task_init();
+    task_adaptive_slice_set(false);
+    task_boost_mode_set(TASK_BOOST_OFF);
+    int a1 = task_create(wt_probe, (void *)0, 2U, -1);
+    int b1 = task_create(wt_probe, (void *)1, 2U, -1);
+    print_check("weight probe tasks created: ", a1 >= 0 && b1 >= 0);
+    task_set_slice(a1, 4U);
+    task_set_slice(b1, 4U);
+    task_set_weight(a1, 1U);
+    task_set_weight(b1, 2U);
+    task_run();
+    hal_uart_puts("weight base slice: w1 ");
+    q_print_dec(s_wt_len_a);
+    hal_uart_puts(" w2 ");
+    q_print_dec(s_wt_len_b);
+    hal_uart_putc('\n');
+    print_check("weight multiplies base slice: ",
+                s_wt_len_a == 4U && s_wt_len_b == 8U);
+
+    /* 段二：实际 CPU 时间按权重 1:2 分配（同片配置，只差权重） */
+    task_init();
+    task_adaptive_slice_set(false);
+    s_wt_stop = 0U;
+    int a2 = task_create(wt_busy_loop, NULL, 2U, -1);
+    int b2 = task_create(wt_busy_loop, NULL, 2U, -1);
+    print_check("weight ratio tasks created: ", a2 >= 0 && b2 >= 0);
+    s_wt_a_tid = a2;
+    s_wt_b_tid = b2;
+    task_set_slice(a2, 4U);
+    task_set_slice(b2, 4U);
+    task_set_weight(a2, 1U);
+    task_set_weight(b2, 2U);
+    int w = task_create(wt_watch, NULL, 3U, -1);
+    print_check("weight watcher created: ", w >= 0);
+    task_run();
+    hal_uart_puts("weight cpu ratio: w1 ");
+    q_print_dec((uint32_t)s_wt_snap_a);
+    hal_uart_puts(" w2 ");
+    q_print_dec((uint32_t)s_wt_snap_b);
+    hal_uart_putc('\n');
+    print_check("weight gives 1:2 cpu: ",
+                s_wt_snap_a >= 6U && s_wt_snap_a <= 10U &&
+                s_wt_snap_b >= 13U && s_wt_snap_b <= 19U &&
+                s_wt_snap_b >= (s_wt_snap_a * 2U - 2U));
+
+    /* 段三：越界拒绝，边界值生效 */
+    task_init();
+    int t3 = task_create(wt_probe, (void *)0, 2U, -1);
+    print_check("weight guard task created: ", t3 >= 0);
+    bool ok0 = task_set_weight(t3, 0U);
+    uint32_t after0 = task_weight_of(t3);
+    bool ok9 = task_set_weight(t3, 9U);
+    bool ok5 = task_set_weight(t3, 5U);
+    uint32_t after5 = task_weight_of(t3);
+    print_check("weight rejects zero: ", !ok0 && after0 == 1U);
+    print_check("weight rejects oversize: ", !ok9 && after5 == 5U);
+    print_check("weight accepts in range: ", ok5 && after5 == 5U);
+    task_run();
+
+    /* 段四：权重乘出来的片长仍受上限约束 */
+    task_init();
+    int t4 = task_create(wt_clamp_probe, NULL, 2U, -1);
+    print_check("weight clamp task created: ", t4 >= 0);
+    task_set_slice(t4, 16U);
+    task_set_weight(t4, 8U);
+    task_run();
+    hal_uart_puts("weight clamp slice: ");
+    q_print_dec(s_wt_clamp);
+    hal_uart_putc('\n');
+    print_check("weight clamps to slice max: ", s_wt_clamp == 64U);
+
+    /* 段五：自适应按配置片长求均值，不把权重比例拉平 */
+    task_init();
+    task_adaptive_slice_set(true);
+    int a5 = task_create(wt_adapt_probe, (void *)0, 2U, -1);
+    int b5 = task_create(wt_adapt_probe, (void *)1, 2U, -1);
+    print_check("weight adapt tasks created: ", a5 >= 0 && b5 >= 0);
+    task_set_slice(a5, 4U);
+    task_set_slice(b5, 4U);
+    task_set_weight(a5, 1U);
+    task_set_weight(b5, 2U);
+    task_run();
+    task_adaptive_slice_set(false);
+    hal_uart_puts("weight adapt slice: w1 ");
+    q_print_dec(s_wt_adapt_a);
+    hal_uart_puts(" w2 ");
+    q_print_dec(s_wt_adapt_b);
+    hal_uart_putc('\n');
+    print_check("adaptive keeps weight ratio: ",
+                s_wt_adapt_a == 4U && s_wt_adapt_b == 8U);
+
+    print_check("weight all exited: ", task_is_clean());
+    print_check("weight stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p121 clean\n");
+    } else {
+        hal_uart_puts("p121 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -2570,6 +2735,7 @@ void main(void)
     selftest_waitstats();
     selftest_boost();
     selftest_boost_auto();
+    selftest_weight();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

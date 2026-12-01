@@ -31,6 +31,7 @@ typedef struct {
     uint64_t      wait_chan;              /* 通道阻塞标识：0=未在等待，非0=等待对象地址 */
     uint64_t      timeout_tick;           /* 通道等待的到期 tick：0=无限等待 */
     bool          timed_out;              /* 本次等待是否因超时返回 */
+    uint32_t      weight;                 /* CPU 权重乘数 1..TASK_WEIGHT_MAX，默认 1 */
     uint32_t      slice_ticks;            /* 配置的时间片，0=沿用全局默认 */
     uint32_t      slice_left;             /* 本片剩余 tick，0=已用尽/未装载 */
     uint64_t      slice_tick;             /* 上次记账的系统 tick（只对运行时间计费） */
@@ -140,7 +141,8 @@ static void idle_entry(void *arg)
 }
 
 /* 时间片生效值：任务自己的配置优先，否则取全局默认，并夹到合法区间 */
-static uint32_t eff_slice(const task_t *t)
+/* 配置片长（不含权重）：自适应求同级均值用它，否则权重会被均值拉平 */
+static uint32_t raw_slice(const task_t *t)
 {
     uint32_t v = (t->slice_ticks != 0U) ? t->slice_ticks : s_slice_default;
     if (v == 0U) {
@@ -150,6 +152,24 @@ static uint32_t eff_slice(const task_t *t)
         v = TASK_SLICE_MAX;
     }
     return v;
+}
+
+static uint32_t weight_of(const task_t *t)
+{
+    uint32_t w = (t->weight != 0U) ? t->weight : 1U;   /* 0 视为未设置，按 1 兜底 */
+    return (w > TASK_WEIGHT_MAX) ? TASK_WEIGHT_MAX : w;
+}
+
+/* 生效片长基准 = 配置片长 × 权重，仍受 TASK_SLICE_MAX 约束 */
+static uint32_t eff_slice(const task_t *t)
+{
+    uint32_t v = raw_slice(t);
+    uint32_t w = weight_of(t);
+    if (w == 1U) {
+        return v;
+    }
+    uint64_t m = (uint64_t)v * (uint64_t)w;
+    return (m > TASK_SLICE_MAX) ? TASK_SLICE_MAX : (uint32_t)m;
 }
 
 /*
@@ -171,7 +191,7 @@ static uint32_t adapt_slice(const task_t *t, uint32_t base)
     uint32_t n = 0U;
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
         if (s_tasks[i].used && !s_tasks[i].is_idle && s_tasks[i].prio == t->prio) {
-            sum += eff_slice(&s_tasks[i]);
+            sum += raw_slice(&s_tasks[i]);   /* 均值按配置片长算，权重只作用在自己身上 */
             n++;
         }
     }
@@ -182,11 +202,19 @@ static uint32_t adapt_slice(const task_t *t, uint32_t base)
     if (avg == 0U) {
         return base;
     }
+    uint64_t tgt = (uint64_t)avg * (uint64_t)weight_of(t);
+    uint32_t target = (tgt > TASK_SLICE_MAX) ? TASK_SLICE_MAX : (uint32_t)tgt;
+    if (target == 0U) {
+        target = 1U;
+    }
+    if (base > TASK_SLICE_MAX) {
+        base = TASK_SLICE_MAX;
+    }
     uint32_t cur = (t->slice_len != 0U) ? t->slice_len : base;
-    if (cur > avg) {
-        cur = ((cur - avg) >= 2U) ? (cur - 2U) : avg;
-    } else if (cur < avg) {
-        cur = ((avg - cur) >= 2U) ? (cur + 2U) : avg;
+    if (cur > target) {
+        cur = ((cur - target) >= 2U) ? (cur - 2U) : target;
+    } else if (cur < target) {
+        cur = ((target - cur) >= 2U) ? (cur + 2U) : target;
     }
     if (cur == 0U) {
         cur = 1U;
@@ -370,6 +398,7 @@ void task_init(void)
         s_tasks[i].wait_chan = 0U;
         s_tasks[i].timeout_tick = 0U;
         s_tasks[i].timed_out = false;
+        s_tasks[i].weight = 1U;
         s_tasks[i].slice_ticks = 0U;
         s_tasks[i].slice_left = 0U;
         s_tasks[i].slice_tick = 0U;
@@ -430,6 +459,7 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->wait_chan = 0U;
     t->timeout_tick = 0U;
     t->timed_out = false;
+    t->weight = 1U;                          /* 权重默认 1：等同旧行为 */
     t->slice_ticks = 0U;                     /* 默认沿用全局；要改走 task_set_slice */
     t->slice_left = 0U;
     t->slice_tick = 0U;
@@ -1215,6 +1245,31 @@ bool task_set_slice(int tid, uint32_t ticks)
     return true;
 }
 
+bool task_set_weight(int tid, uint32_t weight)
+{
+    task_t *t;
+    if (!lookup(tid, &t) || t->is_idle) {
+        return false;
+    }
+    if (weight == 0U || weight > TASK_WEIGHT_MAX) {
+        return false;                        /* 越界一律拒绝：权重 0 会让任务饿死 */
+    }
+    t->weight = weight;
+    if (t->state == TASK_RUNNING) {
+        slice_load(t, hal_get_tick());       /* 正在跑的这段按新权重就地重装 */
+    }
+    return true;
+}
+
+uint32_t task_weight_of(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t) || t->is_idle) {
+        return 0U;
+    }
+    return weight_of(t);
+}
+
 uint32_t task_slice_of(int tid)
 {
     task_t *t;
@@ -1455,6 +1510,7 @@ static void create_idle(void)
     t->cap = TASK_INVALID;
     t->state = TASK_READY;
     t->stack_base = s_idle_stack;
+    t->weight = 1U;
     t->slice_ticks = 0U;
     t->slice_left = 0U;
     t->slice_tick = 0U;

@@ -9,8 +9,8 @@ SIZE    := $(CROSS)size
 
 BUILD   := build
 GDB_PORT ?= 1234
-SMOKE_LIMIT ?= 60
-DONE_MARK ?= p120 clean
+SMOKE_LIMIT ?= 72
+DONE_MARK ?= p121 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -257,6 +257,17 @@ test: $(ELF)
 	   && echo "[PASS] automatic boost (alone stays quiet/io halved under contention/" \
 	   && echo "       cpu peer untouched/always mode boosts alone)" \
 	   || { echo "[FAIL] auto-boost"; exit 1; }
+	@grep -q "p121 clean" $(BUILD)/smoke.log \
+	   && grep -q "weight multiplies base slice: ok" $(BUILD)/smoke.log \
+	   && grep -q "weight gives 1:2 cpu: ok" $(BUILD)/smoke.log \
+	   && grep -q "weight rejects zero: ok" $(BUILD)/smoke.log \
+	   && grep -q "weight rejects oversize: ok" $(BUILD)/smoke.log \
+	   && grep -q "weight accepts in range: ok" $(BUILD)/smoke.log \
+	   && grep -q "weight clamps to slice max: ok" $(BUILD)/smoke.log \
+	   && grep -q "adaptive keeps weight ratio: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] task weight (base slice multiplied/1:2 cpu share/bounds refused/" \
+	   && echo "       clamped at max/ratio kept under adaptive)" \
+	   || { echo "[FAIL] task-weight"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

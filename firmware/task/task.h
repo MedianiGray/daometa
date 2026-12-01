@@ -153,6 +153,20 @@ uint32_t task_priority_of(int tid);
  * slice_ticks == 0 表示沿用全局默认；默认默认值为 1（与旧行为一致：每 tick 轮转）。
  */
 #define TASK_SLICE_MAX 64U
+/*
+ * 任务权重
+ *
+ * 权重是片长的乘数，不是优先级：它只决定同级之间谁多分一点 CPU，不改变
+ * 谁先上 CPU。生效片长 = 配置片长 × 权重（仍受 TASK_SLICE_MAX 约束），所以
+ * 「配 4 + 权 2」与「配 8 + 权 1」等效，但前者能被统一基准管理。
+ *
+ * 与另两套改片长的机制的次序：自适应按「配置片长」求同级均值再乘自身权重，
+ * 因此权重不会被补差拉平；补贴在最终片长上取半，是乘法关系，不覆盖权重。
+ */
+#define TASK_WEIGHT_MAX 8U
+bool     task_set_weight(int tid, uint32_t weight);  /* 1..TASK_WEIGHT_MAX，越界拒绝 */
+uint32_t task_weight_of(int tid);                    /* 生效权重；无效句柄返回 0 */
+
 bool     task_set_slice(int tid, uint32_t ticks);   /* 0=回默认；> TASK_SLICE_MAX 拒绝 */
 uint32_t task_slice_of(int tid);                    /* 生效值（含默认回退） */
 uint32_t task_slice_left(int tid);                  /* 当前剩余；未装载或已用尽为 0 */
