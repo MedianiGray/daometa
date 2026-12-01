@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.13.0"
+#define DAOMETA_VERSION     "1.14.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -2282,6 +2282,108 @@ static void selftest_waitstats(void)
     }
 }
 
+/* ============ 第 24 项：唤醒补贴（醒后首片减半） ============ */
+
+static uint32_t s_bs_off_len;
+static uint32_t s_bs_on_first;
+static uint32_t s_bs_on_second;
+static uint32_t s_bs_busy_len;
+
+/* 睡一次就醒，然后读自己这一片有多长 */
+static void bs_sleeper(void *arg)
+{
+    (void)arg;
+    task_delay(3U);
+    s_bs_off_len = task_slice_len(task_current());
+}
+
+/* 醒两次，看每次醒来是否都重新给短片 */
+static void bs_wake_twice(void *arg)
+{
+    (void)arg;
+    task_delay(3U);
+    s_bs_on_first = task_slice_len(task_current());
+    task_delay(3U);
+    s_bs_on_second = task_slice_len(task_current());
+}
+
+/* 从不阻塞，补贴不该找上它 */
+static void bs_busy(void *arg)
+{
+    (void)arg;
+    st_busy(4U);
+    s_bs_busy_len = task_slice_len(task_current());
+}
+
+static void selftest_boost(void)
+{
+    /* 段一：关闭对照——醒来照旧拿全片 */
+    task_init();
+    task_wait_boost_set(false);
+    int a = task_create(bs_sleeper, NULL, 3U, -1);
+    print_check("boost sleeper task created: ", a >= 0);
+    task_set_slice(a, 8U);
+    task_run();
+    hal_uart_puts("boost off: slice ");
+    q_print_dec(s_bs_off_len);
+    hal_uart_puts(" count ");
+    q_print_dec((uint32_t)task_wait_boost_count());
+    hal_uart_putc('\n');
+    print_check("boost off keeps full slice: ",
+                s_bs_off_len == 8U && task_wait_boost_count() == 0U);
+
+    /* 段二：开启——每次醒来首片取半 */
+    task_init();
+    task_wait_boost_set(true);
+    int b = task_create(bs_wake_twice, NULL, 3U, -1);
+    print_check("boost wake task created: ", b >= 0);
+    task_set_slice(b, 8U);
+    task_run();
+    hal_uart_puts("boost on: first ");
+    q_print_dec(s_bs_on_first);
+    hal_uart_puts(" second ");
+    q_print_dec(s_bs_on_second);
+    hal_uart_puts(" count ");
+    q_print_dec((uint32_t)task_wait_boost_count());
+    hal_uart_putc('\n');
+    print_check("boost on halves after wake: ", s_bs_on_first == 4U);
+    print_check("boost re-arms each wake: ",
+                s_bs_on_second == 4U && task_wait_boost_count() == 2U);
+
+    /* 段三：纯 CPU 任务——先由一个阻塞任务触发一次，再比忙任务是否增计数 */
+    task_init();
+    task_wait_boost_set(true);
+    int c = task_create(bs_sleeper, NULL, 3U, -1);
+    print_check("boost control task created: ", c >= 0);
+    task_set_slice(c, 8U);
+    task_run();
+    uint64_t before = task_wait_boost_count();
+    int d = task_create(bs_busy, NULL, 3U, -1);
+    print_check("boost busy task created: ", d >= 0);
+    task_set_slice(d, 8U);
+    task_run();
+    uint64_t after = task_wait_boost_count();
+    hal_uart_puts("boost busy: slice ");
+    q_print_dec(s_bs_busy_len);
+    hal_uart_puts(" count ");
+    q_print_dec((uint32_t)before);
+    hal_uart_puts("->");
+    q_print_dec((uint32_t)after);
+    hal_uart_putc('\n');
+    print_check("boost busy task untouched: ",
+                s_bs_busy_len == 8U && before == 1U && after == before);
+
+    task_wait_boost_set(false);
+    print_check("boost all exited: ", task_is_clean());
+    print_check("boost stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p119 clean\n");
+    } else {
+        hal_uart_puts("p119 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -2373,6 +2475,7 @@ void main(void)
     selftest_stats();
     selftest_adaptive();
     selftest_waitstats();
+    selftest_boost();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

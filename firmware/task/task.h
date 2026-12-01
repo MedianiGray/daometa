@@ -214,6 +214,23 @@ void     task_adaptive_slice_set(bool on);
 bool     task_adaptive_slice_get(void);
 uint32_t task_slice_len(int tid);           /* 本次装载的实际片长（含补差调整） */
 
+/*
+ * 唤醒补贴（wake-up boost）
+ *
+ * 交互型任务的典型形状是「睡很久、醒来干一点、马上又去等」。它不需要长片，
+ * 需要的是醒来后尽快拿到 CPU。开启补贴后，任务每次脱离阻塞、下一次装载片长
+ * 时只拿正常片长的一半，跑完这点时间就回去等；下一次醒来再给一次。
+ *
+ * 补贴不改变自适应的收敛语义：先由自适应算出正常片长，再在这一趟装载上取半，
+ * 两者是叠加关系而不是竞争关系——自适应管「同级怎么分」，补贴管「刚醒的先跑」。
+ *
+ * 默认关闭：它缩短的是片长，如果任务其实不阻塞也不会触发，但一旦触发就会让
+ * 片长序列变成 4/8/4/8 这种交替，排查调度问题时必须先知道它在开。
+ */
+void     task_wait_boost_set(bool on);
+bool     task_wait_boost_get(void);
+uint64_t task_wait_boost_count(void);       /* 补贴实际生效的次数 */
+
 task_state_t task_state_of(int tid);
 int      task_current(void);
 size_t   task_count(void);

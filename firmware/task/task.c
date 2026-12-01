@@ -38,6 +38,7 @@ typedef struct {
     uint32_t      slice_len;              /* 本次装载的实际片长（补差调整后的值） */
     uint64_t      wait_start;             /* 本次进入阻塞的 tick，0=当前不在阻塞 */
     uint64_t      wait_ticks;             /* 累计处于 SLEEPING 的 tick */
+    bool          boost_pending;          /* 刚脱离阻塞，下一次装载给短片 */
     int           q_next;                 /* 等待队列后继槽位，-1 为队尾 */
 } task_t;
 
@@ -66,6 +67,10 @@ static uint64_t s_wait_base_total;
 
 /* 自适应时间片开关：默认关闭，开启后同级按 CPU 时间补差 */
 static bool     s_adaptive_slice;
+
+/* 唤醒补贴开关与计数：默认关闭，开启后醒来首片减半 */
+static bool     s_boost_on;
+static uint64_t s_boost_applied;
 static uint64_t s_idle_ctx[14];           /* 内核 callee-saved 上下文 */
 
 /* 内部 idle 任务的静态栈（内核设施，不占 pmm 页），16 字节对齐 */
@@ -195,8 +200,16 @@ static uint32_t adapt_slice(const task_t *t, uint32_t base)
 /* 装载整片：切片归位，记账时刻对齐到此刻 */
 static void slice_load(task_t *t, uint64_t now)
 {
-    t->slice_len = adapt_slice(t, eff_slice(t));
-    t->slice_left = t->slice_len;
+    uint32_t len = adapt_slice(t, eff_slice(t));
+    if (t->boost_pending) {
+        t->boost_pending = false;             /* 每次醒来只补贴一次 */
+        if (s_boost_on && len > 1U) {
+            len /= 2U;                        /* 首片取半，快速响应后回去等 */
+            s_boost_applied++;
+        }
+    }
+    t->slice_len = len;
+    t->slice_left = len;
     t->slice_tick = now;
 }
 
@@ -256,6 +269,9 @@ static void wait_account(uint64_t now)
         } else if (t->wait_start != 0U) {
             t->wait_ticks += now - t->wait_start;
             t->wait_start = 0U;
+            if (t->state == TASK_READY) {
+                t->boost_pending = true;
+            }
         }
     }
 }
@@ -334,6 +350,7 @@ void task_init(void)
         s_tasks[i].slice_len = 0U;
         s_tasks[i].wait_start = 0U;
         s_tasks[i].wait_ticks = 0U;
+        s_tasks[i].boost_pending = false;
         s_tasks[i].q_next = TASK_INVALID;
         s_run_base[i] = 0U;
         s_wait_base[i] = 0U;
@@ -342,6 +359,7 @@ void task_init(void)
     s_switches = 0U;
     s_preempts = 0U;
     s_slice_expire = 0U;
+    s_boost_applied = 0U;
     s_run_base_total = 0U;
     s_current = TASK_INVALID;
     s_reclaim_n = 0U;
@@ -392,6 +410,7 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->slice_len = 0U;
     t->wait_start = 0U;
     t->wait_ticks = 0U;
+    t->boost_pending = false;
     build_first_frame(t);
 
     s_used++;
@@ -546,6 +565,13 @@ uint64_t task_schedule(uint64_t current_frame)
     s_tasks[next].state = TASK_RUNNING;
     if (s_tasks[next].slice_left == 0U) {
         slice_load(&s_tasks[next], now);     /* 首次运行，或主动让出后重新起算 */
+    } else if (s_tasks[next].boost_pending && s_boost_on) {
+        /*
+         * 刚脱离阻塞又带补贴标记：此时不能沿用剩余额度。任务在阻塞前剩下的那点
+         * 额度是「被打断的旧片」，醒来的第一件事应该是快速响应，给它一个全新的
+         * 剩余片才有意义——否则读写到的 slice_len 还停在阻塞前的值。
+         */
+        slice_load(&s_tasks[next], now);
     } else {
         s_tasks[next].slice_tick = now;      /* 保留剩余额度，但记账从此刻起算 */
     }
@@ -631,6 +657,7 @@ void task_delay(uint32_t ticks)
     s_tasks[cur].state = TASK_SLEEPING;
     s_tasks[cur].wait_chan = 0U;
     s_tasks[cur].wake_tick = hal_get_tick() + ticks;
+    s_tasks[cur].boost_pending = true;        /* 下次装载给短片（开关在装载处判） */
     __asm__ volatile("ecall");                /* 立即让出，到期唤醒后回到这里 */
 }
 
@@ -648,6 +675,7 @@ void task_wait_begin(uint64_t chan, uint32_t ticks)
     s_tasks[cur].state = TASK_SLEEPING;
     s_tasks[cur].wait_chan = chan;
     s_tasks[cur].timeout_tick = (ticks == 0U) ? 0U : hal_get_tick() + (uint64_t)ticks;
+    s_tasks[cur].boost_pending = true;        /* 下次装载给短片（开关在装载处判） */
     s_tasks[cur].timed_out = false;
 }
 
@@ -1285,6 +1313,31 @@ bool task_is_io_bound(int tid)
     return (w > 0U) && (w >= t->run_ticks);
 }
 
+/* ---- 唤醒补贴 ---- */
+
+void task_wait_boost_set(bool on)
+{
+    hal_irq_disable();
+    s_boost_on = on;
+    if (!on) {
+        /* 关闭时把待补贴标记全部清掉，避免开关来回拨留下半片残留 */
+        for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+            s_tasks[i].boost_pending = false;
+        }
+    }
+    hal_irq_enable();
+}
+
+bool task_wait_boost_get(void)
+{
+    return s_boost_on;
+}
+
+uint64_t task_wait_boost_count(void)
+{
+    return s_boost_applied;
+}
+
 void task_stats_snapshot(void)
 {
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
@@ -1369,6 +1422,7 @@ static void create_idle(void)
     t->slice_len = 0U;
     t->wait_start = 0U;
     t->wait_ticks = 0U;
+    t->boost_pending = false;
 
     uint64_t top = (uint64_t)s_idle_stack + STACK_BYTES;
     uint64_t *f = (uint64_t *)(top - TF_BYTES);

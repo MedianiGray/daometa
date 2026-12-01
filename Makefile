@@ -9,8 +9,8 @@ SIZE    := $(CROSS)size
 
 BUILD   := build
 GDB_PORT ?= 1234
-SMOKE_LIMIT ?= 40
-DONE_MARK ?= p118 clean
+SMOKE_LIMIT ?= 46
+DONE_MARK ?= p119 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -221,7 +221,7 @@ test: $(ELF)
 	   && grep -q "stats stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] cpu time accounting (sleep excluded/busy counted/window/rebase/reset)" \
 	   || { echo "[FAIL] cpu-stats"; exit 1; }
-	@grep -q "p118 clean" $(BUILD)/smoke.log \
+	@grep -q "p119 clean" $(BUILD)/smoke.log \
 	   && grep -q "adaptive off keeps configured slice: ok" $(BUILD)/smoke.log \
 	   && grep -q "adaptive shortens hog: ok" $(BUILD)/smoke.log \
 	   && grep -q "adaptive lengthens laggard: ok" $(BUILD)/smoke.log \
@@ -241,6 +241,14 @@ test: $(ELF)
 	   && echo "[PASS] wait-duration accounting (sleep counted/io-bound flagged/" \
 	   && echo "       busy has zero/mixed classified/invalid rejected)" \
 	   || { echo "[FAIL] wait-stats"; exit 1; }
+	@grep -q "boost off keeps full slice: ok" $(BUILD)/smoke.log \
+	   && grep -q "boost on halves after wake: ok" $(BUILD)/smoke.log \
+	   && grep -q "boost re-arms each wake: ok" $(BUILD)/smoke.log \
+	   && grep -q "boost busy task untouched: ok" $(BUILD)/smoke.log \
+	   && grep -q "boost stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] wake-up boost (off keeps full/halved on wake/re-armed/" \
+	   && echo "       busy untouched/stacks back)" \
+	   || { echo "[FAIL] wake-boost"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
