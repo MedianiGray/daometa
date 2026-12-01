@@ -138,6 +138,32 @@ void     task_priority_propagate(int tid);   /* 按天花板/等待者重算并�
 bool     task_set_priority(int tid, uint32_t prio);
 uint32_t task_priority_of(int tid);
 
+/*
+ * 时间片（单位：系统 tick）
+ *
+ * 只作用于「同优先级之间」的轮转节奏，不参与跨优先级抢占：更高优先级任务
+ * 一就绪立刻抢走 CPU，要等切片用尽才被顶掉的只有同级。
+ *
+ * 切片按「实际占用 CPU 的时间」扣减，不是按墙上时间：被抢占或阻塞离开时
+ * 把记账时刻推到离开那一刻，回来再从那一刻起算，所以别人的运行时间不会被
+ * 算到本任务头上。被更高优先级抢占时剩余额度保留（频繁插队不应让低优先级
+ * 永远凑不满一片）；主动让出（task_yield / 阻塞等待）则清零，下次获得 CPU
+ * 重新起算整片。
+ *
+ * slice_ticks == 0 表示沿用全局默认；默认默认值为 1（与旧行为一致：每 tick 轮转）。
+ */
+#define TASK_SLICE_MAX 64U
+bool     task_set_slice(int tid, uint32_t ticks);   /* 0=回默认；> TASK_SLICE_MAX 拒绝 */
+uint32_t task_slice_of(int tid);                    /* 生效值（含默认回退） */
+uint32_t task_slice_left(int tid);                  /* 当前剩余；未装载或已用尽为 0 */
+void     task_slice_default_set(uint32_t ticks);    /* 0 按 1 处理；超上限按上限 */
+uint32_t task_slice_default(void);
+
+/* 调度统计：task_init 时清零，便于自检分段断言 */
+uint64_t task_switch_count(void);          /* 真正发生上下文切换的次数 */
+uint64_t task_preempt_count(void);         /* 被更高优先级就绪任务顶掉的次数 */
+uint64_t task_slice_expire_count(void);    /* 切片用尽导致同级轮转的次数 */
+
 task_state_t task_state_of(int tid);
 int      task_current(void);
 size_t   task_count(void);

@@ -9,8 +9,8 @@ SIZE    := $(CROSS)size
 
 BUILD   := build
 GDB_PORT ?= 1234
-SMOKE_LIMIT ?= 25
-DONE_MARK ?= p114 clean
+SMOKE_LIMIT ?= 30
+DONE_MARK ?= p115 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -201,6 +201,17 @@ test: $(ELF)
 	   && grep -q "rw stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] rwlock (concurrent readers/writer exclusion/writer priority) + reusable barrier" \
 	   || { echo "[FAIL] rwlock-barrier"; exit 1; }
+	@grep -q "p115 clean" $(BUILD)/smoke.log \
+	   && grep -q "slice configured per task: ok" $(BUILD)/smoke.log \
+	   && grep -q "slice runs full quantum before rotation: ok" $(BUILD)/smoke.log \
+	   && grep -q "slice expire triggers rotation: ok" $(BUILD)/smoke.log \
+	   && grep -q "slice kept across preemption: ok" $(BUILD)/smoke.log \
+	   && grep -q "slice reload on voluntary yield: ok" $(BUILD)/smoke.log \
+	   && grep -q "slice config and bounds: ok" $(BUILD)/smoke.log \
+	   && grep -q "slice stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] configurable time slice (per-task quantum/full-quantum run/kept on preempt/" \
+	   && echo "       reloaded on yield/expire rotation/bounds)" \
+	   || { echo "[FAIL] time-slice"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

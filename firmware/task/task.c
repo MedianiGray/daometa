@@ -31,6 +31,9 @@ typedef struct {
     uint64_t      wait_chan;              /* 通道阻塞标识：0=未在等待，非0=等待对象地址 */
     uint64_t      timeout_tick;           /* 通道等待的到期 tick：0=无限等待 */
     bool          timed_out;              /* 本次等待是否因超时返回 */
+    uint32_t      slice_ticks;            /* 配置的时间片，0=沿用全局默认 */
+    uint32_t      slice_left;             /* 本片剩余 tick，0=已用尽/未装载 */
+    uint64_t      slice_tick;             /* 上次记账的系统 tick（只对运行时间计费） */
     int           q_next;                 /* 等待队列后继槽位，-1 为队尾 */
 } task_t;
 
@@ -44,6 +47,12 @@ static uintptr_t s_reclaim_pages[TASK_TABLE_SIZE];
 static size_t    s_reclaim_n;
 
 static int      s_idle_tid = TASK_INVALID;
+
+/* 时间片全局默认与调度统计（统计在 task_init 清零，便于逐段断言） */
+static uint32_t s_slice_default = 1U;
+static uint64_t s_switches;
+static uint64_t s_preempts;
+static uint64_t s_slice_expire;
 static uint64_t s_idle_ctx[14];           /* 内核 callee-saved 上下文 */
 
 /* 内部 idle 任务的静态栈（内核设施，不占 pmm 页），16 字节对齐 */
@@ -110,6 +119,52 @@ static void idle_entry(void *arg)
         }
         __asm__ volatile("wfi");
     }
+}
+
+/* 时间片生效值：任务自己的配置优先，否则取全局默认，并夹到合法区间 */
+static uint32_t eff_slice(const task_t *t)
+{
+    uint32_t v = (t->slice_ticks != 0U) ? t->slice_ticks : s_slice_default;
+    if (v == 0U) {
+        v = 1U;
+    }
+    if (v > TASK_SLICE_MAX) {
+        v = TASK_SLICE_MAX;
+    }
+    return v;
+}
+
+/* 装载整片：切片归位，记账时刻对齐到此刻 */
+static void slice_load(task_t *t, uint64_t now)
+{
+    t->slice_left = eff_slice(t);
+    t->slice_tick = now;
+}
+
+/*
+ * 扣减本任务自上次记账以来实际运行掉的 tick，返回是否用尽。
+ * 调用点只有「任务此刻处于 RUNNING」这一处：离开 CPU 时记账时刻会被推平，
+ * 因此睡眠、被抢占、等锁的时长都不会被算进本任务的额度里。
+ */
+static bool slice_consume(task_t *t, uint64_t now)
+{
+    if (t->slice_tick == 0U) {
+        t->slice_tick = now;                 /* 尚未装载过，从此刻起算 */
+    }
+    uint64_t delta = now - t->slice_tick;
+    t->slice_tick = now;
+    if (t->slice_left == 0U) {
+        return true;
+    }
+    if (delta == 0U) {
+        return false;
+    }
+    if (delta >= (uint64_t)t->slice_left) {
+        t->slice_left = 0U;
+        return true;
+    }
+    t->slice_left -= (uint32_t)delta;
+    return false;
 }
 
 /*
@@ -179,9 +234,15 @@ void task_init(void)
         s_tasks[i].wait_chan = 0U;
         s_tasks[i].timeout_tick = 0U;
         s_tasks[i].timed_out = false;
+        s_tasks[i].slice_ticks = 0U;
+        s_tasks[i].slice_left = 0U;
+        s_tasks[i].slice_tick = 0U;
         s_tasks[i].q_next = TASK_INVALID;
     }
     s_used = 0U;
+    s_switches = 0U;
+    s_preempts = 0U;
+    s_slice_expire = 0U;
     s_current = TASK_INVALID;
     s_reclaim_n = 0U;
     s_idle_tid = TASK_INVALID;
@@ -224,6 +285,9 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->wait_chan = 0U;
     t->timeout_tick = 0U;
     t->timed_out = false;
+    t->slice_ticks = 0U;                     /* 默认沿用全局；要改走 task_set_slice */
+    t->slice_left = 0U;
+    t->slice_tick = 0U;
     build_first_frame(t);
 
     s_used++;
@@ -323,7 +387,9 @@ uint64_t task_schedule(uint64_t current_frame)
     task_tick_wake();
 
     int prev = s_current;
+    uint64_t now = hal_get_tick();
     int next = pick_ready();
+    bool expired = false;
 
     /*
      * pick_ready 只在就绪集合里挑人，正在运行的任务不在其中。
@@ -332,13 +398,29 @@ uint64_t task_schedule(uint64_t current_frame)
      */
     if (prev >= 0 && s_tasks[prev].used && s_tasks[prev].state == TASK_RUNNING) {
         uint32_t pp = s_tasks[prev].prio;
+        expired = slice_consume(&s_tasks[prev], now);
         if (next == s_idle_tid || s_tasks[next].prio < pp) {
-            next = prev;                     /* 同级或更低，都不该抢占当前任务 */
+            next = prev;                     /* 只有更低优先级或 idle 可跑，一律不让 */
         }
-        /* 同优先级就绪任务仍环形轮转；更高优先级就绪任务正常抢占 */
+        if (next != prev && s_tasks[next].prio == pp) {
+            /*
+             * 同级就绪：只在切片用尽时才换人。这一条把「每 tick 都换人」
+             * 变成「跑满自己的一片再换人」；更高优先级抢占不走这条路径。
+             */
+            if (!expired) {
+                next = prev;
+            } else {
+                s_slice_expire++;
+            }
+        }
     }
 
     if (next < 0 || next == prev) {
+        /* 无人可换：若自己的片刚用尽，原地续满（同级没有可轮转的对象） */
+        if (prev >= 0 && s_tasks[prev].used &&
+            s_tasks[prev].state == TASK_RUNNING && s_tasks[prev].slice_left == 0U) {
+            slice_load(&s_tasks[prev], now);
+        }
         return (s_current >= 0) ? s_tasks[s_current].frame_sp : current_frame;
     }
 
@@ -346,13 +428,22 @@ uint64_t task_schedule(uint64_t current_frame)
        若它已主动进入 SLEEPING，则保持阻塞状态，不能覆盖。 */
     if (prev >= 0 && s_tasks[prev].state == TASK_RUNNING) {
         s_tasks[prev].state = TASK_READY;
+        s_tasks[prev].slice_tick = now;      /* 离开 CPU：账已结清，离场期间不计费 */
+    }
+    if (prev >= 0 && s_tasks[prev].used && !s_tasks[prev].is_idle &&
+        s_tasks[next].prio > s_tasks[prev].prio) {
+        s_preempts++;                        /* 更高优先级就绪 → 抢占，不是轮转 */
     }
     s_tasks[next].state = TASK_RUNNING;
+    if (s_tasks[next].slice_left == 0U) {
+        slice_load(&s_tasks[next], now);     /* 首次运行，或主动让出后重新起算 */
+    } else {
+        s_tasks[next].slice_tick = now;      /* 保留剩余额度，但记账从此刻起算 */
+    }
     s_current = next;
+    s_switches++;
     return s_tasks[next].frame_sp;
 }
-
-
 
 void task_exit_current(void)
 {
@@ -393,12 +484,26 @@ void task_exit_current(void)
     }
 
     s_tasks[next].state = TASK_RUNNING;
+    uint64_t now = hal_get_tick();
+    if (s_tasks[next].slice_left == 0U) {
+        slice_load(&s_tasks[next], now);       /* 退出让出来的人，同样从整片起算 */
+    } else {
+        s_tasks[next].slice_tick = now;
+    }
     s_current = next;
     switch_to_frame(s_tasks[next].frame_sp);   /* 不返回；新任务由自己的 frame 恢复中断状态 */
 }
 
 void task_yield(void)
 {
+    /*
+     * 主动让出：把剩余额度清零，下次获得 CPU 时重新起算整片。
+     * 与「被更高优先级抢占」相反——那里要保留剩余，否则频繁插队会让低优先级
+     * 永远凑不满一片，公平性失真。清零是单条存储，被 tick 打断也不会撕裂。
+     */
+    if (s_current >= 0) {
+        s_tasks[s_current].slice_left = 0U;
+    }
     __asm__ volatile("ecall");                /* mcause=11，走统一 trap 调度 */
 }
 
@@ -441,6 +546,7 @@ bool task_wait_end(void)
     if (cur < 0) {
         return true;
     }
+    s_tasks[cur].slice_left = 0U;             /* 阻塞让出与主动让出同义：醒来重新起算 */
     __asm__ volatile("ecall");
     bool timed_out = s_tasks[cur].timed_out;
     s_tasks[cur].wait_chan = 0U;
@@ -907,6 +1013,74 @@ uint32_t task_priority_of(int tid)
     return s_tasks[tid].prio;
 }
 
+/* ---- 时间片配置与观测 ---- */
+
+uint32_t task_slice_default(void)
+{
+    return s_slice_default;
+}
+
+void task_slice_default_set(uint32_t ticks)
+{
+    if (ticks == 0U) {
+        ticks = 1U;                          /* 0 不是「不限」，统一按最小片 1 处理 */
+    }
+    if (ticks > TASK_SLICE_MAX) {
+        ticks = TASK_SLICE_MAX;
+    }
+    s_slice_default = ticks;
+}
+
+bool task_set_slice(int tid, uint32_t ticks)
+{
+    task_t *t;
+    if (!lookup(tid, &t) || t->is_idle) {
+        return false;
+    }
+    if (ticks > TASK_SLICE_MAX) {
+        return false;                        /* 越界一律拒绝，不给静默截断 */
+    }
+    t->slice_ticks = ticks;                  /* 0 = 回退全局默认 */
+    if (t->state == TASK_RUNNING) {
+        /* 正在跑的这段按新配置就地重装，避免旧额度继续拖一段 */
+        slice_load(t, hal_get_tick());
+    }
+    return true;
+}
+
+uint32_t task_slice_of(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t)) {
+        return 0U;
+    }
+    return eff_slice(t);
+}
+
+uint32_t task_slice_left(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t)) {
+        return 0U;
+    }
+    return t->slice_left;
+}
+
+uint64_t task_switch_count(void)
+{
+    return s_switches;
+}
+
+uint64_t task_preempt_count(void)
+{
+    return s_preempts;
+}
+
+uint64_t task_slice_expire_count(void)
+{
+    return s_slice_expire;
+}
+
 /* 创建内部 idle 任务（静态栈，不计入普通任务计数 s_used）。
    已存在则复用槽位并重建首帧，支持多次 task_run（分阶段自检）。 */
 static void create_idle(void)
@@ -930,6 +1104,9 @@ static void create_idle(void)
     t->cap = TASK_INVALID;
     t->state = TASK_READY;
     t->stack_base = s_idle_stack;
+    t->slice_ticks = 0U;
+    t->slice_left = 0U;
+    t->slice_tick = 0U;
 
     uint64_t top = (uint64_t)s_idle_stack + STACK_BYTES;
     uint64_t *f = (uint64_t *)(top - TF_BYTES);
@@ -963,6 +1140,7 @@ void task_run(void)
 
     s_current = first;
     s_tasks[first].state = TASK_RUNNING;
+    slice_load(&s_tasks[first], hal_get_tick());
     enter_first_task(s_idle_ctx, s_tasks[first].frame_sp);
 
     /* 全部普通任务退出、idle 经 exit_to_kernel 回到这里 */

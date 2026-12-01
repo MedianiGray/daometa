@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.9.0"
+#define DAOMETA_VERSION     "1.10.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -1732,6 +1732,198 @@ static void selftest_rwbarrier(void)
     }
 }
 
+/* ============ 第 20 项：可配置时间片与调度统计 ============ */
+
+static uint32_t s_sl_init[2];
+static uint32_t s_sl_seq[2][4];
+static uint32_t s_sl_seq_n[2];
+static uint32_t s_sl_target[2];
+
+static uint32_t s_sl_keep[12];
+static uint32_t s_sl_keep_n;
+static bool     s_sl_keep_regress;
+static uint32_t s_sl_keep_min;
+
+static uint32_t s_sl_yield_before;
+static uint32_t s_sl_yield_after;
+
+static void sl_noop(void *arg)
+{
+    (void)arg;
+}
+
+/* 段一：观察自己这一片剩余额度的下降序列，首值在刚获得 CPU 时取 */
+static void sl_observer(void *arg)
+{
+    int idx = (int)(uintptr_t)arg;
+    s_sl_init[idx] = task_slice_left(task_current());
+    s_sl_seq_n[idx] = 0U;
+    uint64_t last = hal_get_tick();
+    while (s_sl_seq_n[idx] < s_sl_target[idx]) {
+        uint64_t now = hal_get_tick();
+        if (now != last) {
+            last = now;
+            s_sl_seq[idx][s_sl_seq_n[idx]] = task_slice_left(task_current());
+            s_sl_seq_n[idx]++;
+        }
+    }
+}
+
+/* 段二：长时间运行，被更高优先级任务反复抢占，记录额度是否被重置 */
+static void sl_long_run(void *arg)
+{
+    (void)arg;
+    s_sl_keep_n = 0U;
+    s_sl_keep_regress = false;
+    s_sl_keep_min = 0xFFFFFFFFU;
+    uint32_t prev = 0xFFFFFFFFU;
+    uint64_t last = hal_get_tick();
+    bool done = false;
+    while (!done && s_sl_keep_n < 12U) {
+        uint64_t now = hal_get_tick();
+        if (now != last) {
+            last = now;
+            uint32_t l = task_slice_left(task_current());
+            if (l > prev) {
+                s_sl_keep_regress = true;      /* 额度回升 = 被重置过 */
+            }
+            if (l < s_sl_keep_min) {
+                s_sl_keep_min = l;
+            }
+            prev = l;
+            s_sl_keep[s_sl_keep_n++] = l;
+            if (l <= 1U) {
+                done = true;                   /* 采到片尾即止，避免续满后回升误判 */
+            }
+        }
+    }
+}
+
+/* 段二陪跑：反复睡短觉醒来抢占 */
+static void sl_grabber(void *arg)
+{
+    (void)arg;
+    for (uint32_t i = 0; i < 2U; i++) {
+        task_delay(2U);
+    }
+}
+
+/* 段三：跑掉半个片后主动让出，检查是否重新起算整片 */
+static void sl_yielder(void *arg)
+{
+    (void)arg;
+    uint64_t last = hal_get_tick();
+    uint32_t seen = 0U;
+    while (seen < 2U) {
+        uint64_t now = hal_get_tick();
+        if (now != last) {
+            last = now;
+            seen++;
+        }
+    }
+    s_sl_yield_before = task_slice_left(task_current());
+    task_yield();
+    s_sl_yield_after = task_slice_left(task_current());
+}
+
+static bool sl_desc_321(const uint32_t *v)
+{
+    return v[0] == 3U && v[1] == 2U && v[2] == 1U;
+}
+
+static void selftest_slice(void)
+{
+    /* 段一：同优先级两任务各配 4 tick，都应连跑满 4 tick 才被换下 */
+    task_init();
+    int a = task_create(sl_observer, (void *)(uintptr_t)0, 3U, -1);
+    int b = task_create(sl_observer, (void *)(uintptr_t)1, 3U, -1);
+    print_check("slice observer tasks created: ", a >= 0 && b >= 0);
+    task_set_slice(a, 4U);
+    task_set_slice(b, 4U);
+    s_sl_target[0] = 4U;      /* A 多采一格，用来观察用尽轮转后重新装载 */
+    s_sl_target[1] = 3U;
+    task_run();
+    hal_uart_puts("slice quantum: ");
+    q_print_dec(s_sl_init[0]);
+    hal_uart_putc('/');
+    q_print_dec(s_sl_init[1]);
+    hal_uart_puts("  seq: ");
+    for (size_t i = 0; i < 4U; i++) {
+        q_print_dec(s_sl_seq[0][i]);
+        hal_uart_putc(' ');
+        if (i < 3U) {
+            q_print_dec(s_sl_seq[1][i]);
+        }
+        hal_uart_putc(' ');
+    }
+    hal_uart_putc('\n');
+    print_check("slice configured per task: ", s_sl_init[0] == 4U && s_sl_init[1] == 4U);
+    print_check("slice runs full quantum before rotation: ",
+                s_sl_seq_n[0] == 4U && s_sl_seq_n[1] == 3U &&
+                sl_desc_321(s_sl_seq[0]) && s_sl_seq[0][3] == 4U &&
+                sl_desc_321(s_sl_seq[1]));
+    print_check("slice expire triggers rotation: ", task_slice_expire_count() >= 1U);
+
+    /* 段二：被更高优先级反复抢占，剩余额度应保留而不是每醒一次就重装 */
+    task_init();
+    int lr = task_create(sl_long_run, NULL, 2U, -1);
+    int gb = task_create(sl_grabber, NULL, 3U, -1);
+    print_check("slice preempt tasks created: ", lr >= 0 && gb >= 0);
+    task_set_slice(lr, 6U);
+    task_run();
+    hal_uart_puts("slice kept: min ");
+    q_print_dec(s_sl_keep_min);
+    hal_uart_puts("  samples ");
+    q_print_dec(s_sl_keep_n);
+    hal_uart_puts("  preempts ");
+    q_print_dec((uint32_t)task_preempt_count());
+    hal_uart_putc('\n');
+    print_check("slice kept across preemption: ",
+                !s_sl_keep_regress && s_sl_keep_min <= 1U &&
+                task_preempt_count() >= 1U);
+
+    /* 段三：跑掉半个片后主动让出，应重新起算整片 */
+    task_init();
+    int y = task_create(sl_yielder, NULL, 3U, -1);
+    print_check("slice yield task created: ", y >= 0);
+    task_set_slice(y, 4U);
+    task_run();
+    hal_uart_puts("slice yield: ");
+    q_print_dec(s_sl_yield_before);
+    hal_uart_puts(" -> ");
+    q_print_dec(s_sl_yield_after);
+    hal_uart_putc('\n');
+    print_check("slice reload on voluntary yield: ",
+                s_sl_yield_before >= 1U && s_sl_yield_before <= 3U &&
+                s_sl_yield_after == 4U);
+
+    /* 段四：默认值、0 回退与越界拒绝（不跑任务，纯接口边界） */
+    task_init();
+    task_slice_default_set(3U);
+    int t = task_create(sl_noop, NULL, 2U, -1);
+    bool c1 = (t >= 0) && task_slice_of(t) == 3U;
+    bool c2 = task_set_slice(t, 0U) && task_slice_of(t) == 3U;
+    bool c3 = task_set_slice(t, TASK_SLICE_MAX + 1U) == false;
+    bool c4 = task_set_slice(t, 5U) && task_slice_of(t) == 5U;
+    bool c5 = task_slice_left(t) == 0U;        /* 从未运行，不做装载 */
+    task_slice_default_set(0U);
+    bool c6 = task_slice_default() == 1U;
+    if (t >= 0) {
+        task_exit(t);
+    }
+    task_init();
+    print_check("slice config and bounds: ", c1 && c2 && c3 && c4 && c5 && c6);
+
+    print_check("slice all exited: ", task_is_clean());
+    print_check("slice stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p115 clean\n");
+    } else {
+        hal_uart_puts("p115 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -1819,6 +2011,7 @@ void main(void)
     selftest_waitq();
     selftest_deadlock();
     selftest_rwbarrier();
+    selftest_slice();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");
