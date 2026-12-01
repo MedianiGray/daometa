@@ -31,9 +31,11 @@ _start:
     j       3b
 
 /*
- * 异常 / 中断入口：保存全部通用寄存器，转入 C 处理函数
+ * 异常 / 中断入口：在当前任务栈上保存完整 trap frame（32 字），
+ * 把 frame 指针交给 C 处理；C 返回目标 frame 指针，切换 sp 后恢复，
+ * 从而可在中断内完成任务切换。
  */
-    .align 2
+    .align 4
     .global _trap_entry
 _trap_entry:
     addi    sp, sp, -256
@@ -67,8 +69,14 @@ _trap_entry:
     sd      t4,  27*8(sp)
     sd      t5,  28*8(sp)
     sd      t6,  29*8(sp)
+    csrr    t0, mepc
+    sd      t0, 30*8(sp)
+    csrr    t0, mstatus
+    sd      t0, 31*8(sp)
 
-    call    trap_handler
+    mv      a0, sp
+    call    trap_handler            /* 返回目标 frame 指针 */
+    mv      sp, a0
 
     ld      ra,   0*8(sp)
     ld      gp,   1*8(sp)
@@ -100,5 +108,9 @@ _trap_entry:
     ld      t4,  27*8(sp)
     ld      t5,  28*8(sp)
     ld      t6,  29*8(sp)
+    ld      t0, 30*8(sp)
+    csrw    mepc, t0
+    ld      t0, 31*8(sp)
+    csrw    mstatus, t0
     addi    sp, sp, 256
     mret

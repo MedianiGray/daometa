@@ -93,11 +93,13 @@ test: $(ELF)
 	   && grep -q "mon detects fault" $(BUILD)/smoke.log \
 	   && echo "[PASS] meta monitor (snapshot/health/fault/report)" \
 	   || { echo "[FAIL] meta monitor"; exit 1; }
-	@grep -q "p15 clean" $(BUILD)/smoke.log \
-	   && test $$(grep -c "worker A local=" $(BUILD)/smoke.log) -eq 4 \
-	   && test $$(grep -c "worker B local=" $(BUILD)/smoke.log) -eq 4 \
+	@grep -q "p16 clean" $(BUILD)/smoke.log \
+	   && test $$(grep -c "preempt A=" $(BUILD)/smoke.log) -eq 3 \
+	   && test $$(grep -c "preempt B=" $(BUILD)/smoke.log) -eq 3 \
+	   && grep -q "B delay 3 ticks" $(BUILD)/smoke.log \
+	   && grep -q "sched blocking delay honored: ok" $(BUILD)/smoke.log \
 	   && grep -q "sched stacks reclaimed: ok" $(BUILD)/smoke.log \
-	   && echo "[PASS] cooperative scheduler (context switch/own stacks/reclaim)" \
+	   && echo "[PASS] preemptive scheduler (timer switch/blocking delay/reclaim)" \
 	   || { echo "[FAIL] scheduler"; exit 1; }
 	@echo "smoke test passed"
 

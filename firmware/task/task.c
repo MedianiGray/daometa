@@ -1,5 +1,5 @@
 /*
- * task.c —— 任务控制块、独立栈与协作式调度器实现
+ * task.c —— 任务控制块、trap frame、抢占式调度与阻塞延时实现
  */
 #include "task.h"
 #include "hal.h"
@@ -9,25 +9,37 @@
 #define TASK_INVALID      (-1)
 #define STACK_BYTES       4096U          /* 每个任务一个 4 KiB 页帧作为栈 */
 
+/* mstatus 位（构造首次 frame 用） */
+#define MSTATUS_MPIE_BIT  (1UL << 7)
+#define MSTATUS_MPP_M     (3UL << 11)
+
 typedef struct {
     bool          used;
+    bool          is_idle;
     task_entry_t  entry;
     void         *arg;
     uint32_t      priority;
     int           cap;
     task_state_t  state;
-    uint64_t      ctx[CTX_WORDS];
-    void         *stack_base;            /* pmm 页帧，NULL 表示未持有/已回收 */
+    void         *stack_base;
+    uint64_t      frame_sp;               /* 恢复该任务时的 trap frame 指针 */
+    uint64_t      wake_tick;              /* SLEEPING 到期的系统 tick */
 } task_t;
 
 static task_t   s_tasks[TASK_TABLE_SIZE];
 static size_t   s_used;
-static int      s_current = TASK_INVALID;   /* 当前运行任务，-1 为内核空闲上下文 */
-static int      s_reclaim = TASK_INVALID;   /* 待回收栈页的已退出槽位 */
-static uint64_t s_idle_ctx[CTX_WORDS];      /* 内核空闲上下文（启动调度器时的栈） */
+static int      s_current = TASK_INVALID;
+static int      s_reclaim = TASK_INVALID;
+static int      s_idle_tid = TASK_INVALID;
+static uint64_t s_idle_ctx[14];           /* 内核 callee-saved 上下文 */
 
-extern void ctx_switch(uint64_t *from, uint64_t *to);
+/* 内部 idle 任务的静态栈（内核设施，不占 pmm 页），16 字节对齐 */
+static uint8_t  s_idle_stack[STACK_BYTES] __attribute__((aligned(16)));
+
 extern void task_trampoline(void);
+extern void enter_first_task(uint64_t *idle_ctx, uint64_t frame);
+extern void exit_to_kernel(uint64_t frame, uint64_t *idle_ctx);
+extern void switch_to_frame(uint64_t frame);
 
 static bool lookup(int tid, task_t **out)
 {
@@ -48,38 +60,85 @@ static int alloc_slot(void)
     return TASK_INVALID;
 }
 
-/* 从当前任务之后环形扫描下一个就绪任务，实现轮转 */
+/* 是否还有普通任务处于睡眠阻塞 */
+static bool any_sleeping(void)
+{
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && !s_tasks[i].is_idle &&
+            s_tasks[i].state == TASK_SLEEPING) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* 内部 idle 任务：无普通任务可跑时 wfi 等待；全部普通任务结束则回内核 */
+static void idle_entry(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        if (s_used == 0U && !any_sleeping()) {
+            exit_to_kernel(s_tasks[s_idle_tid].frame_sp, s_idle_ctx);
+            return;
+        }
+        __asm__ volatile("wfi");
+    }
+}
+
+/*
+ * 从当前任务之后环形扫描下一个就绪的普通任务；找不到则回退到 idle。
+ * idle 永远 READY，保证调度器始终有可运行对象。
+ */
 static int pick_ready(void)
 {
     size_t start = (s_current >= 0) ? (size_t)s_current : (TASK_TABLE_SIZE - 1U);
     for (size_t k = 1U; k <= TASK_TABLE_SIZE; k++) {
         size_t idx = (start + k) % TASK_TABLE_SIZE;
-        if (s_tasks[idx].used && s_tasks[idx].state == TASK_READY) {
+        if (s_tasks[idx].used && !s_tasks[idx].is_idle &&
+            s_tasks[idx].state == TASK_READY) {
             return (int)idx;
         }
     }
-    return TASK_INVALID;
+    return s_idle_tid;
+}
+
+/* 在任务栈上构造首次运行 frame：mret 后经 trampoline 进入 entry */
+static void build_first_frame(task_t *t)
+{
+    extern char __global_pointer$;
+    uint64_t top = (uint64_t)t->stack_base + STACK_BYTES;
+    uint64_t *f = (uint64_t *)(top - TF_BYTES);
+    for (size_t i = 0; i < TF_WORDS; i++) {
+        f[i] = 0U;
+    }
+    f[TF_GP]   = (uint64_t)&__global_pointer$;  /* 保持 gp 相对寻址有效 */
+    f[TF_MEPC] = (uint64_t)task_trampoline;
+    f[TF_S0]   = (uint64_t)t->entry;
+    f[TF_S1]   = (uint64_t)t->arg;
+    f[TF_MSTATUS] = MSTATUS_MPP_M | MSTATUS_MPIE_BIT;
+    t->frame_sp = (uint64_t)f;
 }
 
 void task_init(void)
 {
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
         s_tasks[i].used = false;
+        s_tasks[i].is_idle = false;
         s_tasks[i].entry = NULL;
         s_tasks[i].arg = NULL;
         s_tasks[i].priority = 0U;
         s_tasks[i].cap = TASK_INVALID;
         s_tasks[i].state = TASK_NEW;
         s_tasks[i].stack_base = NULL;
-        for (size_t r = 0; r < CTX_WORDS; r++) {
-            s_tasks[i].ctx[r] = 0U;
-        }
+        s_tasks[i].frame_sp = 0U;
+        s_tasks[i].wake_tick = 0U;
     }
     s_used = 0U;
     s_current = TASK_INVALID;
     s_reclaim = TASK_INVALID;
-    for (size_t r = 0; r < CTX_WORDS; r++) {
-        s_idle_ctx[r] = 0U;
+    s_idle_tid = TASK_INVALID;
+    for (size_t i = 0; i < 14U; i++) {
+        s_idle_ctx[i] = 0U;
     }
 }
 
@@ -106,15 +165,8 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->cap = cap;
     t->state = TASK_READY;
     t->stack_base = stack;
-
-    for (size_t r = 0; r < CTX_WORDS; r++) {
-        t->ctx[r] = 0U;
-    }
-    /* 首次切换：经 trampoline 进入 entry；s0=entry、s1=arg、sp=栈顶 */
-    t->ctx[CTX_RA] = (uint64_t)task_trampoline;
-    t->ctx[CTX_S0] = (uint64_t)entry;
-    t->ctx[CTX_S1] = (uint64_t)arg;
-    t->ctx[CTX_SP] = (uint64_t)stack + STACK_BYTES;
+    t->wake_tick = 0U;
+    build_first_frame(t);
 
     s_used++;
     return tid;
@@ -150,7 +202,7 @@ bool task_exit(int tid)
 {
     task_t *t;
     if (!lookup(tid, &t)) {
-        return false;                         /* 幂等 */
+        return false;
     }
     if (tid == s_current) {
         return false;                         /* 运行中任务须走 task_exit_current */
@@ -178,85 +230,148 @@ void task_reclaim_pending(void)
     }
 }
 
-void task_yield(void)
+void task_tick_wake(void)
 {
-    hal_irq_disable();
+    uint64_t now = hal_get_tick();
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && s_tasks[i].state == TASK_SLEEPING &&
+            s_tasks[i].wake_tick <= now) {
+            s_tasks[i].state = TASK_READY;
+        }
+    }
+}
+
+uint64_t task_schedule(uint64_t current_frame)
+{
+    if (s_current >= 0) {
+        s_tasks[s_current].frame_sp = current_frame;
+    }
+    task_tick_wake();
 
     int prev = s_current;
     int next = pick_ready();
     if (next < 0 || next == prev) {
-        hal_irq_enable();
-        return;
+        return (s_current >= 0) ? s_tasks[s_current].frame_sp : current_frame;
     }
 
-    if (prev >= 0) {
+    /* 仅当 prev 是被时间片抢占（仍 RUNNING）才回退 READY；
+       若它已主动进入 SLEEPING，则保持阻塞状态，不能覆盖。 */
+    if (prev >= 0 && s_tasks[prev].state == TASK_RUNNING) {
         s_tasks[prev].state = TASK_READY;
     }
     s_tasks[next].state = TASK_RUNNING;
     s_current = next;
-
-    uint64_t *from = (prev >= 0) ? s_tasks[prev].ctx : s_idle_ctx;
-    ctx_switch(from, s_tasks[next].ctx);
-
-    /* 当本任务再次被切回时继续：先回收遗留栈，再恢复中断 */
-    task_reclaim_pending();
-    hal_irq_enable();
+    return s_tasks[next].frame_sp;
 }
 
 void task_exit_current(void)
 {
-    hal_irq_disable();
-
     int prev = s_current;
     if (prev < 0) {
-        hal_irq_enable();
         return;
     }
 
     s_tasks[prev].state = TASK_EXITED;
     s_tasks[prev].used = false;
     s_used--;
-    s_reclaim = prev;                         /* 栈页交由下一个上下文回收 */
 
+    task_tick_wake();
     int next = pick_ready();
+
+    /* 切走前先回收上一个已退出任务的栈（此刻已不在该栈上，安全），
+       避免单个 s_reclaim 槽被连续退出覆盖而泄漏。 */
+    if (s_reclaim >= 0 && s_reclaim != prev &&
+        s_tasks[s_reclaim].stack_base != NULL) {
+        pmm_free_page(s_tasks[s_reclaim].stack_base);
+        s_tasks[s_reclaim].stack_base = NULL;
+    }
+    s_reclaim = prev;
+
     if (next < 0) {
         s_current = TASK_INVALID;
-        ctx_switch(s_tasks[prev].ctx, s_idle_ctx);
-        /* 切回内核空闲上下文：scheduler_start 的切换点继续 */
-        task_reclaim_pending();
-        hal_irq_enable();
-        return;
+        exit_to_kernel(s_tasks[prev].frame_sp, s_idle_ctx);
+        return;                                /* 回到内核，不返回此处 */
     }
 
     s_tasks[next].state = TASK_RUNNING;
     s_current = next;
-    ctx_switch(s_tasks[prev].ctx, s_tasks[next].ctx);
-    /* 已退出任务不会再被切回，此处不可达 */
+    switch_to_frame(s_tasks[next].frame_sp);   /* 不返回 */
 }
 
-void task_scheduler_start(void)
+void task_yield(void)
 {
-    hal_irq_disable();
+    __asm__ volatile("ecall");                /* mcause=11，走统一 trap 调度 */
+}
 
-    int next = TASK_INVALID;
+void task_delay(uint32_t ticks)
+{
+    if (ticks == 0U) {
+        return;
+    }
+    int cur = s_current;
+    if (cur < 0) {
+        return;
+    }
+    s_tasks[cur].state = TASK_SLEEPING;
+    s_tasks[cur].wake_tick = hal_get_tick() + ticks;
+    __asm__ volatile("ecall");                /* 立即让出，到期唤醒后回到这里 */
+}
+
+/* 创建内部 idle 任务（静态栈，不计入普通任务计数 s_used） */
+static void create_idle(void)
+{
+    extern char __global_pointer$;
+    int tid = alloc_slot();
+    if (tid < 0) {
+        return;
+    }
+    task_t *t = &s_tasks[tid];
+    t->used = true;
+    t->is_idle = true;
+    t->entry = idle_entry;
+    t->arg = NULL;
+    t->priority = 0U;
+    t->cap = TASK_INVALID;
+    t->state = TASK_READY;
+    t->stack_base = s_idle_stack;
+
+    uint64_t top = (uint64_t)s_idle_stack + STACK_BYTES;
+    uint64_t *f = (uint64_t *)(top - TF_BYTES);
+    for (size_t i = 0; i < TF_WORDS; i++) {
+        f[i] = 0U;
+    }
+    f[TF_GP] = (uint64_t)&__global_pointer$;
+    f[TF_MEPC] = (uint64_t)idle_entry;
+    f[TF_MSTATUS] = MSTATUS_MPP_M | MSTATUS_MPIE_BIT;
+    t->frame_sp = (uint64_t)f;
+    s_idle_tid = tid;
+}
+
+void task_run(void)
+{
+    int first = TASK_INVALID;
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
-        if (s_tasks[i].used && s_tasks[i].state == TASK_READY) {
-            next = (int)i;
+        if (s_tasks[i].used && !s_tasks[i].is_idle &&
+            s_tasks[i].state == TASK_READY) {
+            first = (int)i;
             break;
         }
     }
-    if (next < 0) {
-        hal_irq_enable();
+    if (first < 0) {
         return;
     }
 
-    s_current = next;
-    s_tasks[next].state = TASK_RUNNING;
-    ctx_switch(s_idle_ctx, s_tasks[next].ctx);
+    create_idle();
+    if (s_idle_tid < 0) {
+        return;
+    }
 
-    /* 全部任务退出、切回空闲上下文后回到这里 */
+    s_current = first;
+    s_tasks[first].state = TASK_RUNNING;
+    enter_first_task(s_idle_ctx, s_tasks[first].frame_sp);
+
+    /* 全部普通任务退出、idle 经 exit_to_kernel 回到这里 */
     task_reclaim_pending();
-    hal_irq_enable();
 }
 
 task_state_t task_state_of(int tid)

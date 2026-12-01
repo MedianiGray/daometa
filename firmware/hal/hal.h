@@ -31,7 +31,7 @@ void     hal_delay_ms(uint32_t ms);
 /* ---- 中断 ---- */
 void     hal_irq_enable(void);
 void     hal_irq_disable(void);
-void     trap_handler(void);
+uint64_t trap_handler(uint64_t frame_sp);  /* 返回目标 frame 指针，见 task.h */
 
 /* ---- 控制台基础输出（供内核早期使用） ---- */
 void     hal_hex(uint64_t v);

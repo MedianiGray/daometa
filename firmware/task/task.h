@@ -1,11 +1,11 @@
 /*
- * task.h —— 任务控制块（TCB）、可切换上下文与协作式调度器
+ * task.h —— 任务控制块（TCB）、trap frame 与抢占式调度器
  *
- * 任务拥有独立内核栈（pmm 分配的 4 KiB 页帧）与保存的寄存器上下文，
- * 经 task_yield / 调度器在多个执行流之间切换；机制与策略分离，本层只
- * 提供上下文切换与轮转原语，具体优先级/时间片策略由上层决定。
+ * 任务的可恢复状态统一为保存在自身独立栈上的 trap frame：含 30 个通用
+ * 寄存器（x0 无需保存）与 mepc、mstatus。定时器中断（抢占）与 ecall
+ * （主动让出）都汇聚到同一调度逻辑，切换 sp 后经 mret 恢复目标任务。
  *
- * 演进位：抢占式（定时器中断驱动）上下文切换、阻塞等待语义待后续强化。
+ * 机制与策略分离：本层提供 frame 切换与轮转原语，具体优先级算法可替换。
  */
 #ifndef DAOMETA_TASK_H
 #define DAOMETA_TASK_H
@@ -20,46 +20,74 @@ typedef enum {
     TASK_READY,        /* 就绪，可被调度 */
     TASK_RUNNING,      /* 运行中 */
     TASK_SUSPENDED,    /* 挂起，等待恢复 */
+    TASK_SLEEPING,     /* 阻塞：延时等待，到期唤醒 */
     TASK_EXITED        /* 已退出，槽位待回收 */
 } task_state_t;
 
 typedef void (*task_entry_t)(void *arg);
 
-/* 保存的上下文布局：ra、s0–s11、sp，共 14 个 64 位字 */
-#define CTX_RA       0U
-#define CTX_S0       1U
-#define CTX_S1       2U
-#define CTX_S2       3U
-#define CTX_S3       4U
-#define CTX_S4       5U
-#define CTX_S5       6U
-#define CTX_S6       7U
-#define CTX_S7       8U
-#define CTX_S8       9U
-#define CTX_S9      10U
-#define CTX_S10     11U
-#define CTX_S11     12U
-#define CTX_SP      13U
-#define CTX_WORDS   14U
+/*
+ * trap frame 布局（32 个 64 位字 = 256 字节，16 字节对齐）
+ * 0..29 为通用寄存器，顺序与 _trap_entry 保存顺序一致；30=mepc、31=mstatus
+ */
+#define TF_RA        0U
+#define TF_GP        1U
+#define TF_TP        2U
+#define TF_T0        3U
+#define TF_T1        4U
+#define TF_T2        5U
+#define TF_S0        6U
+#define TF_S1        7U
+#define TF_A0        8U
+#define TF_A1        9U
+#define TF_A2       10U
+#define TF_A3       11U
+#define TF_A4       12U
+#define TF_A5       13U
+#define TF_A6       14U
+#define TF_A7       15U
+#define TF_S2       16U
+#define TF_S3       17U
+#define TF_S4       18U
+#define TF_S5       19U
+#define TF_S6       20U
+#define TF_S7       21U
+#define TF_S8       22U
+#define TF_S9       23U
+#define TF_S10      24U
+#define TF_S11      25U
+#define TF_T3       26U
+#define TF_T4       27U
+#define TF_T5       28U
+#define TF_T6       29U
+#define TF_MEPC     30U
+#define TF_MSTATUS  31U
+#define TF_WORDS    32U
+#define TF_BYTES    (TF_WORDS * 8U)
 
 void     task_init(void);
 
-/* 创建任务：返回任务句柄，失败返回 -1。arg 为入口参数，cap 为携带能力句柄，无则传 -1 */
+/* 创建任务：返回句柄，失败 -1。arg 入口参数，cap 携带能力句柄，无则 -1 */
 int      task_create(task_entry_t entry, void *arg, uint32_t priority, int cap);
 
 bool     task_suspend(int tid);    /* READY/RUNNING → SUSPENDED */
 bool     task_resume(int tid);     /* SUSPENDED → READY */
-bool     task_exit(int tid);       /* 外部回收非运行任务：释放栈并回到 EXITED */
+bool     task_exit(int tid);       /* 外部回收非运行任务 */
 
-/* 调度器原语 */
-void     task_yield(void);                 /* 当前任务主动让出，轮转选择下一个就绪任务 */
-void     task_scheduler_start(void);       /* 从内核空闲上下文启动，全部任务退出后返回 */
-void     task_exit_current(void);          /* 当前任务退出并立即重新调度（不返回） */
-void     task_reclaim_pending(void);       /* 回收已退出任务遗留的栈页 */
+/* 调度器 */
+void     task_run(void);           /* 从内核上下文启动；全部普通任务退出后返回主流程 */
+void     task_yield(void);         /* 主动让出（ecall 触发统一调度） */
+void     task_delay(uint32_t ticks);/* 阻塞延时若干系统 tick，到期自动唤醒 */
+void     task_exit_current(void);  /* 当前任务退出并重新调度（不返回） */
+void     task_reclaim_pending(void);
+
+/* 由 trap 处理调用：当前 frame 指针传入，返回应恢复的目标 frame 指针 */
+uint64_t task_schedule(uint64_t current_frame);
+void     task_tick_wake(void);     /* 检查并唤醒到期的睡眠任务 */
 
 task_state_t task_state_of(int tid);
-int      task_current(void);         /* 当前运行任务句柄，空闲上下文为 -1 */
-size_t   task_count(void);          /* 未退出任务数 */
-bool     task_is_clean(void);       /* 是否全部回收、回到初始状态 */
+int      task_current(void);
+size_t   task_count(void);
+bool     task_is_clean(void);
 
 #endif /* DAOMETA_TASK_H */

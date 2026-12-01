@@ -13,7 +13,7 @@
 #include "bus.h"
 #include "monitor.h"
 
-#define DAOMETA_VERSION     "1.0.0"
+#define DAOMETA_VERSION     "1.1.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -504,58 +504,68 @@ static void selftest_monitor(void)
     }
 }
 
-/* P1-5 真实多任务：两个任务各持独立栈上的局部变量，协作式交替让出，验证切换不破坏栈 */
-static volatile int s_worker_a_sum;
-static volatile int s_worker_b_sum;
+/* P1-6 抢占式多任务：任务不主动 yield，靠定时器中断抢占交替；并验证阻塞延时 */
+static volatile int s_preempt_a;
+static volatile int s_preempt_b;
+static volatile uint64_t s_delay_elapsed;
 
-static void worker_a(void *arg)
+static void preempt_a(void *arg)
 {
     int local = (int)(int64_t)arg;             /* 位于本任务独立栈 */
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         local += 10;
-        s_worker_a_sum = local;
-        hal_uart_puts("worker A local=");
+        s_preempt_a = local;
+        hal_uart_puts("preempt A=");
         hal_hex((uint64_t)local);
         hal_uart_putc('\n');
-        task_yield();
+        hal_delay_ms(150);                     /* 忙等，不 yield，期间被抢占 */
     }
 }
 
-static void worker_b(void *arg)
+static void preempt_b(void *arg)
 {
     int local = (int)(int64_t)arg;
-    for (int i = 0; i < 4; i++) {
+    uint64_t start = hal_get_tick();
+    for (int i = 0; i < 3; i++) {
         local += 1;
-        s_worker_b_sum = local;
-        hal_uart_puts("worker B local=");
+        s_preempt_b = local;
+        hal_uart_puts("preempt B=");
         hal_hex((uint64_t)local);
         hal_uart_putc('\n');
-        task_yield();
+        if (i == 1) {
+            hal_uart_puts("B delay 3 ticks\n");
+            task_delay(3);                      /* 阻塞，期间 A 继续运行 */
+            s_delay_elapsed = hal_get_tick() - start;
+        } else {
+            hal_delay_ms(150);
+        }
     }
 }
 
 static void selftest_scheduling(void)
 {
     task_init();
-    s_worker_a_sum = 0;
-    s_worker_b_sum = 0;
+    s_preempt_a = 0;
+    s_preempt_b = 0;
+    s_delay_elapsed = 0;
 
-    int a = task_create(worker_a, (void *)100, 1U, -1);
-    int b = task_create(worker_b, (void *)200, 1U, -1);
+    int a = task_create(preempt_a, (void *)100, 1U, -1);
+    int b = task_create(preempt_b, (void *)200, 1U, -1);
     print_check("sched two tasks created: ", a >= 0 && b >= 0);
 
-    task_scheduler_start();                    /* 两任务跑完、全部退出后返回 */
+    task_run();                               /* 抢占跑完、全部退出后返回 */
 
-    /* A: 100 + 4*10 = 140；B: 200 + 4*1 = 204，证明各自栈上局部变量完好 */
-    print_check("sched worker A own stack: ", s_worker_a_sum == 140);
-    print_check("sched worker B own stack: ", s_worker_b_sum == 204);
+    /* A: 100 + 3*10 = 130；B: 200 + 3*1 = 203，证明独立栈与抢占切换完好 */
+    print_check("sched preempt A own stack: ", s_preempt_a == 130);
+    print_check("sched preempt B own stack: ", s_preempt_b == 203);
+    print_check("sched blocking delay honored: ", s_delay_elapsed >= 3);
     print_check("sched all exited: ", task_is_clean());
     print_check("sched stacks reclaimed: ", pmm_is_clean());
 
     if (task_is_clean() && pmm_is_clean()) {
-        hal_uart_puts("p15 clean\n");
+        hal_uart_puts("p16 clean\n");
     } else {
-        hal_uart_puts("p15 LEAK\n");
+        hal_uart_puts("p16 LEAK\n");
     }
 }
 

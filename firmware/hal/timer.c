@@ -1,7 +1,8 @@
 /*
- * timer.c —— CLINT 定时器与 M 模式异常处理
+ * timer.c —— CLINT 定时器、M 模式异常处理与抢占调度入口
  */
 #include "hal.h"
+#include "task.h"
 
 #define MTIME       (*(volatile uint64_t *)CLINT_MTIME)
 #define MTIMECMP    (*(volatile uint64_t *)CLINT_MTIMECMP)
@@ -19,6 +20,7 @@
 #define MIE_MTIE     (1UL << 7)
 #define MCAUSE_IRQ   (1UL << 63)
 #define IRQ_M_TIMER  7
+#define MCAUSE_M_ECALL 11
 
 extern void _trap_entry(void);
 
@@ -92,21 +94,29 @@ void hal_irq_disable(void)
     csr_clear(CSR_MSTATUS, MSTATUS_MIE);
 }
 
-void trap_handler(void)
+/* 返回应恢复的目标 frame 指针；frame 布局见 task.h */
+uint64_t trap_handler(uint64_t frame_sp)
 {
     uint64_t cause = csr_read(CSR_MCAUSE);
+    uint64_t *f = (uint64_t *)frame_sp;
 
     if ((cause & MCAUSE_IRQ) && ((cause & ~MCAUSE_IRQ) == IRQ_M_TIMER)) {
         MTIMECMP = MTIME + s_interval;
         s_tick++;
-        return;
+        return task_schedule(frame_sp);          /* 时间片到，抢占调度 */
     }
 
-    /* 非预期异常：记录现场，跳过出错指令，避免死循环 */
+    if (cause == MCAUSE_M_ECALL) {
+        f[TF_MEPC] += 4U;                        /* 跳过 ecall：改 frame 而非 CSR */
+        return task_schedule(frame_sp);          /* 主动让出 */
+    }
+
+    /* 非预期异常：记录现场，在 frame 上跳过出错指令，避免死循环 */
     hal_uart_puts("\n[HAL] unexpected trap, cause=");
     hal_hex(cause);
     hal_uart_puts(" mepc=");
-    hal_hex(csr_read(CSR_MEPC));
+    hal_hex(f[TF_MEPC]);
     hal_uart_putc('\n');
-    csr_write(CSR_MEPC, csr_read(CSR_MEPC) + 4);
+    f[TF_MEPC] += 4U;
+    return frame_sp;
 }
