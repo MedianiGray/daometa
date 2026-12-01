@@ -1,0 +1,5 @@
+// cppcheck 抑制清单（每条都要能解释，不抑制整类真问题）
+// arrayIndexOutOfBoundsCond：本工程风格是「先判 i<0||i>=N 就 return，再索引」，
+// cppcheck 无法把 return 路径纳入，会误读成可能越界；真正的固定长度越界
+// 报的是 arrayIndexOutOfBounds（不带 Cond，不在此清单内，仍会拦下）。
+arrayIndexOutOfBoundsCond

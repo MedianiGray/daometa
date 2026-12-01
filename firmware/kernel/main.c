@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.6.0"
+#define DAOMETA_VERSION     "1.6.1"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -201,17 +201,24 @@ static void selftest_task_ipc(void)
 /* 阶段 0 占位驱动：函数指针均为空，真实驱动第 2 层接入 */
 static const driver_t null_driver = {0};
 
+/*
+ * 名字比较按 C 串语义走：任一方到 '\0' 即停，双零才算相等。
+ * 曾经写成「固定比较 DEV_NAME_LEN 字节」，当第二个参数是短字面量（如 "uart0"）
+ * 时会读到字面量之外的内存——静态分析抓到的真实越界读，不是误报。
+ */
 static bool name_eq(const char *a, const char *b)
 {
-    for (size_t i = 0; i < DEV_NAME_LEN; i++) {
-        if (a[i] != b[i]) {
+    if (a == NULL || b == NULL) {
+        return false;
+    }
+    while (*a != '\0' && *b != '\0') {
+        if (*a != *b) {
             return false;
         }
-        if (a[i] == '\0') {
-            break;
-        }
+        a++;
+        b++;
     }
-    return true;
+    return *a == '\0' && *b == '\0';
 }
 
 /* P0-5 自检：注册/查找/访问校验/注销设备，对接能力令牌 */

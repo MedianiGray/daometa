@@ -8,6 +8,10 @@ OBJDUMP := $(CROSS)objdump
 SIZE    := $(CROSS)size
 
 BUILD   := build
+GDB_PORT ?= 1234
+SMOKE_LIMIT ?= 10
+DONE_MARK ?= p111 clean
+LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
 ARCH    := -march=rv64gc -mabi=lp64 -mcmodel=medany
@@ -37,7 +41,7 @@ SRCS    := firmware/boot/start.S \
 OBJS    := $(patsubst firmware/%,$(BUILD)/%,$(SRCS:.c=.o))
 OBJS    := $(OBJS:.S=.o)
 
-.PHONY: all run test clean
+.PHONY: all run test static-check debug debug-batch trace clean
 
 all: $(ELF) $(BUILD)/daometa.bin $(BUILD)/daometa.dump
 	$(SIZE) $(ELF)
@@ -64,9 +68,31 @@ QEMU := qemu-system-riscv64 -M virt -m 128M -bios none -nographic -kernel $(ELF)
 run: $(ELF)
 	$(QEMU)
 
-# 自动化冒烟测试：运行 6 秒（自检含真实毫秒级忙等，实测约 5 秒跑完）
+# 静态分析：与编译告警互补的第二道网（抓越界、空指针、未用变量等）
+static-check:
+	@cppcheck --enable=warning,performance,portability --error-exitcode=1 -q \
+	  --std=c11 --suppressions-list=scripts/cppcheck.supp \
+	  -I firmware/hal -I firmware/mm -I firmware/cap -I firmware/task \
+	  -I firmware/ipc -I firmware/dev -I firmware/drv -I firmware/bus \
+	  -I firmware/mon -I firmware/sync firmware/ \
+	  && echo "[PASS] static analysis clean" || { echo "[FAIL] static analysis"; exit 1; }
+
+# 一键调试：QEMU 停住等 gdb，连接后停在 main（依赖 apt 装好的 gdb-multiarch）
+debug: $(ELF)
+	@QEMU_BIN=$(firstword $(QEMU)) GDB_PORT=$(GDB_PORT) scripts/debug.sh
+
+# 同上但非交互：连上、命中 main、打印任务表与中断现场后退出，用于验证调试链路
+debug-batch: $(ELF)
+	@QEMU_BIN=$(firstword $(QEMU)) GDB_PORT=$(GDB_PORT) scripts/debug.sh --batch
+
+# 陷阱追踪：跑 3 秒采集 -d int 日志，再反解析成「函数:行号」时间线
+trace: $(ELF)
+	@timeout 3 $(QEMU) -d int -D $(BUILD)/trap.log > /dev/null 2>&1 || true
+	@ADDR2LINE=$(CROSS)addr2line ELF=$(ELF) LAST=$(LAST) scripts/trap_trace.sh $(BUILD)/trap.log
+
+# 自动化冒烟测试：跑到完成标记即收尾（不再死等固定秒数），上限兜底
 test: $(ELF)
-	@timeout 6 $(QEMU) > $(BUILD)/smoke.log || true
+	@QEMU_BIN=$(firstword $(QEMU)) DONE_MARK="$(DONE_MARK)" LIMIT=$(SMOKE_LIMIT) scripts/run_smoke.sh
 	@grep -q "DAOMETA boot ok" $(BUILD)/smoke.log \
 		&& echo "[PASS] boot banner" || { echo "[FAIL] boot"; exit 1; }
 	@test $$(grep -c "tick:" $(BUILD)/smoke.log) -ge 2 \

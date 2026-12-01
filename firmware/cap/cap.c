@@ -23,7 +23,7 @@ static bool slot_lookup(cap_id_t cap, cap_token_t **out)
     if (cap < 0 || (size_t)cap >= CAP_TABLE_SIZE) {
         return false;
     }
-    if (!s_slot_used[cap]) {
+    if (!s_slot_used[(size_t)cap]) {
         return false;
     }
     *out = &s_table[cap];

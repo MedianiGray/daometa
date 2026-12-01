@@ -63,19 +63,21 @@ daometa/
 
 ## 快速开始
 
+本工程不依赖系统级 RISC-V 工具链，用 xPack 免 root 包即可（实测这套组合全流程可用）：
+
 ```bash
-# 安装依赖（Ubuntu 22.04）
-sudo apt install gcc-riscv64-unknown-elf qemu-system-misc make
+export PATH=$HOME/toolchains/xpack-qemu-riscv-9.2.4-1/bin:$PATH
+CROSS=$HOME/toolchains/xpack-riscv-none-elf-gcc-14.2.0-3/bin/riscv-none-elf-
 
-# 构建
-make
-
-# 运行（Ctrl+A 再按 X 退出 QEMU）
-make run
-
-# 自动化冒烟测试
-make test
+make CROSS=$CROSS            # 构建（零警告）
+make CROSS=$CROSS run        # 运行（Ctrl+A 再按 X 退出 QEMU）
+make CROSS=$CROSS test       # 冒烟：16 项断言，跑到完成标记即收尾
+make CROSS=$CROSS static-check   # cppcheck 第二道网
+make CROSS=$CROSS debug         # 一键 gdb：QEMU 停住等连接，连上停在 main
+make CROSS=$CROSS trace         # 陷阱日志反解析成「函数:行」时间线
 ```
+
+环境条件与调试判据见 [docs/37-开发环境与调试手册.md](docs/37-开发环境与调试手册.md)。
 
 ## 当前验证状态
 
@@ -101,10 +103,13 @@ make test
 | 优先级调度：固定优先级抢占、同级轮转、优先级继承与还原 | 通过（QEMU 9.2.4 / GCC 14.2） |
 | 超时等待：限时取锁/取信号量、到期有界返回、优先级回落与重试 | 通过（QEMU 9.2.4 / GCC 14.2） |
 | 优先级天花板：持锁提级、挡住中优先级、嵌套锁链式传递与逐级回落 | 通过（QEMU 9.2.4 / GCC 14.2） |
-| 冒烟测试自动化（`make test`） | 通过（15 项断言） |
+| 条件变量：原子放锁等待、单唤醒按优先级、广播、限时等待超时 | 通过（QEMU 9.2.4 / GCC 14.2） |
+| 递归锁：同任务三层重入不死锁、退完最后一层他任务可获取 | 通过（QEMU 9.2.4 / GCC 14.2） |
+| 静态分析（`make static-check`，cppcheck 2.7） | 通过（零告警，含一处真实越界读已修复） |
+| 冒烟测试自动化（`make test`） | 通过（16 项断言） |
 
 ## 版本
 
-- 固件版本：`1.6.0`（P1-11 条件变量与递归锁：原子放锁等待、单唤醒/广播、同任务重入）
-- 文档版本：`1.6.0`（代际记录见 `docs/01-版本演进日志.md`）
-- 复验环境：云主机用户目录 xPack 免 root 工具链，riscv-none-elf-gcc 14.2、QEMU 9.2.4；`make all` 零警告，`make test` 15 项断言全部通过。
+- 固件版本：`1.6.1`（P1-11 条件变量与递归锁；调试/静态分析设施补齐，修 `name_eq` 越界读）
+- 文档版本：`1.6.1`（代际记录见 `docs/01-版本演进日志.md`）
+- 复验环境：云主机用户目录 xPack 免 root 工具链，riscv-none-elf-gcc 14.2、QEMU 9.2.4（纯 TCG，无 KVM）；`make all` 零警告，`make test` 16 项断言全部通过，`make static-check` 零告警。

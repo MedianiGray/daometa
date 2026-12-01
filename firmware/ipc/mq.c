@@ -22,7 +22,7 @@ static bool lookup(int mq, mq_slot_t **out)
     if (mq < 0 || (size_t)mq >= MQ_TABLE_SIZE) {
         return false;
     }
-    if (!s_mqs[mq].used) {
+    if (!s_mqs[(size_t)mq].used) {
         return false;
     }
     *out = &s_mqs[mq];
