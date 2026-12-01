@@ -22,6 +22,7 @@ SRCS    := firmware/boot/start.S \
            firmware/mm/pmm.c \
            firmware/cap/cap.c \
            firmware/task/task.c \
+           firmware/task/switch.S \
            firmware/ipc/mq.c \
            firmware/dev/reg.c \
            firmware/drv/uart_drv.c \
@@ -92,6 +93,12 @@ test: $(ELF)
 	   && grep -q "mon detects fault" $(BUILD)/smoke.log \
 	   && echo "[PASS] meta monitor (snapshot/health/fault/report)" \
 	   || { echo "[FAIL] meta monitor"; exit 1; }
+	@grep -q "p15 clean" $(BUILD)/smoke.log \
+	   && test $$(grep -c "worker A local=" $(BUILD)/smoke.log) -eq 4 \
+	   && test $$(grep -c "worker B local=" $(BUILD)/smoke.log) -eq 4 \
+	   && grep -q "sched stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] cooperative scheduler (context switch/own stacks/reclaim)" \
+	   || { echo "[FAIL] scheduler"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
