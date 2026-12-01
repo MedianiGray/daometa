@@ -12,23 +12,30 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "task.h"      /* task_waitq_t：同步对象的等待者按优先级有序排队 */
+
 /* 互斥锁：带所有权与重入计数；ceiling 为优先级天花板（0=不启用） */
 typedef struct {
-    bool     locked;
-    int      owner;             /* 持有者任务句柄；无主为 -1 */
-    int      depth;             /* 重入层数：1 表示首次持有 */
-    uint32_t ceiling;           /* 持锁期间持有者生效优先级不低于此值 */
+    bool        locked;
+    int         owner;          /* 持有者任务句柄；无主为 -1 */
+    int         depth;          /* 重入层数：1 表示首次持有 */
+    uint32_t    ceiling;        /* 持锁期间持有者生效优先级不低于此值 */
+    task_waitq_t wait;          /* 等待者队列：优先级降序、同级先来后到 */
+    int         handed;         /* 已直接交接给谁（-1 无）：交接后新持有者无需重抢 */
 } mutex_t;
 
 /* 计数信号量：count 为当前可用资源数，limit 为上限（<=0 表示不限） */
 typedef struct {
-    int count;
-    int limit;
+    int          count;
+    int          limit;
+    task_waitq_t wait;          /* 等待者队列 */
+    int          handed;        /* 已把一份资源直接交接给谁（-1 无） */
 } sem_t;
 
 /* 条件变量：本身不保存状态，只登记等待者数量，判定条件由调用方在锁内维护 */
 typedef struct {
-    uint32_t waiters;
+    uint32_t     waiters;       /* 队列长度，便于观测 */
+    task_waitq_t wait;          /* 等待者队列 */
 } cond_t;
 
 void mutex_init(mutex_t *m);                                  /* 仅继承，不设天花板 */
@@ -37,6 +44,7 @@ void mutex_lock(mutex_t *m);
 bool mutex_lock_timeout(mutex_t *m, uint32_t ticks);           /* true=拿到锁，false=超时 */
 void mutex_unlock(mutex_t *m);
 int  mutex_depth(mutex_t *m);                                  /* 当前重入层数，便于观测 */
+uint32_t mutex_handoff_count(void);                            /* 累计「放锁即交接」次数 */
 
 void sem_init(sem_t *s, int initial, int limit);
 void sem_wait(sem_t *s);

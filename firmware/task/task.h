@@ -92,6 +92,30 @@ void     task_block_on(uint64_t chan);
 bool     task_block_on_timeout(uint64_t chan, uint32_t ticks);  /* true=超时返回 */
 void     task_wake_channel(uint64_t chan);
 bool     task_wake_channel_one(uint64_t chan);   /* 只唤醒最高优先级的一个 */
+
+/*
+ * 显式等待队列：按「生效优先级降序、同优先级先来后到」有序，节点存在任务表里
+ * （一个任务同一时刻只会在一个通道上等待，所以复用 TCB 的一个链接字段即可，
+ *  0.6 阶段没有通用堆，也不需要额外内存）。
+ * 语义对齐 Zephyr：多等待者时「优先级最高且等得最久」者先得。
+ */
+typedef struct {
+    int head;                 /* 队首任务槽位，-1 为空 */
+    int tail;                 /* 队尾任务槽位，-1 为空 */
+} task_waitq_t;
+
+void task_waitq_init(task_waitq_t *q);
+/* 登记等待并入队（承担 task_wait_begin 的职责：置 SLEEPING、记通道与到期 tick）。
+   调用方须在关中断下先 push、再重算优先级、最后 task_wait_end 让出。 */
+bool task_waitq_push(task_waitq_t *q, uint64_t chan, uint32_t ticks);
+/* 摘队首并置 READY（已校验 used/SLEEPING/通道一致，残留节点自动丢弃）；返回任务槽位或 -1 */
+int  task_waitq_pop(task_waitq_t *q, uint64_t chan);
+/* 把指定任务从队列摘除（超时离开时用）；返回是否确实摘到 */
+bool task_waitq_remove(task_waitq_t *q, int tid, uint64_t chan);
+/* 全部出队并置 READY（广播用），返回唤醒数 */
+uint32_t task_waitq_flush(task_waitq_t *q, uint64_t chan);
+bool task_waitq_empty(const task_waitq_t *q);
+uint32_t task_waitq_count(const task_waitq_t *q, uint64_t chan);
 uint32_t task_waiter_count(uint64_t chan);
 
 /* 优先级：数值越大优先级越高。锁归属 + 链式传播同时承载基础继承与天花板仿真 */

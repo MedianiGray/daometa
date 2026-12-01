@@ -10,7 +10,7 @@ SIZE    := $(CROSS)size
 BUILD   := build
 GDB_PORT ?= 1234
 SMOKE_LIMIT ?= 10
-DONE_MARK ?= p111 clean
+DONE_MARK ?= p112 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -166,6 +166,16 @@ test: $(ELF)
 	   && grep -q "recursive fully released: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] condition variable + recursive mutex (atomic handoff/signal/broadcast/reenter)" \
 	   || { echo "[FAIL] condvar"; exit 1; }
+	@grep -q "p112 clean" $(BUILD)/smoke.log \
+	   && grep -q "waitq hands lock in priority order: ok" $(BUILD)/smoke.log \
+	   && grep -q "waitq keeps FIFO within same priority: ok" $(BUILD)/smoke.log \
+	   && grep -q "cond signal wakes by priority: ok" $(BUILD)/smoke.log \
+	   && grep -q "cond signal reports success: ok" $(BUILD)/smoke.log \
+	   && grep -q "sem hands resource to both waiters: ok" $(BUILD)/smoke.log \
+	   && grep -q "sem count not inflated by handoff: ok" $(BUILD)/smoke.log \
+	   && grep -q "mutex handoff happened repeatedly: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] explicit priority wait queue + lock handoff (ordered/FIFO/direct transfer)" \
+	   || { echo "[FAIL] waitq"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

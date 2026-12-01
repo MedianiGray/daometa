@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.6.1"
+#define DAOMETA_VERSION     "1.7.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -69,6 +69,8 @@ static void selftest_pmm(void)
         hal_uart_puts("pmm LEAK\n");
     }
 }
+
+static void q_print_dec(uint32_t v);
 
 static void print_check(const char *label, bool ok)
 {
@@ -561,7 +563,7 @@ static void selftest_scheduling(void)
     int b = task_create(preempt_b, (void *)200, 1U, -1);
     print_check("sched two tasks created: ", a >= 0 && b >= 0);
 
-    task_run();                               /* 抢占跑完、全部退出后返回 */
+    task_run();
 
     /* A: 100 + 3*10 = 130；B: 200 + 3*1 = 203，证明独立栈与抢占切换完好 */
     print_check("sched preempt A own stack: ", s_preempt_a == 130);
@@ -1031,6 +1033,245 @@ static void rec_second(void *arg)
     mutex_unlock(&s_rec_mtx);
 }
 
+/* ---------------- P1-12 显式等待队列与锁交接 ---------------- */
+
+static mutex_t s_q_mtx;
+static cond_t  s_q_cv;
+static sem_t   s_q_sem;
+static int     s_q_order[8];
+static int     s_q_n;
+static int     s_q_got;
+static int     s_q_gen;
+static bool    s_q_sig_a;
+static bool    s_q_sig_b;
+static uint32_t s_q_delay[8];
+static int     s_q_tag[8];
+
+/* 十进制打印：让等待队列的顺序、交接次数这类证据直接落进日志 */
+static void q_print_dec(uint32_t v)
+{
+    char buf[12];
+    int i = 0;
+    if (v == 0U) {
+        hal_uart_putc('0');
+        return;
+    }
+    while (v > 0U && i < 12) {
+        buf[i++] = (char)('0' + (v % 10U));
+        v /= 10U;
+    }
+    while (i > 0) {
+        i--;
+        hal_uart_putc(buf[i]);
+    }
+}
+
+static void q_print_order(const char *label)
+{
+    hal_uart_puts(label);
+    for (int i = 0; i < s_q_n; i++) {
+        q_print_dec((uint32_t)s_q_order[i]);
+        hal_uart_putc(' ');
+    }
+    hal_uart_putc('\n');
+}
+
+/* 阶段级体检：任务表是否干净、当前已占页数（定位泄漏发生在哪一段） */
+static void q_report(const char *label)
+{
+    hal_uart_puts(label);
+    hal_uart_puts(" tasks_clean=");
+    hal_uart_puts(task_is_clean() ? "1" : "0");
+    hal_uart_puts(" pages_used=");
+    q_print_dec((uint32_t)(pmm_total_pages() - pmm_free_pages()));
+    hal_uart_putc('\n');
+}
+
+static void q_record(int v)
+{
+    if (s_q_n < 8) {
+        s_q_order[s_q_n++] = v;
+    }
+}
+
+/* 持锁者：先拿锁，再阻塞若干 tick，让争锁者全部排到队上，最后放锁 */
+static void q_holder(void *arg)
+{
+    uint32_t hold = (uint32_t)(uintptr_t)arg;
+    mutex_lock(&s_q_mtx);
+    task_delay(hold);
+    mutex_unlock(&s_q_mtx);
+}
+
+/* 争锁者：延迟一小段后加锁，拿到即记录自己的标签再放锁 */
+static void q_contender(void *arg)
+{
+    int idx = (int)(uintptr_t)arg;
+    task_delay(s_q_delay[idx]);
+    mutex_lock(&s_q_mtx);
+    q_record(s_q_tag[idx]);
+    mutex_unlock(&s_q_mtx);
+}
+
+/* 条件变量等待者：代次未推进就等，醒来后记录标签 */
+static void q_cv_waiter(void *arg)
+{
+    int tag = (int)(uintptr_t)arg;
+    mutex_lock(&s_q_mtx);
+    if (s_q_gen == 0) {
+        (void)cond_wait(&s_q_cv, &s_q_mtx);
+    }
+    q_record(tag);
+    mutex_unlock(&s_q_mtx);
+}
+
+/* 通知者：两次单唤醒，中间留一个 tick，让第一次唤醒者充分跑完拿锁流程 */
+static void q_notifier(void *arg)
+{
+    (void)arg;
+    task_delay(4);
+    mutex_lock(&s_q_mtx);
+    s_q_gen = 1;
+    s_q_sig_a = cond_signal(&s_q_cv);
+    mutex_unlock(&s_q_mtx);
+
+    task_delay(1);
+    mutex_lock(&s_q_mtx);
+    s_q_sig_b = cond_signal(&s_q_cv);
+    mutex_unlock(&s_q_mtx);
+}
+
+/* 信号量等待者：取到就记账 */
+static void q_sem_waiter(void *arg)
+{
+    int tag = (int)(uintptr_t)arg;
+    sem_wait(&s_q_sem);
+    s_q_got++;
+    q_record(tag);
+}
+
+/* 信号量投递者：先让等待者排好队，再连续投两份 */
+static void q_sem_poster(void *arg)
+{
+    (void)arg;
+    task_delay(3);
+    sem_post(&s_q_sem);
+    sem_post(&s_q_sem);
+}
+
+static bool q_order_is(const int *want, int n)
+{
+    if (s_q_n != n) {
+        return false;
+    }
+    for (int i = 0; i < n; i++) {
+        if (s_q_order[i] != want[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void selftest_waitq(void)
+{
+    /* 阶段一：不同优先级排队，必须是 3 → 2 → 1 */
+    task_init();
+    mutex_init(&s_q_mtx);
+    s_q_n = 0;
+    s_q_delay[0] = 1U; s_q_tag[0] = 1;
+    s_q_delay[1] = 2U; s_q_tag[1] = 2;
+    s_q_delay[2] = 3U; s_q_tag[2] = 3;
+
+    int h  = task_create(q_holder, (void *)(uintptr_t)6, 1U, -1);
+    int c1 = task_create(q_contender, (void *)(uintptr_t)0, 1U, -1);
+    int c2 = task_create(q_contender, (void *)(uintptr_t)1, 2U, -1);
+    int c3 = task_create(q_contender, (void *)(uintptr_t)2, 3U, -1);
+    print_check("waitq tasks created (priority order): ",
+                h >= 0 && c1 >= 0 && c2 >= 0 && c3 >= 0);
+    task_run();
+    {
+        const int want[3] = {3, 2, 1};
+        q_print_order("waitq priority order: ");
+        print_check("waitq hands lock in priority order: ", q_order_is(want, 3));
+    q_report("waitq stage1 ");
+    }
+
+    /* 阶段二：同优先级排队，必须严格先来后到 0 → 1 → 2 */
+    task_init();
+    mutex_init(&s_q_mtx);
+    s_q_n = 0;
+    s_q_delay[0] = 1U; s_q_tag[0] = 0;
+    s_q_delay[1] = 2U; s_q_tag[1] = 1;
+    s_q_delay[2] = 3U; s_q_tag[2] = 2;
+
+    int h2 = task_create(q_holder, (void *)(uintptr_t)6, 1U, -1);
+    int f0 = task_create(q_contender, (void *)(uintptr_t)0, 2U, -1);
+    int f1 = task_create(q_contender, (void *)(uintptr_t)1, 2U, -1);
+    int f2 = task_create(q_contender, (void *)(uintptr_t)2, 2U, -1);
+    print_check("waitq tasks created (same priority): ",
+                h2 >= 0 && f0 >= 0 && f1 >= 0 && f2 >= 0);
+    task_run();
+    {
+        const int want[3] = {0, 1, 2};
+        q_print_order("waitq fifo order: ");
+        print_check("waitq keeps FIFO within same priority: ", q_order_is(want, 3));
+    q_report("waitq stage2 ");
+    }
+
+    /* 阶段三：条件变量单唤醒也走队列，返回值必须为真 */
+    task_init();
+    mutex_init(&s_q_mtx);
+    cond_init(&s_q_cv);
+    s_q_n = 0;
+    s_q_gen = 0;
+    s_q_sig_a = false;
+    s_q_sig_b = false;
+
+    int w_hi = task_create(q_cv_waiter, (void *)(uintptr_t)3, 3U, -1);
+    int w_lo = task_create(q_cv_waiter, (void *)(uintptr_t)1, 1U, -1);
+    int noti = task_create(q_notifier, NULL, 2U, -1);
+    print_check("cond waitq tasks created: ", w_hi >= 0 && w_lo >= 0 && noti >= 0);
+    task_run();
+    {
+        const int want[2] = {3, 1};
+        q_print_order("cond wake order: ");
+        print_check("cond signal wakes by priority: ", q_order_is(want, 2));
+    }
+    print_check("cond signal reports success: ", s_q_sig_a && s_q_sig_b);
+    print_check("cond waitq drained: ", cond_waiters(&s_q_cv) == 0U);
+    q_report("waitq stage3 ");
+
+    /* 阶段四：信号量直接转交，计数不得虚增 */
+    task_init();
+    sem_init(&s_q_sem, 0, 4);
+    s_q_n = 0;
+    s_q_got = 0;
+
+    int s_lo = task_create(q_sem_waiter, (void *)(uintptr_t)1, 1U, -1);
+    int s_hi = task_create(q_sem_waiter, (void *)(uintptr_t)2, 2U, -1);
+    int sp   = task_create(q_sem_poster, NULL, 3U, -1);
+    print_check("sem waitq tasks created: ", s_lo >= 0 && s_hi >= 0 && sp >= 0);
+    task_run();
+    print_check("sem hands resource to both waiters: ", s_q_got == 2);
+    print_check("sem count not inflated by handoff: ", s_q_sem.count == 0);
+    q_report("waitq stage4 ");
+
+    /* 阶段五：交接计数累积（前四阶段的直接交接次数） */
+    hal_uart_puts("mutex handoff count: ");
+    q_print_dec(mutex_handoff_count());
+    hal_uart_putc('\n');
+    print_check("mutex handoff happened repeatedly: ", mutex_handoff_count() >= 6U);
+
+    print_check("waitq all exited: ", task_is_clean());
+    print_check("waitq stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p112 clean\n");
+    } else {
+        hal_uart_puts("p112 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -1115,6 +1356,7 @@ void main(void)
     selftest_timeout();
     selftest_ceiling();
     selftest_condvar();
+    selftest_waitq();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

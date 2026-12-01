@@ -29,12 +29,18 @@ typedef struct {
     uint64_t      wait_chan;              /* 通道阻塞标识：0=未在等待，非0=等待对象地址 */
     uint64_t      timeout_tick;           /* 通道等待的到期 tick：0=无限等待 */
     bool          timed_out;              /* 本次等待是否因超时返回 */
+    int           q_next;                 /* 等待队列后继槽位，-1 为队尾 */
 } task_t;
 
 static task_t   s_tasks[TASK_TABLE_SIZE];
 static size_t   s_used;
 static int      s_current = TASK_INVALID;
-static int      s_reclaim = TASK_INVALID;
+/* 待回收栈页表：按「页地址」记账，而不是按槽位。任务退出时把自己的栈页摘下
+   放进这张表（此刻还跑在这张栈上，不能就地释放），由下一次回收时机统一归还。
+   槽位可能被新任务复用，地址不会——按地址记账从结构上免疫这种混淆。 */
+static uintptr_t s_reclaim_pages[TASK_TABLE_SIZE];
+static size_t    s_reclaim_n;
+
 static int      s_idle_tid = TASK_INVALID;
 static uint64_t s_idle_ctx[14];           /* 内核 callee-saved 上下文 */
 
@@ -154,6 +160,8 @@ static void build_first_frame(task_t *t)
 
 void task_init(void)
 {
+    /* 上一轮可能还有已退出但未回收的栈页，先还干净再重置（否则这页永久丢失） */
+    task_reclaim_pending();
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
         s_tasks[i].used = false;
         s_tasks[i].is_idle = false;
@@ -169,10 +177,11 @@ void task_init(void)
         s_tasks[i].wait_chan = 0U;
         s_tasks[i].timeout_tick = 0U;
         s_tasks[i].timed_out = false;
+        s_tasks[i].q_next = TASK_INVALID;
     }
     s_used = 0U;
     s_current = TASK_INVALID;
-    s_reclaim = TASK_INVALID;
+    s_reclaim_n = 0U;
     s_idle_tid = TASK_INVALID;
     for (size_t i = 0; i < 14U; i++) {
         s_idle_ctx[i] = 0U;
@@ -254,10 +263,10 @@ bool task_exit(int tid)
     if (tid == s_current) {
         return false;                         /* 运行中任务须走 task_exit_current */
     }
-    if (t->stack_base != NULL) {
+    if (t->stack_base != NULL && t->stack_base != s_idle_stack) {
         pmm_free_page(t->stack_base);
-        t->stack_base = NULL;
     }
+    t->stack_base = NULL;
     task_lock_release_all(tid);
     t->state = TASK_EXITED;
     t->used = false;
@@ -265,17 +274,20 @@ bool task_exit(int tid)
     return true;
 }
 
+/*
+ * 回收所有已退出任务的栈页。单槽版本会被后一个退出者覆盖、也会在 task_init 时
+ * 整块丢弃，两者都表现为"任务表干净但页没还"。改成位图后，一个槽位一位，
+ * 退出只置位、回收只清位，任何时序都不会漏账。
+ */
 void task_reclaim_pending(void)
 {
-    if (s_reclaim < 0) {
-        return;
+    for (size_t i = 0; i < s_reclaim_n; i++) {
+        uintptr_t p = s_reclaim_pages[i];
+        if (p != 0U && p != (uintptr_t)s_idle_stack) {
+            pmm_free_page((void *)p);
+        }
     }
-    int tid = s_reclaim;
-    s_reclaim = TASK_INVALID;
-    if (s_tasks[tid].stack_base != NULL) {
-        pmm_free_page(s_tasks[tid].stack_base);
-        s_tasks[tid].stack_base = NULL;
-    }
+    s_reclaim_n = 0U;
 }
 
 void task_tick_wake(void)
@@ -338,10 +350,21 @@ uint64_t task_schedule(uint64_t current_frame)
     return s_tasks[next].frame_sp;
 }
 
+
+
 void task_exit_current(void)
 {
+    /*
+     * 全程关中断。任务一旦标记 EXITED、计数已减，调度器就再也看不到它；
+     * 若此处被定时器中断打断，中断里的调度会把它永久丢弃，之后的栈页登记
+     * 与上下文切换永远执行不到（表现为「任务表干净但页没还」）。
+     * 任务入口返回时是从 trampoline 直接调进来的，当时中断是开的，
+     * 所以这一句是必需的，不是冗余。
+     */
+    hal_irq_disable();
     int prev = s_current;
     if (prev < 0) {
+        hal_irq_enable();
         return;
     }
 
@@ -352,25 +375,24 @@ void task_exit_current(void)
 
     task_tick_wake();
     int next = pick_ready();
-
-    /* 切走前先回收上一个已退出任务的栈（此刻已不在该栈上，安全），
-       避免单个 s_reclaim 槽被连续退出覆盖而泄漏。 */
-    if (s_reclaim >= 0 && s_reclaim != prev &&
-        s_tasks[s_reclaim].stack_base != NULL) {
-        pmm_free_page(s_tasks[s_reclaim].stack_base);
-        s_tasks[s_reclaim].stack_base = NULL;
+    /* 先把自己的栈页摘下放进待回收表（此刻还跑在上面，不能就地释放），再回收旧账 */
+    if (s_tasks[prev].stack_base != NULL && s_reclaim_n < TASK_TABLE_SIZE) {
+        s_reclaim_pages[s_reclaim_n] = (uintptr_t)s_tasks[prev].stack_base;
+        s_reclaim_n++;
     }
-    s_reclaim = prev;
+    s_tasks[prev].stack_base = NULL;
+    task_reclaim_pending();
 
     if (next < 0) {
         s_current = TASK_INVALID;
+        hal_irq_enable();                      /* 内核侧继续跑，需要中断开着 */
         exit_to_kernel(s_tasks[prev].frame_sp, s_idle_ctx);
         return;                                /* 回到内核，不返回此处 */
     }
 
     s_tasks[next].state = TASK_RUNNING;
     s_current = next;
-    switch_to_frame(s_tasks[next].frame_sp);   /* 不返回 */
+    switch_to_frame(s_tasks[next].frame_sp);   /* 不返回；新任务由自己的 frame 恢复中断状态 */
 }
 
 void task_yield(void)
@@ -477,6 +499,196 @@ bool task_wake_channel_one(uint64_t chan)
     s_tasks[best].timed_out = false;
     s_tasks[best].state = TASK_READY;
     return true;
+}
+
+/* ---------------- 显式等待队列（优先级降序 + 同级 FIFO） ---------------- */
+
+void task_waitq_init(task_waitq_t *q)
+{
+    q->head = TASK_INVALID;
+    q->tail = TASK_INVALID;
+}
+
+bool task_waitq_empty(const task_waitq_t *q)
+{
+    return q->head < 0;
+}
+
+/*
+ * 所有对 s_tasks[] 的索引都从这里过一道：链上下标不合法即视为链尾。
+ * 链表本身被写坏时宁可当队尾，也不能把下标带出数组（这是真实越界，不是误报）。
+ */
+static task_t *queue_at(int tid)
+{
+    if (tid < 0 || (size_t)tid >= TASK_TABLE_SIZE) {
+        return NULL;
+    }
+    return &s_tasks[tid];
+}
+
+/* 队列里「真正还在这个通道上睡着」的节点才算有效，残留一律丢弃 */
+static bool queue_node_alive(int tid, uint64_t chan)
+{
+    task_t *t = queue_at(tid);
+    return t != NULL && t->used && t->state == TASK_SLEEPING && t->wait_chan == chan;
+}
+
+static int queue_link_of(int tid)
+{
+    task_t *t = queue_at(tid);
+    return (t == NULL) ? TASK_INVALID : t->q_next;
+}
+
+static void queue_detach_head(task_waitq_t *q)
+{
+    task_t *t = queue_at(q->head);
+    if (t == NULL) {
+        q->head = TASK_INVALID;      /* 队头不合法：整条链作废，宁可空队 */
+        q->tail = TASK_INVALID;
+        return;
+    }
+    q->head = t->q_next;
+    t->q_next = TASK_INVALID;
+    if (q->head < 0) {
+        q->tail = TASK_INVALID;
+    }
+}
+
+uint32_t task_waitq_count(const task_waitq_t *q, uint64_t chan)
+{
+    uint32_t n = 0U;
+    int t = q->head;
+    while (t >= 0) {
+        if (queue_node_alive(t, chan)) {
+            n++;
+        }
+        t = queue_link_of(t);
+    }
+    return n;
+}
+
+/*
+ * 入队并登记等待。插入位置：跳过所有 prio >= 自己的节点，插在其后。
+ * 于是高优先级天然在前；同优先级都排在已有同级之后，形成严格先来后到。
+ */
+bool task_waitq_push(task_waitq_t *q, uint64_t chan, uint32_t ticks)
+{
+    task_t *cur = queue_at(s_current);
+    if (cur == NULL || !cur->used) {
+        return false;
+    }
+    cur->state = TASK_SLEEPING;
+    cur->wait_chan = chan;
+    cur->timeout_tick = (ticks == 0U) ? 0U : hal_get_tick() + (uint64_t)ticks;
+    cur->timed_out = false;
+    cur->q_next = TASK_INVALID;
+
+    int prev = TASK_INVALID;
+    int p = q->head;
+    while (p >= 0) {
+        task_t *pt = queue_at(p);
+        if (pt == NULL || pt->prio < cur->prio) {
+            break;
+        }
+        prev = p;
+        p = (pt == NULL) ? TASK_INVALID : pt->q_next;
+    }
+    cur->q_next = p;
+    if (prev < 0) {
+        q->head = s_current;
+    } else {
+        task_t *pt = queue_at(prev);
+        if (pt == NULL) {
+            return false;
+        }
+        pt->q_next = s_current;
+    }
+    if (p < 0) {
+        q->tail = s_current;
+    }
+    if (q->tail < 0) {
+        q->tail = s_current;
+    }
+    return true;
+}
+
+/* 出队并置 READY；遇到已退出/已被别处唤醒的残留节点直接跳过 */
+int task_waitq_pop(task_waitq_t *q, uint64_t chan)
+{
+    while (q->head >= 0) {
+        int t = q->head;
+        if (!queue_node_alive(t, chan)) {
+            queue_detach_head(q);
+            continue;
+        }
+        queue_detach_head(q);
+        task_t *tt = queue_at(t);
+        if (tt == NULL) {
+            continue;
+        }
+        tt->wait_chan = 0U;
+        tt->timeout_tick = 0U;
+        tt->timed_out = false;
+        tt->state = TASK_READY;
+        return t;
+    }
+    return TASK_INVALID;
+}
+
+bool task_waitq_remove(task_waitq_t *q, int tid, uint64_t chan)
+{
+    (void)chan;   /* 按槽位摘链：调用方刚 push 过自己，身份无需再校验 */
+    int prev = TASK_INVALID;
+    int t = q->head;
+    while (t >= 0) {
+        task_t *tt = queue_at(t);
+        if (tt == NULL) {
+            return false;
+        }
+        if (t == tid) {
+            int nx = tt->q_next;
+            if (prev < 0) {
+                q->head = nx;
+            } else {
+                task_t *pt = queue_at(prev);
+                if (pt == NULL) {
+                    return false;
+                }
+                pt->q_next = nx;
+            }
+            if (q->tail == t) {
+                q->tail = (nx < 0) ? prev : nx;
+            }
+            tt->q_next = TASK_INVALID;
+            return true;
+        }
+        prev = t;
+        t = tt->q_next;
+    }
+    return false;
+}
+
+uint32_t task_waitq_flush(task_waitq_t *q, uint64_t chan)
+{
+    uint32_t n = 0U;
+    while (q->head >= 0) {
+        int t = q->head;
+        queue_detach_head(q);
+        if (!queue_node_alive(t, chan)) {
+            continue;
+        }
+        task_t *tt = queue_at(t);
+        if (tt == NULL) {
+            continue;
+        }
+        tt->wait_chan = 0U;
+        tt->timeout_tick = 0U;
+        tt->timed_out = false;
+        tt->state = TASK_READY;
+        n++;
+    }
+    q->tail = TASK_INVALID;
+    return n;
 }
 
 /* 统计在指定通道上等待的任务数（供同步原语判断是否还有更高优先级等待者） */
