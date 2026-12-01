@@ -109,6 +109,13 @@ test: $(ELF)
 	   && grep -q "sync stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] sync primitives (mutex ownership/counting semaphore/reclaim)" \
 	   || { echo "[FAIL] sync"; exit 1; }
+	@grep -q "p18 clean" $(BUILD)/smoke.log \
+	   && grep -q "prio higher runs first: ok" $(BUILD)/smoke.log \
+	   && grep -q "prio inheritance boosted: ok" $(BUILD)/smoke.log \
+	   && grep -q "prio restored on unlock: ok" $(BUILD)/smoke.log \
+	   && grep -q "prio stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] priority scheduling (preempt/order + inheritance/restore)" \
+	   || { echo "[FAIL] priority"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

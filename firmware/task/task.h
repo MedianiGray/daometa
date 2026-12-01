@@ -89,6 +89,12 @@ void     task_tick_wake(void);     /* 检查并唤醒到期的时间睡眠任务
 void     task_block_on(uint64_t chan);
 void     task_wake_channel(uint64_t chan);
 
+/* 优先级：数值越大优先级越高；优先级继承用于互斥锁防反转 */
+void     task_priority_boost(int tid, uint32_t prio);
+void     task_priority_restore(int tid);
+bool     task_set_priority(int tid, uint32_t prio);
+uint32_t task_priority_of(int tid);
+
 task_state_t task_state_of(int tid);
 int      task_current(void);
 size_t   task_count(void);

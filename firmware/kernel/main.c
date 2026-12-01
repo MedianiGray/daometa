@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.2.0"
+#define DAOMETA_VERSION     "1.3.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -639,6 +639,79 @@ static void selftest_sync(void)
     }
 }
 
+/* P1-8 优先级调度：高优先级先执行、互斥锁优先级继承防反转、释放后恢复 */
+static mutex_t s_pi_mtx;
+static volatile uint32_t s_order[4];
+static volatile uint32_t s_order_idx;
+static volatile uint32_t s_inherited_prio;
+static volatile uint32_t s_restored_prio;
+static volatile bool     s_pi_high_ran;
+
+static void order_high(void *arg)
+{
+    (void)arg;
+    s_order[s_order_idx++] = 5U;            /* 高优先级应最先执行 */
+}
+
+static void order_low(void *arg)
+{
+    (void)arg;
+    s_order[s_order_idx++] = 4U;
+}
+
+static void pi_high(void *arg)
+{
+    (void)arg;
+    task_delay(2);                          /* 先睡，让低优先级拿到锁 */
+    mutex_lock(&s_pi_mtx);                  /* 锁被持有：阻塞并触发继承 */
+    s_pi_high_ran = true;
+    mutex_unlock(&s_pi_mtx);
+}
+
+static void pi_low(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_pi_mtx);
+    hal_delay_ms(120);                      /* 持锁忙等，等高优先级到期抢占并阻塞 */
+    s_inherited_prio = task_priority_of(task_current());  /* 此时应被继承提升到 3 */
+    mutex_unlock(&s_pi_mtx);
+    hal_delay_ms(5);
+    s_restored_prio = task_priority_of(task_current());   /* 释放后应恢复为 1 */
+}
+
+static void selftest_priority(void)
+{
+    task_init();
+    mutex_init(&s_pi_mtx);
+    s_order_idx = 0U;
+    s_inherited_prio = 0U;
+    s_restored_prio = 0U;
+    s_pi_high_ran = false;
+
+    int o_hi = task_create(order_high, NULL, 5U, -1);
+    int o_lo = task_create(order_low,  NULL, 4U, -1);
+    int p_hi = task_create(pi_high,    NULL, 3U, -1);
+    int p_lo = task_create(pi_low,     NULL, 1U, -1);
+    print_check("prio four tasks created: ",
+                o_hi >= 0 && o_lo >= 0 && p_hi >= 0 && p_lo >= 0);
+
+    task_run();
+
+    print_check("prio higher runs first: ",
+                s_order[0] == 5U && s_order[1] == 4U);
+    print_check("prio inheritance boosted: ", s_inherited_prio == 3U);
+    print_check("prio restored on unlock: ", s_restored_prio == 1U);
+    print_check("prio high task eventually ran: ", s_pi_high_ran);
+    print_check("prio all exited: ", task_is_clean());
+    print_check("prio stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p18 clean\n");
+    } else {
+        hal_uart_puts("p18 LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -655,6 +728,7 @@ void main(void)
     selftest_monitor();
     selftest_scheduling();
     selftest_sync();
+    selftest_priority();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

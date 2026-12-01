@@ -16,22 +16,27 @@ void mutex_init(mutex_t *m)
 void mutex_lock(mutex_t *m)
 {
     hal_irq_disable();
+    int cur = task_current();
     while (m->locked) {
+        /* 优先级继承：阻塞前把持有者提升到等待者的优先级，避免无界优先级反转 */
+        task_priority_boost(m->owner, task_priority_of(cur));
         /* 已被持有：在锁自身地址上阻塞，释放后被唤醒，while 复检 */
         task_block_on((uint64_t)(uintptr_t)m);
     }
     m->locked = true;
-    m->owner = task_current();
+    m->owner = cur;
     hal_irq_enable();
 }
 
 void mutex_unlock(mutex_t *m)
 {
     hal_irq_disable();
-    if (m->owner == task_current()) {
+    int cur = task_current();
+    if (m->owner == cur) {
         m->locked = false;
         m->owner = NO_OWNER;
-        task_wake_channel((uint64_t)(uintptr_t)m);   /* 唤醒等待者 */
+        task_priority_restore(cur);                    /* 释放后恢复原始优先级 */
+        task_wake_channel((uint64_t)(uintptr_t)m);    /* 唤醒等待者 */
     }
     hal_irq_enable();
 }

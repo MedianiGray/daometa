@@ -18,7 +18,8 @@ typedef struct {
     bool          is_idle;
     task_entry_t  entry;
     void         *arg;
-    uint32_t      priority;
+    uint32_t      base_prio;              /* 创建时的原始优先级 */
+    uint32_t      prio;                   /* 生效优先级（优先级继承时临时提升） */
     int           cap;
     task_state_t  state;
     void         *stack_base;
@@ -87,16 +88,30 @@ static void idle_entry(void *arg)
 }
 
 /*
- * 从当前任务之后环形扫描下一个就绪的普通任务；找不到则回退到 idle。
- * idle 永远 READY，保证调度器始终有可运行对象。
+ * 选择下一个任务：固定优先级抢占——在就绪普通任务中选生效优先级最高者；
+ * 同优先级内从当前任务之后环形选第一个，实现同级时间片轮转。
+ * 没有普通任务就绪则回退 idle（idle 永远可跑，保证调度器有对象）。
  */
 static int pick_ready(void)
 {
+    int best_prio = -1;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && !s_tasks[i].is_idle &&
+            s_tasks[i].state == TASK_READY &&
+            (int)s_tasks[i].prio > best_prio) {
+            best_prio = (int)s_tasks[i].prio;
+        }
+    }
+    if (best_prio < 0) {
+        return s_idle_tid;
+    }
+
     size_t start = (s_current >= 0) ? (size_t)s_current : (TASK_TABLE_SIZE - 1U);
     for (size_t k = 1U; k <= TASK_TABLE_SIZE; k++) {
         size_t idx = (start + k) % TASK_TABLE_SIZE;
         if (s_tasks[idx].used && !s_tasks[idx].is_idle &&
-            s_tasks[idx].state == TASK_READY) {
+            s_tasks[idx].state == TASK_READY &&
+            (int)s_tasks[idx].prio == best_prio) {
             return (int)idx;
         }
     }
@@ -127,7 +142,8 @@ void task_init(void)
         s_tasks[i].is_idle = false;
         s_tasks[i].entry = NULL;
         s_tasks[i].arg = NULL;
-        s_tasks[i].priority = 0U;
+        s_tasks[i].base_prio = 0U;
+        s_tasks[i].prio = 0U;
         s_tasks[i].cap = TASK_INVALID;
         s_tasks[i].state = TASK_NEW;
         s_tasks[i].stack_base = NULL;
@@ -163,7 +179,8 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->used = true;
     t->entry = entry;
     t->arg = arg;
-    t->priority = priority;
+    t->base_prio = priority;
+    t->prio = priority;
     t->cap = cap;
     t->state = TASK_READY;
     t->stack_base = stack;
@@ -351,6 +368,47 @@ void task_wake_channel(uint64_t chan)
     }
 }
 
+/* 优先级继承：等待者优先级更高时，临时提升持有者的生效优先级 */
+void task_priority_boost(int tid, uint32_t prio)
+{
+    if (tid < 0 || (size_t)tid >= TASK_TABLE_SIZE || !s_tasks[tid].used) {
+        return;
+    }
+    if (prio > s_tasks[tid].prio) {
+        s_tasks[tid].prio = prio;
+    }
+}
+
+/* 释放锁后，生效优先级回到原始优先级（最小实现，不递归传递嵌套锁） */
+void task_priority_restore(int tid)
+{
+    if (tid < 0 || (size_t)tid >= TASK_TABLE_SIZE || !s_tasks[tid].used) {
+        return;
+    }
+    s_tasks[tid].prio = s_tasks[tid].base_prio;
+}
+
+/* 修改原始优先级，生效优先级同步取不低于原始值 */
+bool task_set_priority(int tid, uint32_t prio)
+{
+    if (tid < 0 || (size_t)tid >= TASK_TABLE_SIZE || !s_tasks[tid].used) {
+        return false;
+    }
+    s_tasks[tid].base_prio = prio;
+    if (s_tasks[tid].prio < prio) {
+        s_tasks[tid].prio = prio;
+    }
+    return true;
+}
+
+uint32_t task_priority_of(int tid)
+{
+    if (tid < 0 || (size_t)tid >= TASK_TABLE_SIZE || !s_tasks[tid].used) {
+        return 0U;
+    }
+    return s_tasks[tid].prio;
+}
+
 /* 创建内部 idle 任务（静态栈，不计入普通任务计数 s_used） */
 static void create_idle(void)
 {
@@ -364,7 +422,8 @@ static void create_idle(void)
     t->is_idle = true;
     t->entry = idle_entry;
     t->arg = NULL;
-    t->priority = 0U;
+    t->base_prio = 0U;                          /* idle 最低优先级 */
+    t->prio = 0U;
     t->cap = TASK_INVALID;
     t->state = TASK_READY;
     t->stack_base = s_idle_stack;
