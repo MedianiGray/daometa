@@ -84,6 +84,13 @@ void hal_delay_ms(uint32_t ms)
     while (MTIME < target) { }
 }
 
+/*
+ * 中断开关保持最简：不维护全局嵌套计数。
+ * 原因在于中断状态是「每任务」的——切换后目标任务的 mstatus 来自它自己的
+ * trap frame；而嵌套计数是内核全局变量，任务一换就对不上账，会出现
+ * 「计数永不归零、中断永久关断」的死锁。需要嵌套的地方改为在同步层提供
+ * 「假定已关中断」的核函数（见 sync.c），由最外层原语统一开关一次。
+ */
 void hal_irq_enable(void)
 {
     csr_set(CSR_MSTATUS, MSTATUS_MIE);

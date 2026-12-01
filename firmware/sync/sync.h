@@ -1,12 +1,10 @@
 /*
- * sync.h —— 同步原语：互斥锁与计数信号量
+ * sync.h —— 同步原语：互斥锁（重入 + 优先级继承 + 天花板）、计数信号量与条件变量
  *
- * 单 CPU、M 模式下，临界区用关中断保证原子；任务抢不到资源时在等待通道
- * （以同步对象自身地址标识）上阻塞，由持有者释放后唤醒。等待始终在 while
- * 循环中复检条件，以容忍虚假唤醒。
- *
- * 机制与策略分离：本层做最小可用的互斥与计数，并支持限时等待（超时返回
- * 让调用者自行决定重试或放弃）；优先级天花板、递归加锁留待后续子项。
+ * 单 CPU、M 模式下，临界区用关中断保证原子（HAL 的中断开关可嵌套，因此原语
+ * 之间可以互相嵌入而不担心提前开中断）；任务抢不到资源时在等待通道（以同步
+ * 对象自身地址标识）上阻塞，由持有者释放后唤醒。等待始终在 while 循环中复检
+ * 条件，以容忍虚假唤醒与单唤醒的竞争。
  */
 #ifndef DAOMETA_SYNC_H
 #define DAOMETA_SYNC_H
@@ -14,10 +12,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* 互斥锁：带所有权，只有持有者能解锁；ceiling 为优先级天花板（0=不启用） */
+/* 互斥锁：带所有权与重入计数；ceiling 为优先级天花板（0=不启用） */
 typedef struct {
     bool     locked;
     int      owner;             /* 持有者任务句柄；无主为 -1 */
+    int      depth;             /* 重入层数：1 表示首次持有 */
     uint32_t ceiling;           /* 持锁期间持有者生效优先级不低于此值 */
 } mutex_t;
 
@@ -27,15 +26,29 @@ typedef struct {
     int limit;
 } sem_t;
 
+/* 条件变量：本身不保存状态，只登记等待者数量，判定条件由调用方在锁内维护 */
+typedef struct {
+    uint32_t waiters;
+} cond_t;
+
 void mutex_init(mutex_t *m);                                  /* 仅继承，不设天花板 */
 void mutex_init_ceiling(mutex_t *m, uint32_t ceiling);         /* 启用天花板仿真 */
 void mutex_lock(mutex_t *m);
-bool mutex_lock_timeout(mutex_t *m, uint32_t ticks);   /* true=拿到锁，false=超时 */
+bool mutex_lock_timeout(mutex_t *m, uint32_t ticks);           /* true=拿到锁，false=超时 */
 void mutex_unlock(mutex_t *m);
+int  mutex_depth(mutex_t *m);                                  /* 当前重入层数，便于观测 */
 
 void sem_init(sem_t *s, int initial, int limit);
 void sem_wait(sem_t *s);
-bool sem_wait_timeout(sem_t *s, uint32_t ticks);       /* true=取到，false=超时 */
+bool sem_wait_timeout(sem_t *s, uint32_t ticks);               /* true=取到，false=超时 */
 void sem_post(sem_t *s);
+
+void cond_init(cond_t *c);
+/* 原子地释放 m 并等待；被唤醒后重新持有 m 再返回。调用者必须持有 m */
+bool cond_wait(cond_t *c, mutex_t *m);                         /* true=被唤醒，false=未持锁 */
+bool cond_wait_timeout(cond_t *c, mutex_t *m, uint32_t ticks); /* true=被唤醒，false=超时/未持锁 */
+bool cond_signal(cond_t *c);                                   /* 唤醒一个，返回是否有等待者 */
+uint32_t cond_broadcast(cond_t *c);                            /* 唤醒全部，返回唤醒数 */
+uint32_t cond_waiters(cond_t *c);
 
 #endif /* DAOMETA_SYNC_H */

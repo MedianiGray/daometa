@@ -152,11 +152,13 @@
       <span class="badge">优先级调度</span>
       <span class="badge">超时等待</span>
       <span class="badge">优先级天花板</span>
+      <span class="badge">条件变量</span>
+      <span class="badge">递归锁</span>
     </div>
     <div class="stats">
-      <div class="stat"><div class="num">15</div><div class="lab">已落地子项（P0-1～P0-5、P1-1～P1-10）</div></div>
-      <div class="stat"><div class="num">1.5.0</div><div class="lab">当前固件版本（15 项断言全通过）</div></div>
-      <div class="stat"><div class="num">30</div><div class="lab">A/B 双版任务书（15 子项 × 2）</div></div>
+      <div class="stat"><div class="num">16</div><div class="lab">已落地子项（P0-1～P0-5、P1-1～P1-11）</div></div>
+      <div class="stat"><div class="num">1.6.0</div><div class="lab">当前固件版本（16 项断言全通过）</div></div>
+      <div class="stat"><div class="num">32</div><div class="lab">A/B 双版任务书（16 子项 × 2）</div></div>
     </div>
   </section>
 
@@ -178,7 +180,7 @@
   <!-- 模块清单 -->
   <section id="modules">
     <h2>已落地模块</h2>
-    <p class="sec-note">自下而上分层，每层都有回收路径；自检结束回到干净态。阶段 0 五子项与阶段 1 P1-1～P1-10 均已在云主机 xPack 免 root 工具链（riscv-none-elf-gcc 14.2 + QEMU 9.2.4）全量编译并冒烟复验通过，零警告。</p>
+    <p class="sec-note">自下而上分层，每层都有回收路径；自检结束回到干净态。阶段 0 五子项与阶段 1 P1-1～P1-11 均已在云主机 xPack 免 root 工具链（riscv-none-elf-gcc 14.2 + QEMU 9.2.4）全量编译并冒烟复验通过，零警告。</p>
     <table>
       <colgroup><col class="c-mod"><col class="c-file"><col class="c-desc"><col class="c-mark"></colgroup>
       <thead><tr><th>层</th><th>文件</th><th>职责</th><th>干净态</th></tr></thead>
@@ -286,7 +288,7 @@
   <!-- 路线图 -->
   <section id="roadmap">
     <h2>六阶段路线</h2>
-    <p class="sec-note">阶段 0 五子项已复验通过，阶段 1 P1-1～P1-10 已落地；后续按依赖顺序推进，条件不齐的模块挂起不硬闯。</p>
+    <p class="sec-note">阶段 0 五子项已复验通过，阶段 1 P1-1～P1-11 已落地；后续按依赖顺序推进，条件不齐的模块挂起不硬闯。</p>
     <div class="timeline">
       <div class="tl-node done">阶段 0</div>
       <div class="tl-axis"><div class="tl-dot done"></div></div>
@@ -301,7 +303,7 @@
       <div class="tl-axis"><div class="tl-dot doing"></div></div>
       <div class="tl-body">
         <div class="tl-card">
-          <h3>驱动框架与基础服务 <span class="tl-status st-doing">P1-1～P1-10 已落地 · 阶段 1 接近收口</span></h3>
+          <h3>驱动框架与基础服务 <span class="tl-status st-doing">P1-1～P1-11 已落地 · 阶段 1 接近收口</span></h3>
           <p>统一驱动接口、基础驱动集、总线框架、元监控器、协作/抢占式调度、同步原语、优先级调度、超时等待与优先级天花板；编译服务条件不齐挂起。</p>
         </div>
       </div>
@@ -386,6 +388,7 @@
           <li><span class="id">29</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/29-P1-8任务书-A型-路径步骤.md">P1-8 优先级调度</a></li>
           <li><span class="id">31</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/31-P1-9任务书-A型-路径步骤.md">P1-9 超时等待</a></li>
           <li><span class="id">33</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/33-P1-10任务书-A型-路径步骤.md">P1-10 优先级天花板</a></li>
+          <li><span class="id">35</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/35-P1-11任务书-A型-路径步骤.md">P1-11 条件变量与递归锁</a></li>
         </ul>
       </div>
       <div class="doc-group">
@@ -406,6 +409,7 @@
           <li><span class="id">30</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/30-P1-8任务书-B型-原理图谱.md">P1-8 优先级调度</a></li>
           <li><span class="id">32</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/32-P1-9任务书-B型-原理图谱.md">P1-9 超时等待</a></li>
           <li><span class="id">34</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/34-P1-10任务书-B型-原理图谱.md">P1-10 优先级天花板</a></li>
+          <li><span class="id">36</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/36-P1-11任务书-B型-原理图谱.md">P1-11 条件变量与递归锁</a></li>
         </ul>
       </div>
       <div class="doc-group">
@@ -436,7 +440,7 @@ make test
 # 手动运行（Ctrl+A 后按 X 退出 QEMU）
 make run</pre>
       <div class="note">
-        <strong>验证状态：</strong>阶段 0 五子项（P0-1～P0-5）与阶段 1 P1-1～P1-10 已在云主机 xPack 免 root 环境（riscv-none-elf-gcc 14.2 + QEMU 9.2.4）完成全量编译与冒烟复验，零警告，<code>make test</code> 15 项断言全部通过；已纳管 16550 UART、CLINT 定时器与 RAM 回环块设备，由平台总线统一枚举、元监控器统一观测，调度器支持协作/抢占式切换、按优先级调度、等待可限时，并由互斥锁（含优先级继承与天花板）与信号量保护共享资源，链接脚本 LOAD 段为 RX/R/RW 独立权限。
+        <strong>验证状态：</strong>阶段 0 五子项（P0-1～P0-5）与阶段 1 P1-1～P1-11 已在云主机 xPack 免 root 环境（riscv-none-elf-gcc 14.2 + QEMU 9.2.4）完成全量编译与冒烟复验，零警告，<code>make test</code> 16 项断言全部通过；已纳管 16550 UART、CLINT 定时器与 RAM 回环块设备，由平台总线统一枚举、元监控器统一观测，调度器支持协作/抢占式切换、按优先级调度、等待可限时且可在条件变量上原子放锁等待，并由互斥锁（含优先级继承、天花板与同任务重入）与信号量保护共享资源，链接脚本 LOAD 段为 RX/R/RW 独立权限。
       </div>
     </div>
   </section>
@@ -446,7 +450,7 @@ make run</pre>
 <footer>
   <div class="wrap row">
     <div>仓库：<a href="https://github.com/MedianiGray/daometa">MedianiGray/daometa</a> · Public · 默认分支 <span class="cell-code">main</span></div>
-    <div>固件版本 <span class="cell-code">1.5.0</span> · 本页由仓库 docs 目录静态托管</div>
+    <div>固件版本 <span class="cell-code">1.6.0</span> · 本页由仓库 docs 目录静态托管</div>
   </div>
 </footer>
 

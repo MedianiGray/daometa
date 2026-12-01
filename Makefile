@@ -64,9 +64,9 @@ QEMU := qemu-system-riscv64 -M virt -m 128M -bios none -nographic -kernel $(ELF)
 run: $(ELF)
 	$(QEMU)
 
-# 自动化冒烟测试：运行 4 秒，检查启动行与定时心跳
+# 自动化冒烟测试：运行 6 秒（自检含真实毫秒级忙等，实测约 5 秒跑完）
 test: $(ELF)
-	@timeout 4 $(QEMU) > $(BUILD)/smoke.log || true
+	@timeout 6 $(QEMU) > $(BUILD)/smoke.log || true
 	@grep -q "DAOMETA boot ok" $(BUILD)/smoke.log \
 		&& echo "[PASS] boot banner" || { echo "[FAIL] boot"; exit 1; }
 	@test $$(grep -c "tick:" $(BUILD)/smoke.log) -ge 2 \
@@ -132,6 +132,14 @@ test: $(ELF)
 	   && grep -q "ceiling stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] priority ceiling + chain inheritance (nested lock propagation)" \
 	   || { echo "[FAIL] ceiling"; exit 1; }
+	@grep -q "p111 clean" $(BUILD)/smoke.log \
+	   && grep -q "cond wakeup delivers items: ok" $(BUILD)/smoke.log \
+	   && grep -q "cond broadcast wakes all: ok" $(BUILD)/smoke.log \
+	   && grep -q "cond wait timeout honored: ok" $(BUILD)/smoke.log \
+	   && grep -q "recursive depth counted: ok" $(BUILD)/smoke.log \
+	   && grep -q "recursive fully released: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] condition variable + recursive mutex (atomic handoff/signal/broadcast/reenter)" \
+	   || { echo "[FAIL] condvar"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

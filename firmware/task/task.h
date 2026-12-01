@@ -91,6 +91,7 @@ bool     task_wait_end(void);                            /* 让出并返回是�
 void     task_block_on(uint64_t chan);
 bool     task_block_on_timeout(uint64_t chan, uint32_t ticks);  /* true=超时返回 */
 void     task_wake_channel(uint64_t chan);
+bool     task_wake_channel_one(uint64_t chan);   /* 只唤醒最高优先级的一个 */
 uint32_t task_waiter_count(uint64_t chan);
 
 /* 优先级：数值越大优先级越高。锁归属 + 链式传播同时承载基础继承与天花板仿真 */

@@ -453,6 +453,32 @@ void task_wake_channel(uint64_t chan)
     }
 }
 
+/* 只唤醒等待者中生效优先级最高的一个（同级取表内最靠前者），返回是否唤醒成功 */
+bool task_wake_channel_one(uint64_t chan)
+{
+    int best = TASK_INVALID;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (!s_tasks[i].used || s_tasks[i].state != TASK_SLEEPING) {
+            continue;
+        }
+        if (s_tasks[i].wait_chan != chan) {
+            continue;
+        }
+        if (best < 0 || s_tasks[i].prio >= s_tasks[(size_t)best].prio) {
+            /* 用 >= 使同等优先级时后出现的覆盖前者，形成近似先来后到的轮换 */
+            best = (int)i;
+        }
+    }
+    if (best < 0) {
+        return false;
+    }
+    s_tasks[best].wait_chan = 0U;
+    s_tasks[best].timeout_tick = 0U;
+    s_tasks[best].timed_out = false;
+    s_tasks[best].state = TASK_READY;
+    return true;
+}
+
 /* 统计在指定通道上等待的任务数（供同步原语判断是否还有更高优先级等待者） */
 uint32_t task_waiter_count(uint64_t chan)
 {

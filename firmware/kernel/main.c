@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.5.0"
+#define DAOMETA_VERSION     "1.6.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -929,6 +929,165 @@ static void selftest_ceiling(void)
     }
 }
 
+/* P1-11 条件变量与重入锁：原子释放等待、单唤醒/广播、同任务重入 */
+static mutex_t s_cv_mtx;
+static cond_t  s_cv;
+static volatile int  s_cv_slot;          /* 1=有货 0=无货 */
+static volatile int  s_cv_consumed;
+static volatile int  s_cv_gen;           /* 广播用的代次标记 */
+static volatile int  s_cv_woken;
+static volatile bool s_cv_timeout_seen;
+static mutex_t s_rec_mtx;
+static volatile int  s_rec_depth;
+static volatile bool s_rec_second_got;
+
+#define CV_ITEMS 3
+
+/* 消费者：无货则在条件变量上等待，被唤醒后重持锁再返回 */
+static void cv_consumer(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < CV_ITEMS; i++) {
+        mutex_lock(&s_cv_mtx);
+        while (s_cv_slot == 0) {
+            (void)cond_wait(&s_cv, &s_cv_mtx);   /* 原子放锁并等待 */
+        }
+        s_cv_slot = 0;
+        mutex_unlock(&s_cv_mtx);
+        s_cv_consumed++;
+    }
+}
+
+/* 生产者：放货后单唤醒一个等待者 */
+static void cv_producer(void *arg)
+{
+    (void)arg;
+    for (int i = 0; i < CV_ITEMS; i++) {
+        task_delay(1);
+        mutex_lock(&s_cv_mtx);
+        s_cv_slot = 1;
+        (void)cond_signal(&s_cv);
+        mutex_unlock(&s_cv_mtx);
+    }
+}
+
+/* 广播等待者：代次未推进就等，被广播唤醒后计数 */
+static void cv_waiter_b(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_cv_mtx);
+    if (s_cv_gen == 0) {
+        (void)cond_wait(&s_cv, &s_cv_mtx);
+    }
+    s_cv_woken++;
+    mutex_unlock(&s_cv_mtx);
+}
+
+static void cv_broadcaster(void *arg)
+{
+    (void)arg;
+    task_delay(3);
+    mutex_lock(&s_cv_mtx);
+    s_cv_gen = 1;
+    (void)cond_broadcast(&s_cv);
+    mutex_unlock(&s_cv_mtx);
+}
+
+/* 限时等待：无人通知时到期返回 false */
+static void cv_timeout_probe(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_cv_mtx);
+    bool woken = cond_wait_timeout(&s_cv, &s_cv_mtx, 3U);
+    s_cv_timeout_seen = !woken;
+    mutex_unlock(&s_cv_mtx);
+}
+
+/* 重入：同一任务连续加锁三次，必须不自阻塞；退出后他人可获取 */
+static void rec_reenter(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_rec_mtx);
+    mutex_lock(&s_rec_mtx);
+    mutex_lock(&s_rec_mtx);
+    s_rec_depth = mutex_depth(&s_rec_mtx);
+    mutex_unlock(&s_rec_mtx);
+    mutex_unlock(&s_rec_mtx);
+    mutex_unlock(&s_rec_mtx);
+}
+
+static void rec_second(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_rec_mtx);
+    s_rec_second_got = (mutex_depth(&s_rec_mtx) == 1);
+    mutex_unlock(&s_rec_mtx);
+}
+
+static void selftest_condvar(void)
+{
+    /* 阶段一：生产者消费者 */
+    task_init();
+    mutex_init(&s_cv_mtx);
+    cond_init(&s_cv);
+    s_cv_slot = 0;
+    s_cv_consumed = 0;
+
+    int cons = task_create(cv_consumer, NULL, 1U, -1);
+    int prod = task_create(cv_producer, NULL, 2U, -1);
+    print_check("cond tasks created: ", cons >= 0 && prod >= 0);
+    task_run();
+    print_check("cond wakeup delivers items: ", s_cv_consumed == CV_ITEMS);
+    print_check("cond no leftover waiter: ", cond_waiters(&s_cv) == 0U);
+
+    /* 阶段二：广播唤醒全部等待者 */
+    task_init();
+    mutex_init(&s_cv_mtx);
+    cond_init(&s_cv);
+    s_cv_gen = 0;
+    s_cv_woken = 0;
+
+    int w1 = task_create(cv_waiter_b, NULL, 1U, -1);
+    int w2 = task_create(cv_waiter_b, NULL, 1U, -1);
+    int bc = task_create(cv_broadcaster, NULL, 2U, -1);
+    print_check("cond broadcast tasks created: ", w1 >= 0 && w2 >= 0 && bc >= 0);
+    task_run();
+    print_check("cond broadcast wakes all: ", s_cv_woken == 2);
+    print_check("cond broadcast cleared waiters: ", cond_waiters(&s_cv) == 0U);
+
+    /* 阶段三：限时等待到期 */
+    task_init();
+    mutex_init(&s_cv_mtx);
+    cond_init(&s_cv);
+    s_cv_timeout_seen = false;
+
+    int to = task_create(cv_timeout_probe, NULL, 1U, -1);
+    print_check("cond timeout task created: ", to >= 0);
+    task_run();
+    print_check("cond wait timeout honored: ", s_cv_timeout_seen);
+
+    /* 阶段四：重入锁 */
+    task_init();
+    mutex_init(&s_rec_mtx);
+    s_rec_depth = 0;
+    s_rec_second_got = false;
+
+    int r1 = task_create(rec_reenter, NULL, 1U, -1);
+    int r2 = task_create(rec_second,  NULL, 1U, -1);
+    print_check("recursive tasks created: ", r1 >= 0 && r2 >= 0);
+    task_run();
+    print_check("recursive depth counted: ", s_rec_depth == 3);
+    print_check("recursive fully released: ", s_rec_second_got);
+    print_check("cond all exited: ", task_is_clean());
+    print_check("cond stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p111 clean\n");
+    } else {
+        hal_uart_puts("p111 LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -948,6 +1107,7 @@ void main(void)
     selftest_priority();
     selftest_timeout();
     selftest_ceiling();
+    selftest_condvar();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");
