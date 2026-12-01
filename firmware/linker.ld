@@ -9,6 +9,7 @@ ENTRY(_start)
 RAM_BASE = 0x80000000;
 RAM_SIZE = 0x00100000;          /* 固件自身可用 1 MiB */
 STACK_SIZE = 0x4000;            /* 16 KiB 内核栈 */
+SMP_STACK_SIZE = 0x4000;        /* 16 KiB 从核栈（紧随主栈之上，不重叠） */
 
 PHDRS
 {
@@ -57,8 +58,11 @@ SECTIONS
     . = ALIGN(16);
     _stack_top = . + STACK_SIZE;
 
-    /* 物理页分配器管理区间：栈顶之上按页对齐，到固件安全 RAM 边界 */
-    _heap_start = ALIGN(_stack_top, 0x1000);
+    . = ALIGN(16);
+    _smp_stack_top = . + SMP_STACK_SIZE;
+
+    /* 物理页分配器管理区间：两副栈之上按页对齐，到固件安全 RAM 边界 */
+    _heap_start = ALIGN(_smp_stack_top, 0x1000);
     _heap_end   = RAM_BASE + RAM_SIZE;
 
     /DISCARD/ : {

@@ -12,6 +12,11 @@ _start:
     la      gp, __global_pointer$
 .option pop
 
+    /* 1.5 多 hart 分流：QEMU 每个 hart 都从复位向量进来，只有 0 号走主核路径。
+       其余 hart 必须立刻分走，否则会与主核争同一块栈、重复清 BSS。 */
+    csrr    t0, mhartid
+    bnez    t0, _secondary_start
+
     /* 2. 清 BSS */
     la      t0, _bss_start
     la      t1, _bss_end
@@ -114,3 +119,26 @@ _trap_entry:
     csrw    mstatus, t0
     addi    sp, sp, 256
     mret
+
+/*
+ * 从核启动：本项只支持双核。
+ *   1 号核 → 换到专属栈、装一副只停不走的 trap 入口，进入 C 世界等主核放行；
+ *   >=2 号核 → 直接停住，避免多核抢同一块栈。
+ */
+    .align 4
+    .global _secondary_start
+_secondary_start:
+    li      t1, 1
+    bne     t0, t1, 6f
+    la      sp, _smp_stack_top
+    la      t1, _smp_trap_park
+    csrw    mtvec, t1
+    mv      a0, t0
+    call    smp_secondary_main
+6:  wfi
+    j       6b
+
+/* 从核若发生异常，停在这里而不是跳到 0 —— 便于串口日志定位 */
+    .align 4
+_smp_trap_park:
+    j       _smp_trap_park

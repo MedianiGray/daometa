@@ -2,6 +2,7 @@
  * main.c —— 固件入口：启动自检（串口 / 定时器 / 内存 / 能力 / 调度 / IPC）+ 心跳主循环
  */
 #include "hal.h"
+#include "smp.h"
 #include "pmm.h"
 #include "cap.h"
 #include "task.h"
@@ -14,7 +15,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.16.0"
+#define DAOMETA_VERSION     "1.17.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -2642,6 +2643,54 @@ static void selftest_weight(void)
     }
 }
 
+/* ============ 第 27 项：SMP 双核地基——hart 启动 + 跨核自旋锁 ============ */
+
+static void selftest_smp(void)
+{
+    /* 段一：1 号核是否真的从复位向量进来、通过放行门 */
+    bool up = smp_wait_secondary(20U);
+    hal_uart_puts("smp secondary started/online: ");
+    q_print_dec(smp_secondary_started());
+    hal_uart_putc('/');
+    q_print_dec(smp_secondary_online());
+    hal_uart_putc('\n');
+    print_check("smp secondary hart started: ", smp_secondary_started() == 1U);
+    print_check("smp secondary hart online: ", up);
+
+    /* 段二：两边各进临界区 200 次，看计数有没有丢、有没有并发进门 */
+    smp_job_t *job = smp_job();
+    smp_job_reset(200U);
+    if (up) {
+        hal_irq_disable();                  /* 主核这段不被打断，免得中断切走让对手干等 */
+        smp_job_kick();
+        smp_job_run_side(0U);
+        hal_irq_enable();
+        uint64_t t0 = hal_get_tick();
+        while (job->done_secondary == 0U) {
+            if ((hal_get_tick() - t0) >= 20U) {
+                break;
+            }
+            __asm__ volatile("nop");
+        }
+    }
+    hal_uart_puts("smp counter/overlap: ");
+    q_print_dec((uint32_t)job->counter);
+    hal_uart_putc('/');
+    q_print_dec(job->overlap);
+    hal_uart_putc('\n');
+    print_check("smp counter no loss: ", job->counter == 400U);
+    print_check("smp critical exclusive: ", job->overlap == 0U);
+    print_check("smp secondary finished rounds: ", job->done_secondary == 1U);
+
+    print_check("smp resources clean: ", task_is_clean() && pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p122 clean\n");
+    } else {
+        hal_uart_puts("p122 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -2709,6 +2758,7 @@ static void selftest_condvar(void)
 void main(void)
 {
     hal_uart_init();
+    smp_boot();
     banner();
     hal_uart_puts("DAOMETA boot ok\n");
 
@@ -2736,6 +2786,7 @@ void main(void)
     selftest_boost();
     selftest_boost_auto();
     selftest_weight();
+    selftest_smp();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

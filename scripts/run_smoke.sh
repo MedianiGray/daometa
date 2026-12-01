@@ -3,7 +3,7 @@
 #
 #   scripts/run_smoke.sh            读到 DONE_MARK 即结束，最多等 LIMIT 秒
 #
-# 环境变量：QEMU_BIN、DONE_MARK（默认 p111 clean）、LIMIT（默认 10）
+# 环境变量：QEMU_BIN、SMP（默认 2）、DONE_MARK（默认 p111 clean）、LIMIT（默认 10）
 # 说明：固定 sleep 的写法有两个毛病——跑得快时白等，跑得慢时又被截断，
 #      而且截断出来的日志"看起来像卡死"，容易误判。等标记才是有意义判据。
 set -uo pipefail
@@ -14,11 +14,12 @@ LOG=build/smoke.log
 QEMU_BIN=${QEMU_BIN:-qemu-system-riscv64}
 DONE_MARK=${DONE_MARK:-p111 clean}
 LIMIT=${LIMIT:-10}
+SMP=${SMP:-2}
 
 [ -f "$ELF" ] || { echo "缺少 $ELF，请先 make" >&2; exit 1; }
 : > "$LOG"
 
-"$QEMU_BIN" -M virt -m 128M -bios none -kernel "$ELF" \
+"$QEMU_BIN" -M virt -smp "$SMP" -m 128M -bios none -kernel "$ELF" \
     -serial "file:$LOG" -display none >/dev/null 2>&1 &
 QPID=$!
 trap 'kill "$QPID" 2>/dev/null || true' EXIT

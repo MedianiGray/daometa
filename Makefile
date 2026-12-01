@@ -9,8 +9,9 @@ SIZE    := $(CROSS)size
 
 BUILD   := build
 GDB_PORT ?= 1234
-SMOKE_LIMIT ?= 72
-DONE_MARK ?= p121 clean
+SMOKE_LIMIT ?= 100
+SMP ?= 2
+DONE_MARK ?= p122 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -18,7 +19,7 @@ ARCH    := -march=rv64gc -mabi=lp64 -mcmodel=medany
 CFLAGS  := $(ARCH) -ffreestanding -nostdlib -nostartfiles -std=c11 \
            -Wall -Wextra -Werror -O2 -g -Ifirmware/hal -Ifirmware/mm -Ifirmware/cap \
            -Ifirmware/task -Ifirmware/ipc -Ifirmware/dev -Ifirmware/drv -Ifirmware/bus \
-           -Ifirmware/mon -Ifirmware/sync
+           -Ifirmware/mon -Ifirmware/sync -Ifirmware/smp
 LDFLAGS := $(ARCH) -nostdlib -T firmware/linker.ld -Wl,--gc-sections
 
 SRCS    := firmware/boot/start.S \
@@ -36,6 +37,7 @@ SRCS    := firmware/boot/start.S \
            firmware/bus/bus.c \
            firmware/mon/monitor.c \
            firmware/sync/sync.c \
+           firmware/smp/smp.c \
            firmware/kernel/main.c
 
 OBJS    := $(patsubst firmware/%,$(BUILD)/%,$(SRCS:.c=.o))
@@ -63,7 +65,7 @@ $(BUILD)/daometa.bin: $(ELF)
 $(BUILD)/daometa.dump: $(ELF)
 	$(OBJDUMP) -d -S $< > $@
 
-QEMU := qemu-system-riscv64 -M virt -m 128M -bios none -nographic -kernel $(ELF)
+QEMU := qemu-system-riscv64 -M virt -smp $(SMP) -m 128M -bios none -nographic -kernel $(ELF)
 
 run: $(ELF)
 	$(QEMU)
@@ -88,7 +90,7 @@ trace: $(ELF)
 
 # 自动化冒烟测试：跑到完成标记即收尾（不再死等固定秒数），上限兜底
 test: $(ELF)
-	@QEMU_BIN=$(firstword $(QEMU)) DONE_MARK="$(DONE_MARK)" LIMIT=$(SMOKE_LIMIT) scripts/run_smoke.sh
+	@QEMU_BIN=$(firstword $(QEMU)) SMP=$(SMP) DONE_MARK="$(DONE_MARK)" LIMIT=$(SMOKE_LIMIT) scripts/run_smoke.sh
 	@grep -q "DAOMETA boot ok" $(BUILD)/smoke.log \
 		&& echo "[PASS] boot banner" || { echo "[FAIL] boot"; exit 1; }
 	@test $$(grep -c "tick:" $(BUILD)/smoke.log) -ge 2 \
@@ -268,6 +270,15 @@ test: $(ELF)
 	   && echo "[PASS] task weight (base slice multiplied/1:2 cpu share/bounds refused/" \
 	   && echo "       clamped at max/ratio kept under adaptive)" \
 	   || { echo "[FAIL] task-weight"; exit 1; }
+	@grep -q "p122 clean" $(BUILD)/smoke.log \
+	   && grep -q "smp secondary hart started: ok" $(BUILD)/smoke.log \
+	   && grep -q "smp secondary hart online: ok" $(BUILD)/smoke.log \
+	   && grep -q "smp counter no loss: ok" $(BUILD)/smoke.log \
+	   && grep -q "smp critical exclusive: ok" $(BUILD)/smoke.log \
+	   && grep -q "smp secondary finished rounds: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] smp bring-up (hart1 started/online/counter kept/" \
+	   && echo "       no overlap inside critical/secondary round-trip)" \
+	   || { echo "[FAIL] smp"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
