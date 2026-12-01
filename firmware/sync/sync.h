@@ -14,10 +14,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* 互斥锁：带所有权，只有持有者能解锁 */
+/* 互斥锁：带所有权，只有持有者能解锁；ceiling 为优先级天花板（0=不启用） */
 typedef struct {
-    bool locked;
-    int  owner;                 /* 持有者任务句柄；无主为 -1 */
+    bool     locked;
+    int      owner;             /* 持有者任务句柄；无主为 -1 */
+    uint32_t ceiling;           /* 持锁期间持有者生效优先级不低于此值 */
 } mutex_t;
 
 /* 计数信号量：count 为当前可用资源数，limit 为上限（<=0 表示不限） */
@@ -26,7 +27,8 @@ typedef struct {
     int limit;
 } sem_t;
 
-void mutex_init(mutex_t *m);
+void mutex_init(mutex_t *m);                                  /* 仅继承，不设天花板 */
+void mutex_init_ceiling(mutex_t *m, uint32_t ceiling);         /* 启用天花板仿真 */
 void mutex_lock(mutex_t *m);
 bool mutex_lock_timeout(mutex_t *m, uint32_t ticks);   /* true=拿到锁，false=超时 */
 void mutex_unlock(mutex_t *m);

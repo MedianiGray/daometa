@@ -8,6 +8,7 @@
 #define TASK_TABLE_SIZE   8U
 #define TASK_INVALID      (-1)
 #define STACK_BYTES       4096U          /* 每个任务一个 4 KiB 页帧作为栈 */
+#define TASK_LOCK_BIND_SIZE 8U           /* 锁归属表项数，与任务表同量级 */
 
 /* mstatus 位（构造首次 frame 用） */
 #define MSTATUS_MPIE_BIT  (1UL << 7)
@@ -39,6 +40,20 @@ static uint64_t s_idle_ctx[14];           /* 内核 callee-saved 上下文 */
 
 /* 内部 idle 任务的静态栈（内核设施，不占 pmm 页），16 字节对齐 */
 static uint8_t  s_idle_stack[STACK_BYTES] __attribute__((aligned(16)));
+
+/*
+ * 锁归属表：登记「哪把锁被谁持有、天花板多高」。
+ * 优先级传播需要从等待者沿持有链逐级向上算，因此必须能按通道反查持有者。
+ * 同时被持有的锁数不超过任务数，故与任务表同尺寸。
+ */
+typedef struct {
+    bool          used;
+    uint64_t      chan;
+    int           owner;
+    uint32_t      ceiling;
+} lock_bind_t;
+
+static lock_bind_t s_binds[TASK_LOCK_BIND_SIZE];
 
 extern void task_trampoline(void);
 extern void enter_first_task(uint64_t *idle_ctx, uint64_t frame);
@@ -162,6 +177,12 @@ void task_init(void)
     for (size_t i = 0; i < 14U; i++) {
         s_idle_ctx[i] = 0U;
     }
+    for (size_t i = 0; i < TASK_LOCK_BIND_SIZE; i++) {
+        s_binds[i].used = false;
+        s_binds[i].chan = 0U;
+        s_binds[i].owner = TASK_INVALID;
+        s_binds[i].ceiling = 0U;
+    }
 }
 
 int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
@@ -237,6 +258,7 @@ bool task_exit(int tid)
         pmm_free_page(t->stack_base);
         t->stack_base = NULL;
     }
+    task_lock_release_all(tid);
     t->state = TASK_EXITED;
     t->used = false;
     s_used--;
@@ -288,6 +310,20 @@ uint64_t task_schedule(uint64_t current_frame)
 
     int prev = s_current;
     int next = pick_ready();
+
+    /*
+     * pick_ready 只在就绪集合里挑人，正在运行的任务不在其中。
+     * 若不把它算进来，任何一次 tick 都会让「优先级更高且正在运行」的任务
+     * 被低优先级就绪任务顶掉，优先级调度被削成轮转。
+     */
+    if (prev >= 0 && s_tasks[prev].used && s_tasks[prev].state == TASK_RUNNING) {
+        uint32_t pp = s_tasks[prev].prio;
+        if (next == s_idle_tid || s_tasks[next].prio < pp) {
+            next = prev;                     /* 同级或更低，都不该抢占当前任务 */
+        }
+        /* 同优先级就绪任务仍环形轮转；更高优先级就绪任务正常抢占 */
+    }
+
     if (next < 0 || next == prev) {
         return (s_current >= 0) ? s_tasks[s_current].frame_sp : current_frame;
     }
@@ -312,6 +348,7 @@ void task_exit_current(void)
     s_tasks[prev].state = TASK_EXITED;
     s_tasks[prev].used = false;
     s_used--;
+    task_lock_release_all(prev);
 
     task_tick_wake();
     int next = pick_ready();
@@ -429,32 +466,105 @@ uint32_t task_waiter_count(uint64_t chan)
     return n;
 }
 
-/*
- * 重算持有者生效优先级 = max(原始优先级, 该通道上仍在等待者的最高优先级)。
- * 相比一次性 boost，等待者超时离开或全部获释后都能准确回落到应有的值。
- */
-void task_priority_recalc(int tid, uint64_t chan)
+static lock_bind_t *bind_find(uint64_t chan)
 {
-    if (tid < 0 || (size_t)tid >= TASK_TABLE_SIZE || !s_tasks[tid].used) {
-        return;
-    }
-    uint32_t top = s_tasks[tid].base_prio;
-    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
-        if (s_tasks[i].used && s_tasks[i].state == TASK_SLEEPING &&
-            s_tasks[i].wait_chan == chan && s_tasks[i].prio > top) {
-            top = s_tasks[i].prio;
+    for (size_t i = 0; i < TASK_LOCK_BIND_SIZE; i++) {
+        if (s_binds[i].used && s_binds[i].chan == chan) {
+            return &s_binds[i];
         }
     }
-    s_tasks[tid].prio = top;
+    return NULL;
 }
 
-/* 释放锁后，生效优先级回到原始优先级（最小实现，不递归传递嵌套锁） */
-void task_priority_restore(int tid)
+/* 登记锁已由 owner 持有，并记录该锁的优先级天花板（0 表示不启用天花板） */
+bool task_lock_bind(uint64_t chan, int owner, uint32_t ceiling)
 {
-    if (tid < 0 || (size_t)tid >= TASK_TABLE_SIZE || !s_tasks[tid].used) {
-        return;
+    lock_bind_t *b = bind_find(chan);
+    if (b == NULL) {
+        for (size_t i = 0; i < TASK_LOCK_BIND_SIZE; i++) {
+            if (!s_binds[i].used) {
+                b = &s_binds[i];
+                b->used = true;
+                break;
+            }
+        }
     }
-    s_tasks[tid].prio = s_tasks[tid].base_prio;
+    if (b == NULL) {
+        return false;
+    }
+    b->chan = chan;
+    b->owner = owner;
+    b->ceiling = ceiling;
+    return true;
+}
+
+/* 注销锁归属（释放锁时调用） */
+void task_lock_unbind(uint64_t chan)
+{
+    lock_bind_t *b = bind_find(chan);
+    if (b != NULL) {
+        b->used = false;
+        b->owner = TASK_INVALID;
+        b->ceiling = 0U;
+    }
+}
+
+/* 任务退出时清掉它名下所有锁归属，避免槽位被复用后仍指向残留记录 */
+void task_lock_release_all(int tid)
+{
+    for (size_t i = 0; i < TASK_LOCK_BIND_SIZE; i++) {
+        if (s_binds[i].used && s_binds[i].owner == tid) {
+            s_binds[i].used = false;
+            s_binds[i].owner = TASK_INVALID;
+            s_binds[i].ceiling = 0U;
+        }
+    }
+}
+
+/*
+ * 按「原始优先级、名下各锁的天花板、各锁上仍在等待者的优先级」三者取大，
+ * 沿持有链逐级向上传播：若本任务自己也阻塞在某把锁上，则继续抬升那把锁的持有者。
+ * 链长不会超过任务数，故以表大小作为上界，同时用「值未变化即止」提前收敛，
+ * 天然避免互相等待造成死循环。
+ */
+void task_priority_propagate(int tid)
+{
+    int cur = tid;
+    for (size_t depth = 0; depth < TASK_TABLE_SIZE; depth++) {
+        if (cur < 0 || (size_t)cur >= TASK_TABLE_SIZE || !s_tasks[cur].used) {
+            return;
+        }
+        uint32_t want = s_tasks[cur].base_prio;
+        for (size_t i = 0; i < TASK_LOCK_BIND_SIZE; i++) {
+            if (!s_binds[i].used || s_binds[i].owner != cur) {
+                continue;
+            }
+            if (s_binds[i].ceiling > want) {
+                want = s_binds[i].ceiling;          /* 天花板仿真：持锁期间不低于天花板 */
+            }
+            for (size_t k = 0; k < TASK_TABLE_SIZE; k++) {
+                if (s_tasks[k].used && s_tasks[k].state == TASK_SLEEPING &&
+                    s_tasks[k].wait_chan == s_binds[i].chan &&
+                    s_tasks[k].prio > want) {
+                    want = s_tasks[k].prio;         /* 基础继承：让位于在等待者 */
+                }
+            }
+        }
+        if (s_tasks[cur].prio == want) {
+            return;                                 /* 本任务未变，上层也不会变 */
+        }
+        s_tasks[cur].prio = want;
+
+        /* 沿链向上：本任务若正阻塞在另一把锁上，继续处理该锁持有者 */
+        if (s_tasks[cur].state != TASK_SLEEPING || s_tasks[cur].wait_chan == 0U) {
+            return;
+        }
+        lock_bind_t *up = bind_find(s_tasks[cur].wait_chan);
+        if (up == NULL) {
+            return;
+        }
+        cur = up->owner;
+    }
 }
 
 /* 修改原始优先级，生效优先级同步取不低于原始值 */

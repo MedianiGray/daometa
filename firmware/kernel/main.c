@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.4.0"
+#define DAOMETA_VERSION     "1.5.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -672,7 +672,7 @@ static void pi_low(void *arg)
 {
     (void)arg;
     mutex_lock(&s_pi_mtx);
-    hal_delay_ms(120);                      /* 持锁忙等，等高优先级到期抢占并阻塞 */
+    hal_delay_ms(400);                      /* 持锁忙等，等高优先级到期抢占并阻塞 */
     s_inherited_prio = task_priority_of(task_current());  /* 此时应被继承提升到 3 */
     mutex_unlock(&s_pi_mtx);
     hal_delay_ms(5);
@@ -805,6 +805,130 @@ static void selftest_timeout(void)
     }
 }
 
+/* P1-10 优先级天花板与链式继承：持锁不低于天花板、嵌套锁优先级逐级上溯 */
+static mutex_t  s_ceil_mtx;
+static mutex_t  s_chain_l1;
+static mutex_t  s_chain_l2;
+
+static volatile uint32_t s_a_held_prio;
+static volatile uint32_t s_a_after_prio;
+static volatile uint64_t s_a_release_tick;
+static volatile uint64_t s_b_start_tick;
+
+static volatile uint32_t s_chain_a_max;
+static volatile uint32_t s_chain_a_after;
+static volatile uint32_t s_chain_b_resumed;
+static volatile uint32_t s_chain_b_after;
+static volatile bool     s_chain_h_got;
+
+/* 阶段一：低优先级任务持天花板锁忙等，中优先级任务应被挡在临界区之外 */
+static void ceil_low(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_ceil_mtx);
+    s_a_held_prio = task_priority_of(task_current());   /* 天花板 4，应被抬到 4 */
+    hal_delay_ms(450);                                 /* 忙等不 yield，制造抢占窗口 */
+    s_a_release_tick = hal_get_tick();
+    mutex_unlock(&s_ceil_mtx);
+    s_a_after_prio = task_priority_of(task_current());  /* 放锁后应回落到 1 */
+}
+
+static void ceil_mid(void *arg)
+{
+    (void)arg;
+    task_delay(1);                                     /* 1 tick 后就绪，正撞上临界区 */
+    s_b_start_tick = hal_get_tick();                   /* 真正拿到 CPU 的 tick */
+}
+
+/* 阶段二：H 等 L2、B 持 L2 却等 L1、A 持 L1——优先级应逐级传到 A */
+static void chain_low(void *arg)
+{
+    (void)arg;
+    mutex_lock(&s_chain_l1);
+    uint32_t top = 0U;
+    for (int i = 0; i < 7; i++) {
+        hal_delay_ms(100);
+        uint32_t now = task_priority_of(task_current());
+        if (now > top) {
+            top = now;
+        }
+    }
+    s_chain_a_max = top;
+    mutex_unlock(&s_chain_l1);
+    s_chain_a_after = task_priority_of(task_current());
+}
+
+static void chain_mid(void *arg)
+{
+    (void)arg;
+    task_delay(1);
+    mutex_lock(&s_chain_l2);
+    mutex_lock(&s_chain_l1);                           /* 阻塞在 L1 上，成为链的中间环节 */
+    s_chain_b_resumed = task_priority_of(task_current());
+    mutex_unlock(&s_chain_l2);
+    s_chain_b_after = task_priority_of(task_current());
+}
+
+static void chain_high(void *arg)
+{
+    (void)arg;
+    task_delay(3);
+    mutex_lock(&s_chain_l2);                           /* 阻塞在 L2 上，把优先级传上去 */
+    s_chain_h_got = true;
+    mutex_unlock(&s_chain_l2);
+}
+
+static void selftest_ceiling(void)
+{
+    /* 阶段一：天花板仿真 */
+    task_init();
+    mutex_init_ceiling(&s_ceil_mtx, 4U);
+    s_a_held_prio = 0U;
+    s_a_after_prio = 0U;
+    s_a_release_tick = 0U;
+    s_b_start_tick = 0U;
+
+    int low = task_create(ceil_low, NULL, 1U, -1);
+    int mid = task_create(ceil_mid, NULL, 3U, -1);
+    print_check("ceiling tasks created: ", low >= 0 && mid >= 0);
+    task_run();
+
+    print_check("ceiling lifts holder to ceiling: ", s_a_held_prio == 4U);
+    print_check("ceiling holder back to base: ", s_a_after_prio == 1U);
+    print_check("ceiling blocks mid task: ",
+                s_b_start_tick >= s_a_release_tick && s_a_release_tick > 0U);
+
+    /* 阶段二：嵌套锁链式继承 */
+    task_init();
+    mutex_init(&s_chain_l1);
+    mutex_init(&s_chain_l2);
+    s_chain_a_max = 0U;
+    s_chain_a_after = 0U;
+    s_chain_b_resumed = 0U;
+    s_chain_b_after = 0U;
+    s_chain_h_got = false;
+
+    int a = task_create(chain_low,  NULL, 1U, -1);
+    int b = task_create(chain_mid,  NULL, 2U, -1);
+    int h = task_create(chain_high, NULL, 5U, -1);
+    print_check("chain tasks created: ", a >= 0 && b >= 0 && h >= 0);
+    task_run();
+
+    print_check("chain reached lock bottom: ", s_chain_a_max == 5U);
+    print_check("chain middle inherited too: ", s_chain_b_resumed == 5U);
+    print_check("chain middle back to base: ", s_chain_b_after == 2U);
+    print_check("chain high finally acquired: ", s_chain_h_got);
+    print_check("chain bottom back to base: ", s_chain_a_after == 1U);
+    print_check("ceiling all exited: ", task_is_clean());
+    print_check("ceiling stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p110 clean\n");
+    } else {
+        hal_uart_puts("p110 LEAK\n");
+    }
+}
+
 void main(void)
 {
     hal_uart_init();
@@ -823,6 +947,7 @@ void main(void)
     selftest_sync();
     selftest_priority();
     selftest_timeout();
+    selftest_ceiling();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

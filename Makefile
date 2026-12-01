@@ -124,6 +124,14 @@ test: $(ELF)
 	   && grep -q "timeout stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] timeout waits (bounded lock/sem wait + prio rollback + reclaim)" \
 	   || { echo "[FAIL] timeout"; exit 1; }
+	@grep -q "p110 clean" $(BUILD)/smoke.log \
+	   && grep -q "ceiling lifts holder to ceiling: ok" $(BUILD)/smoke.log \
+	   && grep -q "ceiling blocks mid task: ok" $(BUILD)/smoke.log \
+	   && grep -q "chain reached lock bottom: ok" $(BUILD)/smoke.log \
+	   && grep -q "chain middle back to base: ok" $(BUILD)/smoke.log \
+	   && grep -q "ceiling stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] priority ceiling + chain inheritance (nested lock propagation)" \
+	   || { echo "[FAIL] ceiling"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

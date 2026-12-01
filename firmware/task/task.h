@@ -93,9 +93,11 @@ bool     task_block_on_timeout(uint64_t chan, uint32_t ticks);  /* true=超时�
 void     task_wake_channel(uint64_t chan);
 uint32_t task_waiter_count(uint64_t chan);
 
-/* 优先级：数值越大优先级越高；优先级继承用于互斥锁防反转 */
-void     task_priority_restore(int tid);
-void     task_priority_recalc(int tid, uint64_t chan);   /* 按仍在等待者重算生效优先级 */
+/* 优先级：数值越大优先级越高。锁归属 + 链式传播同时承载基础继承与天花板仿真 */
+bool     task_lock_bind(uint64_t chan, int owner, uint32_t ceiling);
+void     task_lock_unbind(uint64_t chan);
+void     task_lock_release_all(int tid);
+void     task_priority_propagate(int tid);   /* 按天花板/等待者重算并沿持有链传播 */
 bool     task_set_priority(int tid, uint32_t prio);
 uint32_t task_priority_of(int tid);
 
