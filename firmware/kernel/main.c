@@ -14,7 +14,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.12.0"
+#define DAOMETA_VERSION     "1.13.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -2180,6 +2180,108 @@ static void selftest_adaptive(void)
     }
 }
 
+/* ============ 第 23 项：阻塞时长统计与任务类型判定 ============ */
+
+static uint64_t s_wt_io_wait;
+static uint64_t s_wt_io_run;
+static bool     s_wt_io_flag;
+
+static uint64_t s_wt_busy_wait;
+static uint64_t s_wt_busy_run;
+static bool     s_wt_busy_flag;
+
+static uint64_t s_wt_mix_wait;
+static uint64_t s_wt_mix_run;
+static bool     s_wt_mix_flag;
+
+/* 段一：整段都在等，应被判定为 IO 型 */
+static void wt_sleeper(void *arg)
+{
+    (void)arg;
+    task_delay(6U);
+    int me = task_current();
+    s_wt_io_wait = task_wait_ticks_since(me);
+    s_wt_io_run = task_run_ticks(me);
+    s_wt_io_flag = task_is_io_bound(me);
+}
+
+/* 段二：整段都在跑，阻塞时长应为 0 */
+static void wt_busy(void *arg)
+{
+    (void)arg;
+    st_busy(4U);
+    int me = task_current();
+    s_wt_busy_wait = task_wait_ticks(me);
+    s_wt_busy_run = task_run_ticks(me);
+    s_wt_busy_flag = task_is_io_bound(me);
+}
+
+/* 段三：先跑再等，等的时间超过跑的时间，仍算 IO 型 */
+static void wt_mixed(void *arg)
+{
+    (void)arg;
+    st_busy(3U);
+    task_delay(5U);
+    int me = task_current();
+    s_wt_mix_wait = task_wait_ticks(me);
+    s_wt_mix_run = task_run_ticks(me);
+    s_wt_mix_flag = task_is_io_bound(me);
+}
+
+static void selftest_waitstats(void)
+{
+    /* 段一：全阻塞 */
+    task_init();
+    task_stats_snapshot();
+    int sl = task_create(wt_sleeper, NULL, 3U, -1);
+    print_check("wait sleeper task created: ", sl >= 0);
+    task_run();
+    hal_uart_puts("wait sleeper: wait ");
+    q_print_dec((uint32_t)s_wt_io_wait);
+    hal_uart_puts(" cpu ");
+    q_print_dec((uint32_t)s_wt_io_run);
+    hal_uart_putc('\n');
+    print_check("wait sleep counted: ", s_wt_io_wait >= 4U && s_wt_io_wait <= 6U);
+    print_check("wait io bound detected: ", s_wt_io_flag && s_wt_io_run <= 1U);
+
+    /* 段二：全 CPU */
+    task_init();
+    int bu = task_create(wt_busy, NULL, 3U, -1);
+    print_check("wait busy task created: ", bu >= 0);
+    task_run();
+    hal_uart_puts("wait busy: wait ");
+    q_print_dec((uint32_t)s_wt_busy_wait);
+    hal_uart_puts(" cpu ");
+    q_print_dec((uint32_t)s_wt_busy_run);
+    hal_uart_putc('\n');
+    print_check("wait busy has no wait: ", s_wt_busy_wait == 0U);
+    print_check("wait cpu bound not flagged: ", !s_wt_busy_flag && s_wt_busy_run >= 3U);
+
+    /* 段三：混合 */
+    task_init();
+    int mx = task_create(wt_mixed, NULL, 3U, -1);
+    print_check("wait mixed task created: ", mx >= 0);
+    task_run();
+    hal_uart_puts("wait mixed: wait ");
+    q_print_dec((uint32_t)s_wt_mix_wait);
+    hal_uart_puts(" cpu ");
+    q_print_dec((uint32_t)s_wt_mix_run);
+    hal_uart_putc('\n');
+    print_check("wait mixed classified io: ", s_wt_mix_wait >= 4U && s_wt_mix_flag);
+
+    /* 段四：无效句柄不该被误判成 IO 型 */
+    print_check("wait invalid handle not io: ", !task_is_io_bound(-1) && !task_is_io_bound(99));
+
+    print_check("wait all exited: ", task_is_clean());
+    print_check("wait stacks reclaimed: ", pmm_is_clean());
+
+    if (task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p118 clean\n");
+    } else {
+        hal_uart_puts("p118 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -2270,6 +2372,7 @@ void main(void)
     selftest_slice();
     selftest_stats();
     selftest_adaptive();
+    selftest_waitstats();
 
     hal_timer_init(TICK_INTERVAL_MS);
     hal_uart_puts("timer started, interval 100 ms\n");

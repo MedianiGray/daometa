@@ -182,6 +182,24 @@ void     task_stats_snapshot(void);         /* 把当前累计设为基线 */
 void     task_stats_reset(void);            /* 清零全部累计与基线 */
 
 /*
+ * 阻塞时长统计
+ *
+ * wait_ticks 累计任务处于 SLEEPING 的时长（延时睡眠、等锁、等信号量、等条件变量
+ * 都算），与 run_ticks 互补：一个量「在 CPU 上花了多久」，一个量「在等多久」。
+ *
+ * 记账方式是状态转变的扫描：每次调度时看一遍任务表，进入 SLEEPING 的记起点，
+ * 离开 SLEEPING 的结账。这样不需要在每个阻塞入口与每个唤醒点各埋一处，代价是
+ * 结账延迟最多一个 tick。
+ *
+ * task_is_io_bound 给一个粗判据：等的时间不短于跑的时间，就按 IO 型看待。
+ */
+uint64_t task_wait_ticks(int tid);          /* 累计阻塞 tick；无效句柄为 0 */
+uint64_t task_wait_ticks_since(int tid);    /* 自最近一次快照以来的增量 */
+uint64_t task_wait_ticks_total(void);       /* 所有普通任务累计之和 */
+uint64_t task_wait_ticks_total_since(void); /* 总量自最近一次快照以来的增量 */
+bool     task_is_io_bound(int tid);         /* 阻塞时长 >= CPU 时长且确实等过 */
+
+/*
  * 自适应时间片（同级补差）
  *
  * 固定优先级下同级靠轮转分享 CPU，但片长固定时「片长 8 与片长 1」的两个任务

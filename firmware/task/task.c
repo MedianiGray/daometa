@@ -36,6 +36,8 @@ typedef struct {
     uint64_t      slice_tick;             /* 上次记账的系统 tick（只对运行时间计费） */
     uint64_t      run_ticks;              /* 累计实际占用 CPU 的 tick（不含睡眠/被抢占） */
     uint32_t      slice_len;              /* 本次装载的实际片长（补差调整后的值） */
+    uint64_t      wait_start;             /* 本次进入阻塞的 tick，0=当前不在阻塞 */
+    uint64_t      wait_ticks;             /* 累计处于 SLEEPING 的 tick */
     int           q_next;                 /* 等待队列后继槽位，-1 为队尾 */
 } task_t;
 
@@ -59,6 +61,8 @@ static uint64_t s_slice_expire;
 /* 采样窗口基线：snapshot 时把当时累计抄进来，since 取差值 */
 static uint64_t s_run_base[TASK_TABLE_SIZE];
 static uint64_t s_run_base_total;
+static uint64_t s_wait_base[TASK_TABLE_SIZE];
+static uint64_t s_wait_base_total;
 
 /* 自适应时间片开关：默认关闭，开启后同级按 CPU 时间补差 */
 static bool     s_adaptive_slice;
@@ -231,6 +235,32 @@ static bool slice_consume(task_t *t, uint64_t now)
 }
 
 /*
+ * 阻塞记账：按状态转变扫描全表。进入 SLEEPING 记起点，离开时结账。
+ *
+ * 不做在「每个阻塞入口 + 每个唤醒点」各埋一处，是因为阻塞入口有两个
+ * （task_delay / task_wait_begin）、唤醒点有四个（tick 到期、队列放行、
+ * 广播、外部退出），逐个埋既容易漏，也容易让两处口径不一致。
+ * 代价是结账最多晚一个 tick，对「是不是 IO 型」这种粗判够用。
+ */
+static void wait_account(uint64_t now)
+{
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        task_t *t = &s_tasks[i];
+        if (!t->used || t->is_idle) {
+            continue;
+        }
+        if (t->state == TASK_SLEEPING) {
+            if (t->wait_start == 0U) {
+                t->wait_start = now;
+            }
+        } else if (t->wait_start != 0U) {
+            t->wait_ticks += now - t->wait_start;
+            t->wait_start = 0U;
+        }
+    }
+}
+
+/*
  * 选择下一个任务：固定优先级抢占——在就绪普通任务中选生效优先级最高者；
  * 同优先级内从当前任务之后环形选第一个，实现同级时间片轮转。
  * 没有普通任务就绪则回退 idle（idle 永远可跑，保证调度器有对象）。
@@ -302,8 +332,11 @@ void task_init(void)
         s_tasks[i].slice_tick = 0U;
         s_tasks[i].run_ticks = 0U;
         s_tasks[i].slice_len = 0U;
+        s_tasks[i].wait_start = 0U;
+        s_tasks[i].wait_ticks = 0U;
         s_tasks[i].q_next = TASK_INVALID;
         s_run_base[i] = 0U;
+        s_wait_base[i] = 0U;
     }
     s_used = 0U;
     s_switches = 0U;
@@ -357,6 +390,8 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
     t->slice_tick = 0U;
     t->run_ticks = 0U;                       /* 槽位复用必须从 0 起，不能带着上一个任务的账 */
     t->slice_len = 0U;
+    t->wait_start = 0U;
+    t->wait_ticks = 0U;
     build_first_frame(t);
 
     s_used++;
@@ -397,6 +432,10 @@ bool task_exit(int tid)
     }
     if (tid == s_current) {
         return false;                         /* 运行中任务须走 task_exit_current */
+    }
+    if (t->wait_start != 0U) {                /* 被外部回收时补结阻塞账 */
+        t->wait_ticks += hal_get_tick() - t->wait_start;
+        t->wait_start = 0U;
     }
     if (t->stack_base != NULL && t->stack_base != s_idle_stack) {
         pmm_free_page(t->stack_base);
@@ -457,6 +496,7 @@ uint64_t task_schedule(uint64_t current_frame)
 
     int prev = s_current;
     uint64_t now = hal_get_tick();
+    wait_account(now);       /* 必须在 tick_wake 之后：刚到期的任务当场结账 */
     int next = pick_ready();
     bool expired = false;
 
@@ -1193,12 +1233,66 @@ uint64_t task_run_ticks_total_since(void)
     return (sum <= s_run_base_total) ? 0U : (sum - s_run_base_total);
 }
 
+/* ---- 阻塞时长统计 ---- */
+
+uint64_t task_wait_ticks(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t) || t->is_idle) {
+        return 0U;
+    }
+    /* 正在阻塞的任务把「到现在为止」也算上，否则读到的总是上一次结账值 */
+    uint64_t extra = (t->wait_start != 0U) ? (hal_get_tick() - t->wait_start) : 0U;
+    return t->wait_ticks + extra;
+}
+
+uint64_t task_wait_ticks_since(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t) || t->is_idle) {
+        return 0U;
+    }
+    uint64_t cur = task_wait_ticks(tid);
+    return (cur <= s_wait_base[tid]) ? 0U : (cur - s_wait_base[tid]);
+}
+
+uint64_t task_wait_ticks_total(void)
+{
+    uint64_t sum = 0U;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && !s_tasks[i].is_idle) {
+            uint64_t extra = (s_tasks[i].wait_start != 0U)
+                           ? (hal_get_tick() - s_tasks[i].wait_start) : 0U;
+            sum += s_tasks[i].wait_ticks + extra;
+        }
+    }
+    return sum;
+}
+
+uint64_t task_wait_ticks_total_since(void)
+{
+    uint64_t sum = task_wait_ticks_total();
+    return (sum <= s_wait_base_total) ? 0U : (sum - s_wait_base_total);
+}
+
+bool task_is_io_bound(int tid)
+{
+    task_t *t;
+    if (!lookup(tid, &t) || t->is_idle) {
+        return false;
+    }
+    uint64_t w = task_wait_ticks(tid);
+    return (w > 0U) && (w >= t->run_ticks);
+}
+
 void task_stats_snapshot(void)
 {
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
         s_run_base[i] = s_tasks[i].run_ticks;
+        s_wait_base[i] = s_tasks[i].wait_ticks;
     }
     s_run_base_total = task_run_ticks_total();
+    s_wait_base_total = task_wait_ticks_total();
 }
 
 void task_stats_reset(void)
@@ -1207,9 +1301,15 @@ void task_stats_reset(void)
     hal_irq_disable();
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
         s_tasks[i].run_ticks = 0U;
+        s_tasks[i].wait_ticks = 0U;
+        if (s_tasks[i].wait_start != 0U) {
+            s_tasks[i].wait_start = hal_get_tick();
+        }
         s_run_base[i] = 0U;
+        s_wait_base[i] = 0U;
     }
     s_run_base_total = 0U;
+    s_wait_base_total = 0U;
     s_switches = 0U;
     s_preempts = 0U;
     s_slice_expire = 0U;
@@ -1267,6 +1367,8 @@ static void create_idle(void)
     t->slice_tick = 0U;
     t->run_ticks = 0U;
     t->slice_len = 0U;
+    t->wait_start = 0U;
+    t->wait_ticks = 0U;
 
     uint64_t top = (uint64_t)s_idle_stack + STACK_BYTES;
     uint64_t *f = (uint64_t *)(top - TF_BYTES);

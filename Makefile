@@ -9,8 +9,8 @@ SIZE    := $(CROSS)size
 
 BUILD   := build
 GDB_PORT ?= 1234
-SMOKE_LIMIT ?= 34
-DONE_MARK ?= p117 clean
+SMOKE_LIMIT ?= 40
+DONE_MARK ?= p118 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -221,7 +221,7 @@ test: $(ELF)
 	   && grep -q "stats stacks reclaimed: ok" $(BUILD)/smoke.log \
 	   && echo "[PASS] cpu time accounting (sleep excluded/busy counted/window/rebase/reset)" \
 	   || { echo "[FAIL] cpu-stats"; exit 1; }
-	@grep -q "p117 clean" $(BUILD)/smoke.log \
+	@grep -q "p118 clean" $(BUILD)/smoke.log \
 	   && grep -q "adaptive off keeps configured slice: ok" $(BUILD)/smoke.log \
 	   && grep -q "adaptive shortens hog: ok" $(BUILD)/smoke.log \
 	   && grep -q "adaptive lengthens laggard: ok" $(BUILD)/smoke.log \
@@ -231,6 +231,16 @@ test: $(ELF)
 	   && echo "[PASS] adaptive time slice (off keeps config/converges to peer average/" \
 	   && echo "       laggard cpu uplift/single task untouched)" \
 	   || { echo "[FAIL] adaptive-slice"; exit 1; }
+	@grep -q "wait sleep counted: ok" $(BUILD)/smoke.log \
+	   && grep -q "wait io bound detected: ok" $(BUILD)/smoke.log \
+	   && grep -q "wait busy has no wait: ok" $(BUILD)/smoke.log \
+	   && grep -q "wait cpu bound not flagged: ok" $(BUILD)/smoke.log \
+	   && grep -q "wait mixed classified io: ok" $(BUILD)/smoke.log \
+	   && grep -q "wait invalid handle not io: ok" $(BUILD)/smoke.log \
+	   && grep -q "wait stacks reclaimed: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] wait-duration accounting (sleep counted/io-bound flagged/" \
+	   && echo "       busy has zero/mixed classified/invalid rejected)" \
+	   || { echo "[FAIL] wait-stats"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
