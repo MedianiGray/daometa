@@ -3,117 +3,84 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>大道元灵 · DaoMeta 裸机体系工程</title>
-<meta name="description" content="从裸机启动到统一语义层的自反式底层系统。阶段 0 五子项已复验通过，阶段 1 已落地统一驱动接口与基础驱动集（CLINT 定时器、RAM 回环）。">
+<title>大道元灵 · DaoMeta</title>
+<meta name="description" content="从裸机启动到统一语义层的自反式底层系统。RV64GC 机器模式、零运行时依赖，已在 QEMU virt 全量复验。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%233E7CB1'/%3E%3Ctext x='16' y='22' font-size='17' text-anchor='middle' fill='%23F4F3EE' font-family='serif'%3E元%3C/text%3E%3C/svg%3E">
 <style>
   :root{
     --bg:#F4F3EE; --paper:#FFFFFF; --ink:#1A1B1C; --sub:#6B7280;
-    --line:#E4E3DD; --accent:#3E7CB1; --accent-soft:rgba(139,200,234,.25);
-    --green:#2E7D5B; --amber:#B7791F; --mono:ui-monospace,"Cascadia Code",Consolas,"Courier New",monospace;
+    --line:#E4E3DD; --accent:#3E7CB1; --green:#2E7D5B;
+    --mono:ui-monospace,"Cascadia Code",Consolas,"Courier New",monospace;
     --sans:"PingFang SC","Microsoft YaHei","Hiragino Sans GB",system-ui,sans-serif;
   }
   *{box-sizing:border-box}
   html{scroll-behavior:smooth}
-  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);line-height:1.65;font-size:15px}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14.5px;line-height:1.6}
   a{color:var(--accent);text-decoration:none}
   a:hover{text-decoration:underline}
-  .wrap{max-width:980px;margin:0 auto;padding:0 20px}
+  .wrap{max-width:760px;margin:0 auto;padding:0 20px}
 
-  /* 顶栏 */
-  header.top{position:sticky;top:0;z-index:20;background:rgba(244,243,238,.92);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
-  .top-inner{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;max-width:980px;margin:0 auto}
+  header.top{position:sticky;top:0;z-index:20;background:rgba(244,243,238,.94);border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+  .top-inner{display:flex;align-items:center;justify-content:space-between;gap:14px;max-width:760px;margin:0 auto;padding:10px 20px;font-size:13.5px}
   .brand{font-weight:700;letter-spacing:.02em}
-  .brand small{color:var(--sub);font-weight:400;margin-left:8px}
-  nav.toc{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13.5px}
-  nav.toc a{color:var(--ink)}
-  nav.toc a:hover{color:var(--accent);text-decoration:none}
+  .top-links{display:flex;gap:14px}
+  .top-links a{color:var(--ink)}
 
-  /* Hero */
-  .hero{padding:56px 0 32px;border-bottom:1px solid var(--line)}
-  .hero h1{font-size:30px;line-height:1.25;margin:0 0 14px;letter-spacing:.01em}
-  .hero p.lead{font-size:16px;color:var(--sub);max-width:62ch;margin:0 0 22px}
-  .badges{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}
-  .badge{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid var(--line);background:var(--paper);border-radius:999px;font-size:12.5px;color:var(--ink)}
-  .badge.mono{font-family:var(--mono)}
-  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-  .stat{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px}
-  .stat .num{font-size:26px;font-weight:700;color:var(--accent)}
-  .stat .lab{font-size:12.5px;color:var(--sub);margin-top:2px}
+  .hero{padding:36px 0 20px}
+  .hero h1{font-size:26px;line-height:1.3;margin:0 0 10px;letter-spacing:.01em}
+  .hero p.lead{margin:0 0 16px;color:var(--sub);max-width:52ch}
+  .meta{display:flex;flex-wrap:wrap;gap:6px 14px;font-family:var(--mono);font-size:12px;color:var(--sub)}
 
-  section{padding:38px 0;border-bottom:1px solid var(--line)}
-  h2{font-size:20px;margin:0 0 6px;letter-spacing:.01em}
-  .sec-note{color:var(--sub);font-size:13.5px;margin:0 0 22px}
+  .figures{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:10px;overflow:hidden;margin:18px 0 0}
+  .fig{background:var(--paper);padding:12px 14px}
+  .fig b{display:block;font-size:20px;font-weight:700;color:var(--accent);line-height:1.2}
+  .fig span{font-size:12px;color:var(--sub)}
 
-  /* 七层 */
-  .layers{display:flex;flex-direction:column;gap:8px}
-  .layer{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:center;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-  .layer .lname{font-weight:600}
-  .layer .ldesc{font-size:13.5px;color:var(--sub)}
-  .layer.alt{background:var(--accent-soft)}
-  .layer .tag{font-family:var(--mono);font-size:11.5px;color:var(--sub);margin-left:6px}
+  section{padding:24px 0;border-top:1px solid var(--line)}
+  h2{font-size:15.5px;margin:0 0 2px;letter-spacing:.02em}
+  h2 em{font-style:normal;font-family:var(--mono);font-size:12px;color:var(--sub);font-weight:400;margin-left:8px}
+  .note{margin:0 0 12px;font-size:13px;color:var(--sub)}
 
-  /* 模块表 */
-  table{width:100%;border-collapse:collapse;background:var(--paper);border:1px solid var(--line);border-radius:12px;overflow:hidden}
-  col.c-mod{width:20%} col.c-file{width:26%} col.c-desc{width:40%} col.c-mark{width:14%}
-  th,td{padding:12px 14px;text-align:left;font-size:13.5px;vertical-align:top;border-top:1px solid var(--line)}
-  th{font-size:12px;color:var(--sub);font-weight:600;background:#FAF9F5}
-  td:first-child{font-weight:600}
-  td code, .cell-code{font-family:var(--mono);font-size:12.5px}
-  .mark{display:inline-block;font-family:var(--mono);font-size:12px;color:var(--green);border:1px solid var(--green);border-radius:6px;padding:2px 8px}
+  .group{margin-bottom:10px;display:flex;flex-wrap:wrap;gap:6px}
+  .group:last-child{margin-bottom:0}
+  .glabel{flex:0 0 100%;font-size:12px;color:var(--sub);margin-bottom:2px}
+  .chip{display:inline-block;padding:3px 9px;border:1px solid var(--line);background:var(--paper);border-radius:6px;font-size:12.5px;color:var(--ink)}
+  .chip.now{border-color:var(--accent);color:var(--accent)}
 
-  /* 时间轴 */
-  .timeline{display:grid;grid-template-columns:96px 28px 1fr;gap:0 0}
-  .tl-node{grid-column:1;text-align:right;padding:14px 14px 14px 0;font-family:var(--mono);font-size:13px;color:var(--sub)}
-  .tl-axis{grid-column:2;justify-self:center;position:relative;width:2px;background:var(--line);height:100%}
-  .tl-dot{position:absolute;top:20px;left:50%;transform:translateX(-50%);width:12px;height:12px;border-radius:50%;background:var(--line);border:2px solid var(--bg)}
-  .tl-body{grid-column:3;padding:12px 0 22px 16px}
-  .tl-card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
-  .tl-card h3{margin:0 0 4px;font-size:15px}
-  .tl-card p{margin:0;font-size:13px;color:var(--sub)}
-  .tl-status{display:inline-block;font-size:11.5px;border-radius:6px;padding:2px 8px;margin-left:8px}
-  .st-done{color:var(--green);border:1px solid var(--green)}
-  .st-todo{color:var(--sub);border:1px solid var(--line)}
-  .st-doing{color:var(--accent);border:1px solid var(--accent)}
-  .tl-node.done{color:var(--green)}
-  .tl-node.doing{color:var(--accent)}
-  .tl-dot.done{background:var(--green)}
-  .tl-dot.doing{background:var(--accent)}
+  .bar{display:flex;gap:4px;margin:6px 0 8px}
+  .seg{height:6px;border-radius:3px;background:var(--line);flex:1}
+  .seg.done{background:var(--green)}
+  .seg.doing{background:var(--accent)}
 
-  /* 原则 */
-  .principles{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
-  .principle{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px}
-  .principle h3{margin:0 0 6px;font-size:15px}
-  .principle p{margin:0;font-size:13px;color:var(--sub)}
+  .rows{display:flex;flex-direction:column;gap:0}
+  .row{display:grid;grid-template-columns:52px 1fr auto;gap:12px;align-items:baseline;padding:7px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+  .row:last-child{border-bottom:0}
+  .row .id{font-family:var(--mono);font-size:12px;color:var(--sub)}
+  .row .st{font-size:12px;color:var(--green);font-family:var(--mono)}
 
-  /* 文档索引 */
-  .doc-cols{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
-  .doc-group{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:16px}
-  .doc-group h3{margin:0 0 10px;font-size:14px}
-  .doc-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
-  .doc-list li{font-size:13px}
-  .doc-list .id{font-family:var(--mono);color:var(--sub);margin-right:8px;font-size:12px}
+  .cmd{background:#1A1B1C;color:#EDECE6;border-radius:10px;padding:12px 14px;font-family:var(--mono);font-size:12.5px;line-height:1.8;overflow-x:auto}
+  .cmd span{color:#8FC7EF}
+  .cmd i{color:#78838C;font-style:normal}
 
-  /* 复现 */
-  .repro{display:grid;grid-template-columns:1fr;gap:14px}
-  pre{background:#1A1B1C;color:#EDECE6;border-radius:12px;padding:16px;overflow-x:auto;font-family:var(--mono);font-size:12.5px;line-height:1.7;margin:0}
-  .note{border-left:3px solid var(--amber);background:var(--paper);border-radius:0 12px 12px 0;padding:12px 16px;font-size:13px;color:var(--sub)}
-  .note strong{color:var(--ink)}
+  details{margin-top:10px}
+  summary{cursor:pointer;font-size:13px;color:var(--accent);list-style:none}
+  summary::before{content:"▸ ";font-family:var(--mono)}
+  details[open] summary::before{content:"▾ "}
+  .all{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;margin-top:10px;font-size:12.5px}
+  .all a{color:var(--ink);display:block;padding:2px 0;border-bottom:1px dotted transparent}
+  .all a:hover{color:var(--accent);text-decoration:none;border-bottom-color:var(--line)}
+  .all i{font-family:var(--mono);font-style:normal;color:var(--sub);margin-right:6px;font-size:11.5px}
 
-  footer{padding:28px 0 48px;color:var(--sub);font-size:12.5px}
-  footer .row{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px}
+  footer{padding:20px 0 40px;border-top:1px solid var(--line);font-size:12px;color:var(--sub)}
+  footer .row2{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px}
 
-  @media (max-width:720px){
-    .stats{grid-template-columns:repeat(3,1fr)}
-    .stat .num{font-size:21px}
-    .layer{grid-template-columns:1fr;gap:4px}
-    .principles,.doc-cols{grid-template-columns:1fr}
-    .timeline{grid-template-columns:72px 24px 1fr}
-    nav.toc{display:none}
-    table, thead, tbody, th, td, tr{display:block}
-    thead{display:none}
-    td{border-top:1px solid var(--line)}
-    td:first-child{padding-top:14px}
+  @media (max-width:640px){
+    .hero h1{font-size:22px}
+    .figures{grid-template-columns:repeat(2,1fr)}
+    .top-links{font-size:12.5px;gap:10px}
+    .row{grid-template-columns:44px 1fr;gap:8px}
+    .row .st{grid-column:2;font-size:11.5px}
+    .all{grid-template-columns:1fr}
   }
 </style>
 </head>
@@ -121,353 +88,129 @@
 
 <header class="top">
   <div class="top-inner">
-    <div class="brand">大道元灵 <small>DaoMeta · SiliconMeta</small></div>
-    <nav class="toc" aria-label="页面导航">
-      <a href="#arch">架构</a>
-      <a href="#modules">模块</a>
-      <a href="#roadmap">路线图</a>
-      <a href="#principles">原则</a>
-      <a href="#docs">文档</a>
-      <a href="#repro">复现</a>
-    </nav>
+    <div class="brand"><span>大道元灵</span></div>
+    <div class="top-links">
+      <a href="https://github.com/MedianiGray/daometa"><span>仓库</span></a>
+      <a href="https://github.com/MedianiGray/daometa/tree/main/docs"><span>文档</span></a>
+      <a href="#repro"><span>复现</span></a>
+    </div>
   </div>
 </header>
 
 <main class="wrap">
 
-  <!-- Hero -->
-  <section class="hero" id="overview">
-    <h1>从一行启动代码，<br>构建可自反、可演化的底层系统</h1>
-    <p class="lead">「大道元灵」是一套从裸机启动到统一语义层的自反式底层系统及其工程哲学。机制与策略分离，层间接口稳定、各层独立演化；硅基为骨，道元为魂。</p>
-    <div class="badges">
-      <span class="badge mono">RV64GC</span>
-      <span class="badge mono">M 模式</span>
-      <span class="badge mono">QEMU virt</span>
-      <span class="badge mono">freestanding C11</span>
-      <span class="badge">能力令牌</span>
-      <span class="badge">消息队列</span>
-      <span class="badge">设备注册表</span>
-      <span class="badge">抢占式调度</span>
-      <span class="badge">同步原语</span>
-      <span class="badge">优先级调度</span>
-      <span class="badge">超时等待</span>
-      <span class="badge">优先级天花板</span>
-      <span class="badge">条件变量</span>
-      <span class="badge">递归锁</span>
+  <section class="hero" style="border:0">
+    <h1>从一行启动代码，建可自反的底层系统</h1>
+    <p class="lead">硅基为骨，道元为魂。机制与策略分离，层间接口稳定，各层独立演化。</p>
+    <div class="meta">
+      <span>RV64GC</span><span>M 模式</span><span>QEMU virt</span><span>freestanding C11</span><span>零运行时依赖</span>
     </div>
-    <div class="stats">
-      <div class="stat"><div class="num">24</div><div class="lab">已落地子项（P0-1～P0-5、P1-1～P1-19）</div></div>
-      <div class="stat"><div class="num">1.14.0</div><div class="lab">当前固件版本（24 项断言全通过）</div></div>
-      <div class="stat"><div class="num">48</div><div class="lab">A/B 双版任务书（24 子项 × 2）</div></div>
+    <div class="figures">
+      <div class="fig"><b>24</b><span>落地子项</span></div>
+      <div class="fig"><b>1.14.0</b><span>固件版本</span></div>
+      <div class="fig"><b>24</b><span>自检断言</span></div>
+      <div class="fig"><b>217</b><span>通过条目</span></div>
     </div>
   </section>
 
-  <!-- 七层 -->
-  <section id="arch">
-    <h2>硅元七层</h2>
-    <p class="sec-note">自上而下为系统分层；阶段 0 工作集中在物理抽象层与元内核层，上层随路线图逐阶段叠加。</p>
-    <div class="layers">
-      <div class="layer alt"><div class="lname">应用交互层</div><div class="ldesc">命令行、图形界面与人机交互的承载面。</div></div>
-      <div class="layer alt"><div class="lname">通信融合层</div><div class="ldesc">协议适配与跨服务通信，把设备与服务接入同一语言。</div></div>
-      <div class="layer alt"><div class="lname">语义服务层</div><div class="ldesc">服务描述、发现与令牌管理，资源以统一语义对外。</div></div>
-      <div class="layer alt"><div class="lname">驱动框架层</div><div class="ldesc">统一驱动接口、总线抽象、热插拔与驱动即服务。</div></div>
-      <div class="layer"><div class="lname">元内核层</div><div class="ldesc">内存管理、能力模型、调度与 IPC、设备注册表。</div></div>
-      <div class="layer"><div class="lname">物理抽象层</div><div class="ldesc">启动代码、串口、定时器等最基本硬件原语。</div></div>
-      <div class="layer"><div class="lname">硬件兼容层 <span class="tag">0′ · 可选</span></div><div class="ldesc">跨架构与遗留设备适配，按需挂载。</div></div>
-    </div>
-  </section>
-
-  <!-- 模块清单 -->
   <section id="modules">
-    <h2>已落地模块</h2>
-    <p class="sec-note">自下而上分层，每层都有回收路径；自检结束回到干净态。阶段 0 五子项与阶段 1 P1-1～P1-11 均已在云主机 xPack 免 root 工具链（riscv-none-elf-gcc 14.2 + QEMU 9.2.4）全量编译并冒烟复验通过，零警告。</p>
-    <table>
-      <colgroup><col class="c-mod"><col class="c-file"><col class="c-desc"><col class="c-mark"></colgroup>
-      <thead><tr><th>层</th><th>文件</th><th>职责</th><th>干净态</th></tr></thead>
-      <tbody>
-        <tr>
-          <td>启动与 HAL</td>
-          <td class="cell-code">boot/start.S<br>hal/uart.c<br>hal/timer.c</td>
-          <td>复位入口、gp/BSS/栈初始化与异常入口；16550 轮询串口；CLINT 定时器中断与周期心跳。</td>
-          <td><span class="mark">boot ok</span></td>
-        </tr>
-        <tr>
-          <td>物理内存</td>
-          <td class="cell-code">mm/pmm.c</td>
-          <td>位图 4 KiB 页帧分配器：分配、释放、统计与干净态校验。</td>
-          <td><span class="mark">pmm clean</span></td>
-        </tr>
-        <tr>
-          <td>能力模型</td>
-          <td class="cell-code">cap/cap.c</td>
-          <td>能力令牌签发、复制、委托、撤销、校验；权限子集校验与委托收敛。</td>
-          <td><span class="mark">cap clean</span></td>
-        </tr>
-        <tr>
-          <td>调度与 IPC</td>
-          <td class="cell-code">task/task.c<br>ipc/mq.c</td>
-          <td>任务控制块状态机（创建/挂起/恢复/退出）；环形消息队列，消息携带能力句柄并回验。</td>
-          <td><span class="mark">sched clean</span></td>
-        </tr>
-        <tr>
-          <td>设备注册表</td>
-          <td class="cell-code">dev/reg.c</td>
-          <td>设备 ID 到驱动接口与服务能力的映射；注册、注销、查找、访问校验，受保护设备凭能力句柄访问。</td>
-          <td><span class="mark">dev clean</span></td>
-        </tr>
-        <tr>
-          <td>统一驱动接口</td>
-          <td class="cell-code">drv/driver.h<br>drv/uart_drv.c</td>
-          <td>带实例上下文的 probe/read/write/ioctl 与统一错误码；注册表统一分发，16550 UART 真实驱动纳管。</td>
-          <td><span class="mark">drv clean</span></td>
-        </tr>
-        <tr>
-          <td>CLINT 定时器驱动</td>
-          <td class="cell-code">drv/clint_drv.c</td>
-          <td>probe 配置定时周期，ioctl 读取 tick 与周期；定时器非字符设备，read/write 留空。</td>
-          <td><span class="mark">p12 clean</span></td>
-        </tr>
-        <tr>
-          <td>RAM 回环块设备</td>
-          <td class="cell-code">drv/ram_drv.c</td>
-          <td>ctx 持有 256 字节缓冲，offset 读写、越界拒绝与容量查询；写后读回数据一致。</td>
-          <td><span class="mark">p12 clean</span></td>
-        </tr>
-        <tr>
-          <td>平台总线框架</td>
-          <td class="cell-code">bus/bus.c</td>
-          <td>按名匹配驱动、ctx arena 分配、probe 自动注册的枚举闭环，统一销毁回收。</td>
-          <td><span class="mark">p13 clean</span></td>
-        </tr>
-        <tr>
-          <td>元监控器</td>
-          <td class="cell-code">mon/monitor.c</td>
-          <td>采集各子系统指标与健康状态、快照合取、异常计数与 UART 报告。</td>
-          <td><span class="mark">p14 clean</span></td>
-        </tr>
-        <tr>
-          <td>调度内核强化</td>
-          <td class="cell-code">task/switch.S<br>task/task.c</td>
-          <td>独立任务栈与上下文切换汇编、任务跳板、协作式轮转与延迟栈回收。</td>
-          <td><span class="mark">p15 clean</span></td>
-        </tr>
-        <tr>
-          <td>抢占式调度</td>
-          <td class="cell-code">boot/start.S<br>task/task.c<br>hal/timer.c</td>
-          <td>完整 trap frame、定时器中断抢占、ecall 让出、阻塞睡眠与内部 idle 兜底。</td>
-          <td><span class="mark">p16 clean</span></td>
-        </tr>
-        <tr>
-          <td>同步原语</td>
-          <td class="cell-code">sync/sync.c<br>task/task.c</td>
-          <td>互斥锁带所有权、计数信号量 wait/post，关中断临界区与等待通道阻塞唤醒。</td>
-          <td><span class="mark">p17 clean</span></td>
-        </tr>
-        <tr>
-          <td>优先级调度</td>
-          <td class="cell-code">task/task.c<br>sync/sync.c</td>
-          <td>固定优先级抢占、同级时间片轮转，互斥锁优先级继承提升与释放还原。</td>
-          <td><span class="mark">p18 clean</span></td>
-        </tr>
-        <tr>
-          <td>超时等待</td>
-          <td class="cell-code">task/task.c<br>sync/sync.c</td>
-          <td>等待通道登记到期 tick，锁/信号量限时获取，到期返回失败并按剩余时长重试。</td>
-          <td><span class="mark">p19 clean</span></td>
-        </tr>
-        <tr>
-          <td>优先级天花板</td>
-          <td class="cell-code">task/task.c<br>sync/sync.c</td>
-          <td>锁归属表 + 三层取大优先级，持锁即提级，嵌套锁沿持有链逐级上溯。</td>
-          <td><span class="mark">p110 clean</span></td>
-        </tr>
-      </tbody>
-    </table>
+    <h2>已落地模块<em>P0-1～P0-5 / P1-1～P1-19</em></h2>
+    <p class="note">每项都有回收路径，自检结束回到干净态。</p>
+    <div class="group">
+      <span class="glabel">阶段 0 · 裸机核心（5 项）</span>
+      <span class="chip">启动与 HAL</span><span class="chip">物理内存</span><span class="chip">能力模型</span><span class="chip">调度与 IPC</span><span class="chip">设备注册表</span>
+    </div>
+    <div class="group">
+      <span class="glabel">阶段 1 · 驱动框架与基础服务（19 项）</span>
+      <span class="chip">统一驱动接口</span><span class="chip">基础驱动集</span><span class="chip">平台总线</span><span class="chip">元监控器</span><span class="chip">协作式轮转</span><span class="chip">抢占式调度</span><span class="chip">同步原语</span><span class="chip">优先级调度</span><span class="chip">超时等待</span><span class="chip">优先级天花板</span><span class="chip">条件变量与递归锁</span><span class="chip">显式等待队列</span><span class="chip">死锁检测</span><span class="chip">读写锁与屏障</span><span class="chip">可配置时间片</span><span class="chip">CPU 时间统计</span><span class="chip">自适应片长</span><span class="chip">阻塞时长统计</span><span class="chip now">唤醒补贴</span>
+    </div>
   </section>
 
-  <!-- 路线图 -->
   <section id="roadmap">
     <h2>六阶段路线</h2>
-    <p class="sec-note">阶段 0 五子项已复验通过，阶段 1 P1-1～P1-11 已落地；后续按依赖顺序推进，条件不齐的模块挂起不硬闯。</p>
-    <div class="timeline">
-      <div class="tl-node done">阶段 0</div>
-      <div class="tl-axis"><div class="tl-dot done"></div></div>
-      <div class="tl-body">
-        <div class="tl-card">
-          <h3>裸机核心 <span class="tl-status st-done">已复验通过 · 0.5.3</span></h3>
-          <p>启动与 HAL、物理内存管理、能力模型、调度与 IPC、设备注册表。</p>
-        </div>
-      </div>
-
-      <div class="tl-node doing">阶段 1</div>
-      <div class="tl-axis"><div class="tl-dot doing"></div></div>
-      <div class="tl-body">
-        <div class="tl-card">
-          <h3>驱动框架与基础服务 <span class="tl-status st-doing">P1-1～P1-19 已落地 · 阶段 1 接近收口</span></h3>
-          <p>统一驱动接口、基础驱动集、总线框架、元监控器、协作/抢占式调度、同步原语、优先级调度、超时等待、优先级天花板、条件变量与递归锁、显式等待队列与锁交接、运行期死锁检测与非阻塞尝试、读写锁与屏障、可配置时间片、CPU 时间统计、自适应片长；同期修掉自 1.1.0 起潜伏的栈页泄漏（连跑 27 次零泄漏）；编译服务条件不齐挂起。</p>
-        </div>
-      </div>
-
-      <div class="tl-node">阶段 2</div>
-      <div class="tl-axis"><div class="tl-dot"></div></div>
-      <div class="tl-body">
-        <div class="tl-card">
-          <h3>语义层与网络核心 <span class="tl-status st-todo">未开始</span></h3>
-          <p>服务描述语言、服务注册与发现、令牌管理、最小网络协议栈与协议适配。</p>
-        </div>
-      </div>
-
-      <div class="tl-node">阶段 3</div>
-      <div class="tl-axis"><div class="tl-dot"></div></div>
-      <div class="tl-body">
-        <div class="tl-card">
-          <h3>高级拓展服务 <span class="tl-status st-todo">未开始</span></h3>
-          <p>多媒体服务、跨架构编译、命令行解释器、图形界面原型。</p>
-        </div>
-      </div>
-
-      <div class="tl-node">阶段 4</div>
-      <div class="tl-axis"><div class="tl-dot"></div></div>
-      <div class="tl-body">
-        <div class="tl-card">
-          <h3>生态与治理 <span class="tl-status st-todo">未开始</span></h3>
-          <p>AI 代理、SDK、系统集成、文档站点与开源治理。</p>
-        </div>
-      </div>
-
-      <div class="tl-node">阶段 5</div>
-      <div class="tl-axis"><div class="tl-dot"></div></div>
-      <div class="tl-body">
-        <div class="tl-card">
-          <h3>未来扩展 <span class="tl-status st-todo">未开始</span></h3>
-          <p>量子、生物、深空、元治理与元认知工具。</p>
-        </div>
-      </div>
+    <div class="bar">
+      <span class="seg done"></span><span class="seg doing"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span>
     </div>
+    <p class="note" style="margin:0">阶段 0 已通过（0.5.3）· 阶段 1 十九项落地，仅编译服务因条件不齐挂起 · 阶段 2～5 未开始</p>
   </section>
 
-  <!-- 道元四原则 -->
-  <section id="principles">
-    <h2>道元四原则</h2>
-    <p class="sec-note">原则是前置约束，贯穿每个模块的设计与验收。</p>
-    <div class="principles">
-      <div class="principle"><h3>有无相生</h3><p>可逆、可禁用、可释放。令牌、页帧、设备注销后完全回收，自检回到干净态。</p></div>
-      <div class="principle"><h3>相克相成</h3><p>资源上限与制衡。ID 去重、能力访问门槛，防止越权与资源失控。</p></div>
-      <div class="principle"><h3>道法自然</h3><p>顺应直觉与生态。命名贴近内核设备模型惯例，层间接口保持稳定。</p></div>
-      <div class="principle"><h3>极简而用</h3><p>单一职责、最小依赖。每模块接口克制，不提前引入未到阶段的复杂机制。</p></div>
-    </div>
-  </section>
-
-  <!-- 文档索引 -->
   <section id="docs">
-    <h2>项目文档</h2>
-    <p class="sec-note">每个子项配 A 型（路径步骤）与 B 型（原理图谱）双版；总纲与演进日志随代码同提交。</p>
-    <div class="doc-cols">
-      <div class="doc-group">
-        <h3>总纲与日志</h3>
-        <ul class="doc-list">
-          <li><span class="id">00</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/00-项目书第四代总纲.md">项目书第四代总纲</a></li>
-          <li><span class="id">01</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/01-版本演进日志.md">版本演进日志</a></li>
-        </ul>
-      </div>
-      <div class="doc-group">
-        <h3>A 型 · 路径步骤</h3>
-        <ul class="doc-list">
-          <li><span class="id">02</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/02-P0-1任务书-A型-路径步骤.md">P0-1 启动与 HAL</a></li>
-          <li><span class="id">04</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/04-P0-2任务书-A型-路径步骤.md">P0-2 物理内存管理</a></li>
-          <li><span class="id">06</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/06-P0-3任务书-A型-路径步骤.md">P0-3 能力模型</a></li>
-          <li><span class="id">08</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/08-P0-4任务书-A型-路径步骤.md">P0-4 调度与 IPC</a></li>
-          <li><span class="id">10</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/10-P0-5任务书-A型-路径步骤.md">P0-5 设备注册表</a></li>
-          <li><span class="id">15</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/15-P1-1任务书-A型-路径步骤.md">P1-1 统一驱动接口</a></li>
-          <li><span class="id">17</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/17-P1-2任务书-A型-路径步骤.md">P1-2 基础驱动集</a></li>
-          <li><span class="id">19</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/19-P1-3任务书-A型-路径步骤.md">P1-3 平台总线框架</a></li>
-          <li><span class="id">21</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/21-P1-4任务书-A型-路径步骤.md">P1-4 元监控器</a></li>
-          <li><span class="id">23</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/23-P1-5任务书-A型-路径步骤.md">P1-5 调度内核强化</a></li>
-          <li><span class="id">25</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/25-P1-6任务书-A型-路径步骤.md">P1-6 抢占式调度</a></li>
-          <li><span class="id">27</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/27-P1-7任务书-A型-路径步骤.md">P1-7 同步原语</a></li>
-          <li><span class="id">29</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/29-P1-8任务书-A型-路径步骤.md">P1-8 优先级调度</a></li>
-          <li><span class="id">31</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/31-P1-9任务书-A型-路径步骤.md">P1-9 超时等待</a></li>
-          <li><span class="id">33</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/33-P1-10任务书-A型-路径步骤.md">P1-10 优先级天花板</a></li>
-          <li><span class="id">35</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/35-P1-11任务书-A型-路径步骤.md">P1-11 条件变量与递归锁</a></li>
-          <li><span class="id">38</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/38-P1-12任务书-A型-路径步骤.md">P1-12 显式等待队列与锁交接</a></li>
-          <li><span class="id">40</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/40-P1-13任务书-A型-路径步骤.md">P1-13 运行期死锁检测与非阻塞尝试</a></li>
-          <li><span class="id">42</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/42-P1-14任务书-A型-路径步骤.md">P1-14 读写锁与屏障</a></li>
-          <li><span class="id">44</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/44-P1-15任务书-A型-路径步骤.md">P1-15 可配置时间片</a></li>
-          <li><span class="id">46</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/46-P1-16任务书-A型-路径步骤.md">P1-16 CPU 时间统计</a></li>
-          <li><span class="id">48</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/48-P1-17任务书-A型-路径步骤.md">P1-17 自适应时间片</a></li>
-          <li><span class="id">50</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/50-P1-18任务书-A型-路径步骤.md">P1-18 阻塞时长统计</a></li>
-          <li><span class="id">52</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/52-P1-19任务书-A型-路径步骤.md">P1-19 唤醒补贴</a></li>
-        </ul>
-      </div>
-      <div class="doc-group">
-        <h3>B 型 · 原理图谱</h3>
-        <ul class="doc-list">
-          <li><span class="id">03</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/03-P0-1任务书-B型-原理图谱.md">P0-1 启动与 HAL</a></li>
-          <li><span class="id">05</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/05-P0-2任务书-B型-原理图谱.md">P0-2 物理内存管理</a></li>
-          <li><span class="id">07</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/07-P0-3任务书-B型-原理图谱.md">P0-3 能力模型</a></li>
-          <li><span class="id">09</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/09-P0-4任务书-B型-原理图谱.md">P0-4 调度与 IPC</a></li>
-          <li><span class="id">11</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/11-P0-5任务书-B型-原理图谱.md">P0-5 设备注册表</a></li>
-          <li><span class="id">16</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/16-P1-1任务书-B型-原理图谱.md">P1-1 统一驱动接口</a></li>
-          <li><span class="id">18</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/18-P1-2任务书-B型-原理图谱.md">P1-2 基础驱动集</a></li>
-          <li><span class="id">20</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/20-P1-3任务书-B型-原理图谱.md">P1-3 平台总线框架</a></li>
-          <li><span class="id">22</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/22-P1-4任务书-B型-原理图谱.md">P1-4 元监控器</a></li>
-          <li><span class="id">24</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/24-P1-5任务书-B型-原理图谱.md">P1-5 调度内核强化</a></li>
-          <li><span class="id">26</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/26-P1-6任务书-B型-原理图谱.md">P1-6 抢占式调度</a></li>
-          <li><span class="id">28</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/28-P1-7任务书-B型-原理图谱.md">P1-7 同步原语</a></li>
-          <li><span class="id">30</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/30-P1-8任务书-B型-原理图谱.md">P1-8 优先级调度</a></li>
-          <li><span class="id">32</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/32-P1-9任务书-B型-原理图谱.md">P1-9 超时等待</a></li>
-          <li><span class="id">34</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/34-P1-10任务书-B型-原理图谱.md">P1-10 优先级天花板</a></li>
-          <li><span class="id">36</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/36-P1-11任务书-B型-原理图谱.md">P1-11 条件变量与递归锁</a></li>
-          <li><span class="id">39</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/39-P1-12任务书-B型-原理图谱.md">P1-12 显式等待队列与锁交接</a></li>
-          <li><span class="id">41</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/41-P1-13任务书-B型-原理图谱.md">P1-13 运行期死锁检测与非阻塞尝试</a></li>
-          <li><span class="id">43</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/43-P1-14任务书-B型-原理图谱.md">P1-14 读写锁与屏障</a></li>
-          <li><span class="id">45</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/45-P1-15任务书-B型-原理图谱.md">P1-15 可配置时间片</a></li>
-          <li><span class="id">47</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/47-P1-16任务书-B型-原理图谱.md">P1-16 CPU 时间统计</a></li>
-          <li><span class="id">49</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/49-P1-17任务书-B型-原理图谱.md">P1-17 自适应时间片</a></li>
-          <li><span class="id">51</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/51-P1-18任务书-B型-原理图谱.md">P1-18 阻塞时长统计</a></li>
-          <li><span class="id">53</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/53-P1-19任务书-B型-原理图谱.md">P1-19 唤醒补贴</a></li>
-        </ul>
-      </div>
-      <div class="doc-group">
-        <h3>附属调研与理念定稿</h3>
-        <ul class="doc-list">
-          <li><span class="id">12</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/12-附属调研-HongClaw智能体框架评估.md">HongClaw 智能体框架评估</a></li>
-          <li><span class="id">13</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/13-附属调研-影音互动AI多设备方案.md">影音互动 AI 多设备方案</a></li>
-          <li><span class="id">14</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/14-核心价值体系定稿-中英对照.md">核心价值体系定稿 · 中英对照</a></li>
-          <li><span class="id">37</span><a href="https://github.com/MedianiGray/daometa/blob/main/docs/37-开发环境与调试手册.md">开发环境与调试手册</a></li>
-        </ul>
-      </div>
+    <h2>文档<em>每子项 A / B 双版</em></h2>
+    <div class="rows">
+      <div class="row"><span class="id">52 / 53</span><span>P1-19 唤醒补贴</span><span class="st">1.14.0</span></div>
+      <div class="row"><span class="id">50 / 51</span><span>P1-18 阻塞时长统计</span><span class="st">1.13.0</span></div>
+      <div class="row"><span class="id">48 / 49</span><span>P1-17 自适应时间片</span><span class="st">1.12.0</span></div>
+      <div class="row"><span class="id">00 / 01</span><span>项目总纲 · 版本演进日志</span><span class="st">随提交</span></div>
     </div>
+    <details>
+      <summary>全部 48 份任务书</summary>
+      <div class="all">
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/02-P0-1任务书-A型-路径步骤.md"><i>02</i>P0-1 A · 启动与 HAL</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/03-P0-1任务书-B型-原理图谱.md"><i>03</i>P0-1 B · 启动与 HAL</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/04-P0-2任务书-A型-路径步骤.md"><i>04</i>P0-2 A · 物理内存</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/05-P0-2任务书-B型-原理图谱.md"><i>05</i>P0-2 B · 物理内存</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/06-P0-3任务书-A型-路径步骤.md"><i>06</i>P0-3 A · 能力模型</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/07-P0-3任务书-B型-原理图谱.md"><i>07</i>P0-3 B · 能力模型</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/08-P0-4任务书-A型-路径步骤.md"><i>08</i>P0-4 A · 调度与 IPC</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/09-P0-4任务书-B型-原理图谱.md"><i>09</i>P0-4 B · 调度与 IPC</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/10-P0-5任务书-A型-路径步骤.md"><i>10</i>P0-5 A · 设备注册表</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/11-P0-5任务书-B型-原理图谱.md"><i>11</i>P0-5 B · 设备注册表</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/15-P1-1任务书-A型-路径步骤.md"><i>15</i>P1-1 A · 统一驱动接口</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/16-P1-1任务书-B型-原理图谱.md"><i>16</i>P1-1 B · 统一驱动接口</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/17-P1-2任务书-A型-路径步骤.md"><i>17</i>P1-2 A · 基础驱动集</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/18-P1-2任务书-B型-原理图谱.md"><i>18</i>P1-2 B · 基础驱动集</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/19-P1-3任务书-A型-路径步骤.md"><i>19</i>P1-3 A · 平台总线</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/20-P1-3任务书-B型-原理图谱.md"><i>20</i>P1-3 B · 平台总线</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/21-P1-4任务书-A型-路径步骤.md"><i>21</i>P1-4 A · 元监控器</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/22-P1-4任务书-B型-原理图谱.md"><i>22</i>P1-4 B · 元监控器</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/23-P1-5任务书-A型-路径步骤.md"><i>23</i>P1-5 A · 调度内核强化</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/24-P1-5任务书-B型-原理图谱.md"><i>24</i>P1-5 B · 调度内核强化</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/25-P1-6任务书-A型-路径步骤.md"><i>25</i>P1-6 A · 抢占式调度</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/26-P1-6任务书-B型-原理图谱.md"><i>26</i>P1-6 B · 抢占式调度</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/27-P1-7任务书-A型-路径步骤.md"><i>27</i>P1-7 A · 同步原语</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/28-P1-7任务书-B型-原理图谱.md"><i>28</i>P1-7 B · 同步原语</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/29-P1-8任务书-A型-路径步骤.md"><i>29</i>P1-8 A · 优先级调度</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/30-P1-8任务书-B型-原理图谱.md"><i>30</i>P1-8 B · 优先级调度</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/31-P1-9任务书-A型-路径步骤.md"><i>31</i>P1-9 A · 超时等待</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/32-P1-9任务书-B型-原理图谱.md"><i>32</i>P1-9 B · 超时等待</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/33-P1-10任务书-A型-路径步骤.md"><i>33</i>P1-10 A · 优先级天花板</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/34-P1-10任务书-B型-原理图谱.md"><i>34</i>P1-10 B · 优先级天花板</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/35-P1-11任务书-A型-路径步骤.md"><i>35</i>P1-11 A · 条件变量与递归锁</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/36-P1-11任务书-B型-原理图谱.md"><i>36</i>P1-11 B · 条件变量与递归锁</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/38-P1-12任务书-A型-路径步骤.md"><i>38</i>P1-12 A · 显式等待队列</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/39-P1-12任务书-B型-原理图谱.md"><i>39</i>P1-12 B · 显式等待队列</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/40-P1-13任务书-A型-路径步骤.md"><i>40</i>P1-13 A · 死锁检测</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/41-P1-13任务书-B型-原理图谱.md"><i>41</i>P1-13 B · 死锁检测</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/42-P1-14任务书-A型-路径步骤.md"><i>42</i>P1-14 A · 读写锁与屏障</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/43-P1-14任务书-B型-原理图谱.md"><i>43</i>P1-14 B · 读写锁与屏障</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/44-P1-15任务书-A型-路径步骤.md"><i>44</i>P1-15 A · 可配置时间片</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/45-P1-15任务书-B型-原理图谱.md"><i>45</i>P1-15 B · 可配置时间片</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/46-P1-16任务书-A型-路径步骤.md"><i>46</i>P1-16 A · CPU 时间统计</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/47-P1-16任务书-B型-原理图谱.md"><i>47</i>P1-16 B · CPU 时间统计</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/48-P1-17任务书-A型-路径步骤.md"><i>48</i>P1-17 A · 自适应时间片</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/49-P1-17任务书-B型-原理图谱.md"><i>49</i>P1-17 B · 自适应时间片</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/50-P1-18任务书-A型-路径步骤.md"><i>50</i>P1-18 A · 阻塞时长统计</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/51-P1-18任务书-B型-原理图谱.md"><i>51</i>P1-18 B · 阻塞时长统计</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/52-P1-19任务书-A型-路径步骤.md"><i>52</i>P1-19 A · 唤醒补贴</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/53-P1-19任务书-B型-原理图谱.md"><i>53</i>P1-19 B · 唤醒补贴</a>
+      </div>
+    </details>
   </section>
 
-  <!-- 复现 -->
   <section id="repro">
     <h2>构建与复现</h2>
-    <p class="sec-note">目标平台 QEMU virt / RV64GC / 机器模式，链接基址 0x80000000。</p>
-    <div class="repro">
-      <pre># 安装依赖（Ubuntu 22.04）
-sudo apt install gcc-riscv64-unknown-elf qemu-system-misc make
-
-# 构建
-make
-
-# 自动化冒烟测试
-make test
-
-# 手动运行（Ctrl+A 后按 X 退出 QEMU）
-make run</pre>
-      <div class="note">
-        <strong>验证状态：</strong>阶段 0 五子项（P0-1～P0-5）与阶段 1 P1-1～P1-11 已在云主机 xPack 免 root 环境（riscv-none-elf-gcc 14.2 + QEMU 9.2.4）完成全量编译与冒烟复验，零警告，<code>make test</code> 16 项断言全部通过；已纳管 16550 UART、CLINT 定时器与 RAM 回环块设备，由平台总线统一枚举、元监控器统一观测，调度器支持协作/抢占式切换、按优先级调度、等待可限时且可在条件变量上原子放锁等待，并由互斥锁（含优先级继承、天花板与同任务重入）与信号量保护共享资源，链接脚本 LOAD 段为 RX/R/RW 独立权限。
-      </div>
-    </div>
+    <div class="cmd"><span>make</span>        <i># 构建</i>
+<span>make test</span>   <i># 冒烟测试（24 项断言）</i>
+<span>make run</span>    <i># 运行，Ctrl+A 再按 X 退出</i></div>
+    <p class="note" style="margin:10px 0 0">riscv-none-elf-gcc 14.2 + QEMU 9.2.4，链接基址 0x80000000。全量 24 项 / 217 条 ok / 约 23.7 秒；text 44518 · data 16 · bss 10816；编译与静态分析零告警。</p>
   </section>
 
 </main>
 
 <footer>
-  <div class="wrap row">
-    <div>仓库：<a href="https://github.com/MedianiGray/daometa">MedianiGray/daometa</a> · Public · 默认分支 <span class="cell-code">main</span></div>
-    <div>固件版本 <span class="cell-code">1.14.0</span> · 本页由仓库 docs 目录静态托管</div>
+  <div class="wrap row2">
+    <div><span><a href="https://github.com/MedianiGray/daometa">MedianiGray/daometa</a> · Public · main</span></div>
+    <div><span>固件 1.14.0 · docs 目录静态托管</span></div>
   </div>
 </footer>
 
