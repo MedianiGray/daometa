@@ -15,7 +15,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.19.0"
+#define DAOMETA_VERSION     "1.20.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -2891,6 +2891,224 @@ static void selftest_ipi(void)
     }
 }
 
+/* ============ 第 30 项：任务表跨核安全与就绪任务迁移 ============ */
+
+#define P25_JOBS 6U
+
+static volatile uint32_t s_p25_done;
+static volatile uint32_t s_p25_cpu_mask;          /* 位图：哪些核跑过任务 */
+static volatile uint32_t s_p25_ran[TASK_TABLE_SIZE];
+
+static void p25_job(void *arg)
+{
+    uintptr_t id = (uintptr_t)arg;
+    uint32_t me = smp_cpu_index();
+    __atomic_or_fetch(&s_p25_cpu_mask, 1U << me, __ATOMIC_RELEASE);
+    if (id < TASK_TABLE_SIZE) {
+        __atomic_add_fetch(&s_p25_ran[id], 1U, __ATOMIC_RELAXED);
+    }
+    __atomic_add_fetch(&s_p25_done, 1U, __ATOMIC_RELEASE);
+}
+
+/* 空任务：建完立刻被外部回收，用来验证「从核上建/销任务」这条路 */
+static void p25_empty(void *arg)
+{
+    (void)arg;
+}
+
+static volatile int      s_p25_b_ok;
+static volatile uint32_t s_p25_b_done;
+
+static void p25_builder(void *arg)
+{
+    (void)arg;
+    int a = task_create(p25_empty, NULL, 1U, -1);
+    int b = task_create(p25_empty, NULL, 1U, -1);
+    /* 先归到本核，主核就不会抢先去跑它们；再在这里回收，走的正是表锁路径 */
+    if (a >= 0) { (void)task_set_owner(a, 1U); }
+    if (b >= 0) { (void)task_set_owner(b, 1U); }
+    bool good = (a >= 0) && (b >= 0) && (a != b);
+    if (a >= 0) { (void)task_exit(a); }
+    if (b >= 0) { (void)task_exit(b); }
+    __atomic_store_n(&s_p25_b_ok, good ? 1 : 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_p25_b_done, 1U, __ATOMIC_RELEASE);
+}
+
+#define P25_STRESS_ROUNDS 30U
+
+static volatile uint32_t s_p25_err;
+static volatile uint32_t s_p25_rounds;
+static volatile uint64_t s_p25_t0;                /* 两核共同的起跑时刻（mtime） */
+
+/*
+ * 两核各跑一份：同时 create/create/exit，把锁没生效的形状（抢同槽）显出来。
+ * 关键在「同时」——不从同一个时刻起跑，两核的时间差远大于一轮循环的耗时，
+ * 永远不会重叠（第一版就是这样：overlap 恒 0，看着像锁生效，其实只是错开）。
+ * 所以先约定一个共同的起跑时刻，两边忙等到点再冲。
+ */
+static void p25_stress(void *arg)
+{
+    (void)arg;
+    uint64_t t0 = __atomic_load_n(&s_p25_t0, __ATOMIC_ACQUIRE);
+    while (hal_get_mtime() < t0) {
+        /* 对齐到同一时刻 */
+    }
+    for (uint32_t r = 0; r < P25_STRESS_ROUNDS; r++) {
+        int a = task_create(p25_empty, NULL, 1U, -1);
+        int b = task_create(p25_empty, NULL, 1U, -1);
+        if (a < 0 || b < 0 || a == b ||
+            a >= (int)TASK_TABLE_SIZE || b >= (int)TASK_TABLE_SIZE) {
+            __atomic_add_fetch(&s_p25_err, 1U, __ATOMIC_RELAXED);
+        }
+        if (a >= 0) { (void)task_exit(a); }
+        if (b >= 0) { (void)task_exit(b); }
+        __atomic_add_fetch(&s_p25_rounds, 1U, __ATOMIC_RELEASE);
+    }
+}
+
+static volatile uint32_t s_p25_hold_done;
+
+/* 在从核上把表锁占住一段时间，留给主核去探查 */
+static void p25_holder(void *arg)
+{
+    (void)arg;
+    (void)task_tbl_hold(200000ULL);
+    __atomic_store_n(&s_p25_hold_done, 1U, __ATOMIC_RELEASE);
+}
+
+static uint32_t p25_ready_count(uint32_t hart)
+{
+    uint32_t n = 0U;
+    for (int i = 0; i < (int)TASK_TABLE_SIZE; i++) {
+        if (task_owner_of(i) == hart && task_state_of(i) == TASK_READY) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static void selftest_balance(void)
+{
+    hal_uart_puts("\n[p25] shared task table + ready-task migration\n");
+
+    s_p25_done = 0U;
+    s_p25_cpu_mask = 0U;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        s_p25_ran[i] = 0U;
+    }
+
+    int tids[P25_JOBS];
+    bool created = true;
+    for (uint32_t i = 0; i < P25_JOBS; i++) {
+        tids[i] = task_create(p25_job, (void *)(uintptr_t)i, 1U, -1);
+        if (tids[i] < 0) {
+            created = false;
+        }
+    }
+    print_check("p25 six jobs created: ", created);
+
+    bool distinct = created;
+    for (uint32_t i = 0; i < P25_JOBS && distinct; i++) {
+        for (uint32_t j = i + 1U; j < P25_JOBS; j++) {
+            if (tids[i] == tids[j]) {
+                distinct = false;
+            }
+        }
+    }
+    print_check("p25 slots distinct: ", distinct);
+
+    int moved = task_balance();
+    hal_uart_puts("p25 balance moved: ");
+    q_print_dec((uint32_t)moved);
+    hal_uart_puts("\n");
+    print_check("p25 balance moved jobs: ", moved >= 1);
+
+    /* 先清点再叫醒：叫早了从核会当场把它们跑掉，分布就不可观测 */
+    uint32_t c0 = p25_ready_count(0U);
+    uint32_t c1 = p25_ready_count(1U);
+    uint32_t diff = (c0 > c1) ? (c0 - c1) : (c1 - c0);
+    hal_uart_puts("p25 ready split 0/1: ");
+    q_print_dec(c0);
+    hal_uart_puts("/");
+    q_print_dec(c1);
+    hal_uart_puts("\n");
+    print_check("p25 owner split even: ", diff <= 1U && c1 >= 1U);
+
+    if (moved > 0) {
+        smp_ipi_send(1U);             /* 搬完再叫：从核此刻还睡在 wfi 里 */
+    }
+    task_run();
+    bool all = wait_until_volatile(&s_p25_done, P25_JOBS, 10000000ULL);
+    print_check("p25 all jobs completed: ", all);
+    print_check("p25 jobs ran on both harts: ",
+                __atomic_load_n(&s_p25_cpu_mask, __ATOMIC_ACQUIRE) == 0x3U);
+
+    s_p25_b_ok = 0;
+    s_p25_b_done = 0U;
+    int bid = task_create(p25_builder, NULL, 1U, -1);
+    bool pinned = (bid >= 0) && task_set_owner(bid, 1U);
+    smp_ipi_send(1U);
+    task_run();                       /* 主核此刻没有本核任务，直接返回 */
+    bool bdone = wait_until_volatile(&s_p25_b_done, 1U, 5000000ULL);
+    print_check("p25 builder on hart1 built two: ",
+                bdone && pinned &&
+                __atomic_load_n(&s_p25_b_ok, __ATOMIC_ACQUIRE) == 1);
+
+    /* 两核同时建/销：有锁时每个槽位只属于一个建造者，没有「两核拿到同一空槽」 */
+    s_p25_err = 0U;
+    s_p25_rounds = 0U;
+    task_tbl_overlap_reset();
+    task_tbl_slow_set(true);          /* 压测期把临界区拉长：重叠要能被看见 */
+    __atomic_store_n(&s_p25_t0, hal_get_mtime() + 500000ULL, __ATOMIC_RELEASE);  /* 50 ms 后同时起跑 */
+    int sid0 = task_create(p25_stress, NULL, 1U, -1);
+    int sid1 = task_create(p25_stress, NULL, 1U, -1);
+    bool two = (sid0 >= 0) && (sid1 >= 0) && (sid0 != sid1) &&
+               task_set_owner(sid1, 1U);
+    smp_ipi_send(1U);
+    task_run();
+    bool stressed = wait_until_volatile(&s_p25_rounds, 2U * P25_STRESS_ROUNDS, 10000000ULL);
+    uint32_t err = __atomic_load_n(&s_p25_err, __ATOMIC_ACQUIRE);
+    hal_uart_puts("p25 stress rounds/errors: ");
+    q_print_dec(__atomic_load_n(&s_p25_rounds, __ATOMIC_ACQUIRE));
+    hal_uart_puts("/");
+    q_print_dec(err);
+    hal_uart_puts("\n");
+    task_tbl_slow_set(false);
+    uint32_t ovl = task_tbl_overlap();
+    hal_uart_puts("p25 table-lock overlap: ");
+    q_print_dec(ovl);
+    hal_uart_puts("\n");
+    print_check("p25 stress both harts ran: ", two && stressed);
+    print_check("p25 stress no slot clash: ", stressed && err == 0U);
+    print_check("p25 critical section exclusive: ", stressed && ovl == 0U);
+
+    /* 确定的互斥验证：从核持锁停 200 ms，主核去 trylock 必须被挡住 */
+    s_p25_hold_done = 0U;
+    int hid = task_create(p25_holder, NULL, 1U, -1);
+    bool hp = (hid >= 0) && task_set_owner(hid, 1U);
+    smp_ipi_send(1U);
+    uint64_t w0 = hal_get_mtime();
+    while ((hal_get_mtime() - w0) < 30000ULL) {      /* 给从核 30 ms 进临界区 */
+        /* 等它进去 */
+    }
+    bool blocked = task_tbl_probe();
+    print_check("p25 table lock blocks other hart: ", hp && blocked);
+    bool held = wait_until_volatile(&s_p25_hold_done, 1U, 1000000ULL);
+
+    bool clean = p24_wait_clean(200000ULL);
+    print_check("p25 resources clean: ", clean);
+
+    if (created && distinct && moved >= 1 && diff <= 1U && c1 >= 1U && all &&
+        __atomic_load_n(&s_p25_cpu_mask, __ATOMIC_ACQUIRE) == 0x3U &&
+        bdone && two && stressed && err == 0U && ovl == 0U &&
+        hp && blocked && held &&
+        clean && task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p125 clean\n");
+    } else {
+        hal_uart_puts("p125 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -2994,6 +3212,7 @@ void main(void)
     /* 必须放在定时器起来之后：从核要跑任务、要延时，两核都得有自己的 tick */
     selftest_smp_sched();
     selftest_ipi();
+    selftest_balance();
 
     uint64_t last_second = 0;
 

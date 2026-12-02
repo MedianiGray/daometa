@@ -267,6 +267,16 @@ void     task_wait_boost_set(bool on);      /* 兼容写法：true=ALWAYS，fals
 bool     task_wait_boost_get(void);         /* 任一非关档开启即为真 */
 uint64_t task_wait_boost_count(void);       /* 补贴实际生效的次数 */
 
+/* 把本核多余的就绪任务搬到另一核（只搬 READY），返回搬迁个数 */
+int      task_balance(void);
+
+/* 任务表锁的观测面（自检用）：overlap>0 说明两核同时进过临界区 */
+void     task_tbl_slow_set(bool on);        /* 拉长临界区，把重叠从偶发变必然 */
+uint32_t task_tbl_overlap(void);
+bool     task_tbl_hold(uint64_t us);        /* 在表锁里停 us 微秒（自检用） */
+bool     task_tbl_probe(void);              /* 试拿表锁：true=被挡住（锁生效） */
+void     task_tbl_overlap_reset(void);
+
 task_state_t task_state_of(int tid);
 int      task_current(void);
 size_t   task_count(void);

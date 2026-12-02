@@ -11,7 +11,7 @@ BUILD   := build
 GDB_PORT ?= 1234
 SMOKE_LIMIT ?= 100
 SMP ?= 2
-DONE_MARK ?= p124 clean
+DONE_MARK ?= p125 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -302,6 +302,23 @@ test: $(ELF)
 	   && echo "[PASS] cross-hart wakeup (job pinned to hart1 sleeps on chan/" \
 	   && echo "       hart0 wakes it by IPI, 3 rounds under 5ms, clean)" \
 	   || { echo "[FAIL] smp-ipi"; exit 1; }
+	@grep -q "p125 clean" $(BUILD)/smoke.log \
+	   && grep -q "p25 six jobs created: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 slots distinct: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 balance moved jobs: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 owner split even: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 all jobs completed: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 jobs ran on both harts: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 builder on hart1 built two: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 stress both harts ran: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 stress no slot clash: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 critical section exclusive: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 table lock blocks other hart: ok" $(BUILD)/smoke.log \
+	   && grep -q "p25 resources clean: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] shared task table + migration (locked slot alloc/" \
+	   && echo "       ready tasks split 3/3, ran on both harts/builder on hart1/" \
+	   && echo "       concurrent create-exit no clash/trylock blocked/clean)" \
+	   || { echo "[FAIL] smp-balance"; exit 1; }
 	@echo "smoke test passed"
 
 clean:
