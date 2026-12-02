@@ -11,7 +11,7 @@ BUILD   := build
 GDB_PORT ?= 1234
 SMOKE_LIMIT ?= 100
 SMP ?= 2
-DONE_MARK ?= p123 clean
+DONE_MARK ?= p124 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -292,6 +292,16 @@ test: $(ELF)
 	   && echo "[PASS] secondary hart scheduling (jobs pinned to own hart/" \
 	   && echo "       both harts finished/per-hart tick wakes delay/clean)" \
 	   || { echo "[FAIL] smp-scheduling"; exit 1; }
+	@grep -q "p124 clean" $(BUILD)/smoke.log \
+	   && grep -q "p24 sleeper created: ok" $(BUILD)/smoke.log \
+	   && grep -q "p24 sleeper pinned to hart1: ok" $(BUILD)/smoke.log \
+	   && grep -q "p24 sleeper armed on hart1: ok" $(BUILD)/smoke.log \
+	   && grep -q "p24 woke all rounds: ok" $(BUILD)/smoke.log \
+	   && grep -q "p24 latency below tick: ok" $(BUILD)/smoke.log \
+	   && grep -q "p24 resources clean: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] cross-hart wakeup (job pinned to hart1 sleeps on chan/" \
+	   && echo "       hart0 wakes it by IPI, 3 rounds under 5ms, clean)" \
+	   || { echo "[FAIL] smp-ipi"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

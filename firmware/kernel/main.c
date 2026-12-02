@@ -15,7 +15,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.18.0"
+#define DAOMETA_VERSION     "1.19.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -2691,6 +2691,18 @@ static void selftest_smp(void)
     }
 }
 
+/* 轮询等待一个计数变量到达目标值，超时用 mtime（10 MHz，全局同源） */
+static bool wait_until_volatile(volatile uint32_t *flag, uint32_t want, uint64_t us_limit)
+{
+    uint64_t t0 = hal_get_mtime();
+    while (__atomic_load_n(flag, __ATOMIC_ACQUIRE) < want) {
+        if ((hal_get_mtime() - t0) > us_limit) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /* ============ 第 28 项：从核参与调度（任务按核分区） ============ */
 
 static volatile uint32_t s_p23_cpu_by_owner[2];
@@ -2753,7 +2765,9 @@ static void selftest_smp_sched(void)
     smp_dispatch_go();                 /* 放从核进调度：此刻任务表已建完 */
     task_run();                        /* 主核只挑 owner==0 的两单 */
 
-    bool sec = smp_wait_dispatch(100U);
+    bool sec = smp_wait_dispatch(100U);       /* 从核已接管调度 */
+    /* 从核此后常驻，主核 task_run 返回不代表它跑完了——单独等它那两单落地 */
+    bool both_ran = wait_until_volatile(&s_p23_done[1], 2U, 10000000ULL);
 
     hal_uart_puts("p23 job cpu by owner: ");
     q_print_dec(s_p23_cpu_by_owner[0]);
@@ -2768,16 +2782,112 @@ static void selftest_smp_sched(void)
     print_check("p23 jobs ran on own hart: ",
                 s_p23_cpu_by_owner[0] == 0U && s_p23_cpu_by_owner[1] == 1U);
     print_check("p23 both harts finished jobs: ",
-                s_p23_done[0] == 2U && s_p23_done[1] == 2U);
+                s_p23_done[0] == 2U && s_p23_done[1] == 2U && both_ran);
     print_check("p23 delay woke on both harts: ",
                 s_p23_short_sleep[0] == 0U && s_p23_short_sleep[1] == 0U);
     print_check("p23 secondary dispatch done: ", sec);
     print_check("p23 resources clean: ", task_is_clean() && pmm_is_clean());
 
-    if (task_is_clean() && pmm_is_clean() && sec) {
+    if (task_is_clean() && pmm_is_clean() && sec && both_ran) {
         hal_uart_puts("p123 clean\n");
     } else {
         hal_uart_puts("p123 LEAK\n");
+    }
+}
+
+/* ============ 第 29 项：核间中断与跨核唤醒 ============ */
+
+#define P24_CHAN      0x20241202ULL
+#define P24_ROUNDS    3U
+#define P24_GIVE_UP_US 200000ULL       /* 等唤醒 20 ms 就认输：tick 是 100 ms，差一个量级 */
+
+static volatile uint32_t s_p24_done;        /* 已被唤醒的次数 */
+static volatile uint32_t s_p24_seen_cpu;    /* 任务体回读到的核号 */
+
+static void p24_sleeper(void *arg)
+{
+    (void)arg;
+    __atomic_store_n(&s_p24_seen_cpu, smp_cpu_index(), __ATOMIC_RELEASE);
+    for (uint32_t r = 0; r < P24_ROUNDS; r++) {
+        task_block_on(P24_CHAN);            /* 谁叫醒我，由对面那核的 IPI 决定 */
+        __atomic_add_fetch(&s_p24_done, 1U, __ATOMIC_RELAXED);
+    }
+}
+
+/* 等「登记等待者」出现，而不是等某个自设标志：wait_chan 置位的时刻才算真睡着 */
+static bool p24_wait_waiter(uint64_t us_limit)
+{
+    uint64_t t0 = hal_get_mtime();
+    while (task_waiter_count(P24_CHAN) < 1U) {
+        if ((hal_get_mtime() - t0) > us_limit) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool p24_wait_clean(uint64_t us_limit)
+{
+    uint64_t t0 = hal_get_mtime();
+    while (!(task_is_clean() && pmm_is_clean())) {
+        if ((hal_get_mtime() - t0) > us_limit) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void selftest_ipi(void)
+{
+    hal_uart_puts("\n[p24] cross-hart wakeup by IPI\n");
+
+    s_p24_done = 0U;
+    s_p24_seen_cpu = 0xFFFFFFFFU;
+
+    int tid = task_create(p24_sleeper, NULL, 1U, -1);
+    print_check("p24 sleeper created: ", tid >= 0);
+    print_check("p24 sleeper pinned to hart1: ", tid >= 0 && task_set_owner(tid, 1U));
+
+    /* 从核此刻在 wfi：新任务只是 READY，不会自己跑起来，得有人叫它 */
+    smp_ipi_send(1U);
+
+    bool armed = p24_wait_waiter(2000000ULL);       /* 200 ms 内睡着 */
+    print_check("p24 sleeper armed on hart1: ", armed && s_p24_seen_cpu == 1U);
+
+    uint64_t worst = 0U;
+    uint32_t woke = 0U;
+    for (uint32_t r = 1U; r <= P24_ROUNDS && armed; r++) {
+        if (!p24_wait_waiter(2000000ULL)) {
+            break;
+        }
+        uint64_t t0 = hal_get_mtime();
+        task_wake_channel(P24_CHAN);                /* 目标在 1 号核 → mark_ready 发 IPI */
+        bool ok = wait_until_volatile(&s_p24_done, r, P24_GIVE_UP_US);
+        uint64_t dt = hal_get_mtime() - t0;
+        if (dt > worst) {
+            worst = dt;
+        }
+        if (!ok) {
+            break;
+        }
+        woke = r;
+    }
+
+    hal_uart_puts("p24 wake latency: ");
+    q_print_dec((uint32_t)(worst / 10U));           /* mtime 10 MHz：1 µs = 10 */
+    hal_uart_puts(" us worst of ");
+    q_print_dec(P24_ROUNDS);
+    hal_uart_puts("\n");
+
+    print_check("p24 woke all rounds: ", woke == P24_ROUNDS);
+    print_check("p24 latency below tick: ", worst < P24_GIVE_UP_US);
+    print_check("p24 resources clean: ", p24_wait_clean(100000ULL));
+
+    if (woke == P24_ROUNDS && worst < P24_GIVE_UP_US &&
+        task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p124 clean\n");
+    } else {
+        hal_uart_puts("p124 LEAK\n");
     }
 }
 
@@ -2883,6 +2993,7 @@ void main(void)
 
     /* 必须放在定时器起来之后：从核要跑任务、要延时，两核都得有自己的 tick */
     selftest_smp_sched();
+    selftest_ipi();
 
     uint64_t last_second = 0;
 

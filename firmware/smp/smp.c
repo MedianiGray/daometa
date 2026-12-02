@@ -73,6 +73,25 @@ uint32_t smp_cpu_index(void)
     return (id < (uint64_t)SMP_MAX_HARTS) ? (uint32_t)id : 0U;
 }
 
+void smp_ipi_send(uint32_t hart)
+{
+    if (hart >= SMP_MAX_HARTS) {
+        return;
+    }
+    /*
+     * 顺序不能反：先把「谁该跑」的状态写进内存，再叫对方来看。
+     * fence 放在写 msip 之前——若对方被叫醒时还看不到状态，它会白醒一次
+     * 然后接着睡，而这边以为已经叫过了。
+     */
+    __asm__ volatile("fence rw, rw" ::: "memory");
+    *(volatile uint32_t *)CLINT_MSIP(hart) = 1U;
+}
+
+void smp_ipi_clear(void)
+{
+    *(volatile uint32_t *)CLINT_MSIP(smp_cpu_index()) = 0U;
+}
+
 void smp_dispatch_go(void)
 {
     __atomic_store_n(&s_dispatch_go, 1U, __ATOMIC_RELEASE);
@@ -205,11 +224,15 @@ void smp_secondary_main(uint32_t hartid)
 
     task_hart_init();
     hal_timer_attach();                     /* 本核 mtimecmp + trap 入口 + 开中断 */
-    task_run();                             /* 只挑 owner==本核 的任务 */
-
     __atomic_store_n(&s_dispatch_done, 1U, __ATOMIC_RELEASE);
 
+    /*
+     * 从核此后常驻调度：有活就跑到没活，没活就 wfi 等下一次中断。
+     * 「等下一次中断」有两个来源——自己的 tick（100 ms 一次）和别的核发来的 IPI。
+     * 这也是跨核唤醒能成立的结构前提：从核必须随时能被叫醒、且叫醒后会重新看任务表。
+     */
     for (;;) {
-        __asm__ volatile("wfi");            /* 自己那份跑完，本核闲着 */
+        task_run();
+        __asm__ volatile("wfi");
     }
 }

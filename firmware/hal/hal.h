@@ -14,6 +14,11 @@
 #define VIRT_CLINT_BASE     0x02000000UL
 #define CLINT_MTIMECMP      (VIRT_CLINT_BASE + 0x4000UL)
 #define CLINT_MTIME         (VIRT_CLINT_BASE + 0xBFF8UL)
+/*
+ * msip 的步长是 4 字节（mtimecmp 是 8 字节）——这是 CLINT 布局里最容易写错的一处。
+ * 写成 +hart*8 会在 1 号核上落到 mtimecmp 的低半字，症状是「发 IPI 把别人的定时器改了」。
+ */
+#define CLINT_MSIP(hart)    (VIRT_CLINT_BASE + (uint64_t)(hart) * 4UL)
 #define CLINT_TIMEBASE_HZ   10000000UL     /* QEMU virt 时间基准 10 MHz */
 
 /* ---- 串口（16550） ---- */
@@ -28,6 +33,7 @@ void     hal_timer_deinit(void);          /* 空模式：可关闭（有无相�
 void     hal_timer_attach(void);          /* 从核挂定时器：本核 mtimecmp + trap 入口 + 开中断 */
 uint64_t hal_get_tick(void);
 void     hal_delay_ms(uint32_t ms);
+uint64_t hal_get_mtime(void);         /* 原始 CLINT mtime（10 MHz，跨核同源，可测微秒级间隔） */
 
 /* ---- 中断 ---- */
 void     hal_irq_enable(void);

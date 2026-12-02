@@ -32,6 +32,10 @@ uint32_t smp_hart_id(void);
 uint32_t smp_cpu_index(void);
 
 /* 第二次放行：主核准备好 owner=1 的任务后置位，从核据此进入调度循环 */
+/* 核间中断（IPI）：写目标核的 msip 触发一次软中断 */
+void     smp_ipi_send(uint32_t hart);
+void     smp_ipi_clear(void);               /* 清本核 msip（软中断入口第一件事） */
+
 void     smp_dispatch_go(void);
 bool     smp_dispatch_done(void);
 bool     smp_wait_dispatch(uint64_t ticks);   /* 主核等从核跑完，超时返回 false */              /* 当前 hart 的 mhartid */

@@ -26,11 +26,14 @@ static inline volatile uint64_t *mtimecmp_of(uint32_t hart)
 #define CSR_MTVEC    0x305
 #define CSR_MEPC     0x341
 #define CSR_MCAUSE   0x342
+#define CSR_MIP      0x344
 
 #define MSTATUS_MIE  (1UL << 3)
 #define MIE_MTIE     (1UL << 7)
+#define MIE_MSIE     (1UL << 3)      /* 软中断（IPI）使能 */
 #define MCAUSE_IRQ   (1UL << 63)
 #define IRQ_M_TIMER  7
+#define IRQ_M_SOFTWARE 3
 #define MCAUSE_M_ECALL 11
 
 extern void _trap_entry(void);
@@ -77,7 +80,7 @@ void hal_timer_init(uint32_t interval_ms)
     MTIMECMP_LO = (uint32_t)(MTIME + s_interval);
 
     csr_write(CSR_MTVEC, (uint64_t)_trap_entry);
-    csr_set(CSR_MIE, MIE_MTIE);
+    csr_set(CSR_MIE, MIE_MTIE | MIE_MSIE);
     csr_set(CSR_MSTATUS, MSTATUS_MIE);
 }
 
@@ -97,7 +100,7 @@ void hal_timer_attach(void)
     MTIMECMP_LO = (uint32_t)(MTIME + s_interval);
 
     csr_write(CSR_MTVEC, (uint64_t)_trap_entry);
-    csr_set(CSR_MIE, MIE_MTIE);
+    csr_set(CSR_MIE, MIE_MTIE | MIE_MSIE);
     csr_set(CSR_MSTATUS, MSTATUS_MIE);
 }
 
@@ -111,6 +114,11 @@ void hal_timer_deinit(void)
 uint64_t hal_get_tick(void)
 {
     return s_tick;
+}
+
+uint64_t hal_get_mtime(void)
+{
+    return MTIME;
 }
 
 void hal_delay_ms(uint32_t ms)
@@ -141,6 +149,17 @@ uint64_t trap_handler(uint64_t frame_sp)
 {
     uint64_t cause = csr_read(CSR_MCAUSE);
     uint64_t *f = (uint64_t *)frame_sp;
+
+    /*
+     * 软中断（IPI）：别人叫我「去看看自己的就绪集」。
+     * msip 必须由本核写 0 清掉——mip 只读，清不掉；不清就会一直挂着中断风暴。
+     * 这里不涨 s_tick：tick 的语义是「时间过去了」，IPI 不是时间。
+     */
+    if ((cause & MCAUSE_IRQ) && ((cause & ~MCAUSE_IRQ) == IRQ_M_SOFTWARE)) {
+        smp_ipi_clear();
+        task_tick_wake();
+        return task_schedule(frame_sp);
+    }
 
     if ((cause & MCAUSE_IRQ) && ((cause & ~MCAUSE_IRQ) == IRQ_M_TIMER)) {
         MTIMECMP = MTIME + s_interval;

@@ -139,8 +139,10 @@ static int alloc_slot(void)
 /* 是否还有普通任务处于睡眠阻塞 */
 static bool any_sleeping(void)
 {
+    uint32_t me = smp_cpu_index();
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
         if (s_tasks[i].used && !s_tasks[i].is_idle &&
+            s_tasks[i].owner == me &&
             s_tasks[i].state == TASK_SLEEPING) {
             return true;
         }
@@ -148,12 +150,44 @@ static bool any_sleeping(void)
     return false;
 }
 
+/* 本核还有没有普通任务（不管什么状态）。idle 用它判断「自己该不该退场」：
+   退出条件必须按核算，用全局的 s_used 会让一核的 idle 因另一核有活而永远不退。 */
+static bool hart_has_jobs(void)
+{
+    uint32_t me = smp_cpu_index();
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if (s_tasks[i].used && !s_tasks[i].is_idle &&
+            s_tasks[i].owner == me) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* 内部 idle 任务：无普通任务可跑时 wfi 等待；全部普通任务结束则回内核 */
+/*
+ * 把一个任务置为就绪，并在它「不归本核」时通知它的归属核。
+ * 分区的含义是「本核只能选本核的任务」，所以别的核把任务置就绪之后，
+ * 它自己那一侧不会自动知道——必须发一次 IPI 让对方重新看一遍任务表。
+ * 通知放在置位之后、且 send 里带 fence：先有状态，再有叫醒。
+ */
+static void mark_ready(size_t idx)
+{
+    if (idx >= TASK_TABLE_SIZE) {
+        return;                     /* 越界的索引只可能来自算错的指针差，宁可丢一次唤醒 */
+    }
+    s_tasks[idx].state = TASK_READY;
+    uint32_t me = smp_cpu_index();
+    if (s_tasks[idx].owner != me) {
+        smp_ipi_send(s_tasks[idx].owner);
+    }
+}
+
 static void idle_entry(void *arg)
 {
     (void)arg;
     for (;;) {
-        if (s_used == 0U && !any_sleeping()) {
+        if (!hart_has_jobs() && !any_sleeping()) {
             exit_to_kernel(s_tasks[s_idle_tid].frame_sp, s_idle_ctx);
             return;
         }
@@ -450,9 +484,20 @@ uint32_t task_owner_of(int tid)
 
 void task_init(void)
 {
+    uint32_t me = smp_cpu_index();
     /* 上一轮可能还有已退出但未回收的栈页，先还干净再重置（否则这页永久丢失） */
     task_reclaim_pending();
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        /*
+         * 只清本核的槽位。从核常驻调度后它自己那份 idle 与任务必须原样留着——
+         * 主核一清表就把从核 idle 的 frame_sp 写成 0，下次它进中断就跳到 0 去了。
+         */
+        if (s_tasks[i].used && s_tasks[i].owner != me) {
+            continue;
+        }
+        if (s_tasks[i].used && !s_tasks[i].is_idle) {
+            __atomic_sub_fetch(&s_used, 1U, __ATOMIC_RELAXED);
+        }
         s_tasks[i].used = false;
         s_tasks[i].is_idle = false;
         s_tasks[i].entry = NULL;
@@ -481,7 +526,6 @@ void task_init(void)
         s_run_base[i] = 0U;
         s_wait_base[i] = 0U;
     }
-    s_used = 0U;
     s_switches = 0U;
     s_preempts = 0U;
     s_slice_expire = 0U;
@@ -567,7 +611,7 @@ bool task_resume(int tid)
     if (t->state != TASK_SUSPENDED) {
         return false;
     }
-    t->state = TASK_READY;
+    mark_ready((size_t)(t - s_tasks));
     return true;
 }
 
@@ -848,7 +892,7 @@ void task_wake_channel(uint64_t chan)
             s_tasks[i].wait_chan = 0U;
             s_tasks[i].timeout_tick = 0U;
             s_tasks[i].timed_out = false;              /* 正常唤醒，不算超时 */
-            s_tasks[i].state = TASK_READY;
+            mark_ready(i);
         }
     }
 }
@@ -875,7 +919,7 @@ bool task_wake_channel_one(uint64_t chan)
     s_tasks[best].wait_chan = 0U;
     s_tasks[best].timeout_tick = 0U;
     s_tasks[best].timed_out = false;
-    s_tasks[best].state = TASK_READY;
+    mark_ready((size_t)best);
     return true;
 }
 
@@ -1007,7 +1051,7 @@ int task_waitq_pop(task_waitq_t *q, uint64_t chan)
         tt->wait_chan = 0U;
         tt->timeout_tick = 0U;
         tt->timed_out = false;
-        tt->state = TASK_READY;
+        mark_ready((size_t)(tt - s_tasks));
         return t;
     }
     return TASK_INVALID;
@@ -1082,7 +1126,7 @@ uint32_t task_waitq_flush(task_waitq_t *q, uint64_t chan)
         tt->wait_chan = 0U;
         tt->timeout_tick = 0U;
         tt->timed_out = false;
-        tt->state = TASK_READY;
+        mark_ready((size_t)(tt - s_tasks));
         n++;
     }
     q->tail = TASK_INVALID;
