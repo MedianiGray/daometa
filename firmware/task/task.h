@@ -267,8 +267,23 @@ void     task_wait_boost_set(bool on);      /* 兼容写法：true=ALWAYS，fals
 bool     task_wait_boost_get(void);         /* 任一非关档开启即为真 */
 uint64_t task_wait_boost_count(void);       /* 补贴实际生效的次数 */
 
-/* 把本核多余的就绪任务搬到另一核（只搬 READY），返回搬迁个数 */
+/* 把本核多余的就绪任务搬到另一核（只搬 READY），返回搬迁个数。
+   1.21.0 起判据看「个数 + 权重和」两笔账，不再只看个数。 */
 int      task_balance(void);
+
+/* 就绪集合的对外观测：个数与权重和（都按核，来源是就绪位图） */
+uint32_t task_ready_count(uint32_t hart);
+uint32_t task_ready_weight(uint32_t hart);
+
+/* 跨核移交：请求把 target 核上某个 RUNNING/READY 任务接过来。
+   对方面在最近一次 trap 边界自愿交出（frame 已存好），交接一次持锁完成。
+   返回 false 表示参数不成立（tid 无效/idle/不在 target 核/不在可搬状态）。 */
+bool     task_migrate_request(int tid, uint32_t target);
+uint32_t task_mig_done_count(void);         /* 成功移交的次数（自检用） */
+
+/* 就绪位图与 TCB 的一致性审计：返回不一致条目数，0 为干净。
+   只在静止时刻（无任务在跑）调用——动态窗口里 state 与位非原子更新。 */
+uint32_t task_rq_audit(void);
 
 /* 任务表锁的观测面（自检用）：overlap>0 说明两核同时进过临界区 */
 void     task_tbl_slow_set(bool on);        /* 拉长临界区，把重叠从偶发变必然 */

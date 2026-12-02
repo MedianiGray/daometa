@@ -11,7 +11,7 @@ BUILD   := build
 GDB_PORT ?= 1234
 SMOKE_LIMIT ?= 100
 SMP ?= 2
-DONE_MARK ?= p125 clean
+DONE_MARK ?= p126 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -319,6 +319,25 @@ test: $(ELF)
 	   && echo "       ready tasks split 3/3, ran on both harts/builder on hart1/" \
 	   && echo "       concurrent create-exit no clash/trylock blocked/clean)" \
 	   || { echo "[FAIL] smp-balance"; exit 1; }
+	@grep -q "p126 clean" $(BUILD)/smoke.log \
+	   && grep -q "p26 ready slot exit keeps bitmap clean: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 five jobs created: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 weights staged: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 weighted split even: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 ready bitmap consistent: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 weighted jobs all ran: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 handover prepared: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 long job started on hart1: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 handover requested: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 handover switched owner: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 long job ran on both harts: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 peer not starved: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 final bitmap clean: ok" $(BUILD)/smoke.log \
+	   && grep -q "p26 resources clean: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] ready bitmap + weighted balance + handover (bitmap indices/" \
+	   && echo "       weighted split 3/6 vs 2/5/bitmap-TCB audit clean/" \
+	   && echo "       long job handed over mid-run, ran on both harts/peer fed)" \
+	   || { echo "[FAIL] smp-handover"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

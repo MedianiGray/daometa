@@ -217,6 +217,63 @@ static inline bool slot_used(const task_t *t)
     return __atomic_load_n(&t->used, __ATOMIC_ACQUIRE);
 }
 
+/* ---------------- 就绪位图与存活计数 ----------------
+ *
+ * 1.20.0 的 pick_ready 是「无锁扫全表」，正确性靠两件纪律：used 发布位、
+ * 「运行态字段各核只改自己的」。这是纪律不是结构——只要有人在别的地方写一次，
+ * 失效方式仍然是「偶发、难复现」。本项把拾取路径改成「只读本核独占写的那一个字」：
+ *
+ *   s_ready[h] 的第 i 位 = 槽 i 处于 READY 且归核 h。
+ *   本核置/清位 —— 写自己的片，私有，无锁；
+ *   跨核搬移   —— 清 A 片 + 置 B 片 + 换 owner + 换 state，四步在一次持锁里成块，
+ *                 中间态对任何读者都不可见（读者要么看到旧的、要么看到新的）。
+ *
+ * 位用原子 RMW 而不是普通写：两个核同时 OR/AND 同一个字是幂等的，不丢位，
+ * 所以「单纯置位」不必持锁；必须持锁的只有「成组搬迁」。
+ *
+ * 顺序：先写 state（release），后置位；读位用 acquire。这样「位到了」就保证
+ * 「state 也到了」，不会选中一个状态还没落地的任务。反过来（先置位后写 state）
+ * 会让 pick 读到一位「READY 位已置、state 还是 SLEEPING」的僵尸，白白空转一轮。
+ *
+ * s_live[h]：本核「非 idle 的活任务」个数。idle 判断自己该不该退场用它，
+ * 不再扫全表——那是又一条「无锁读共享表」的路。维护点只有 create/exit/init 三处。
+ */
+static volatile uint32_t s_ready[SMP_MAX_HARTS];
+static volatile int32_t  s_live[SMP_MAX_HARTS];   /* 有符号：搬 owner 时成对加减，回绕会掩盖漏账 */
+
+static inline uint32_t rq_bit(size_t idx)
+{
+    return (uint32_t)1U << (uint32_t)idx;
+}
+
+static inline void rq_set(uint32_t hart, size_t idx)
+{
+    if (hart < SMP_MAX_HARTS && idx < TASK_TABLE_SIZE) {
+        __atomic_or_fetch(&s_ready[hart], rq_bit(idx), __ATOMIC_RELEASE);
+    }
+}
+
+static inline void rq_clr(uint32_t hart, size_t idx)
+{
+    if (hart < SMP_MAX_HARTS && idx < TASK_TABLE_SIZE) {
+        __atomic_and_fetch(&s_ready[hart], ~rq_bit(idx), __ATOMIC_RELEASE);
+    }
+}
+
+static inline bool rq_has(uint32_t hart, size_t idx)
+{
+    if (hart >= SMP_MAX_HARTS || idx >= TASK_TABLE_SIZE) {
+        return false;
+    }
+    return (__atomic_load_n(&s_ready[hart], __ATOMIC_ACQUIRE) & rq_bit(idx)) != 0U;
+}
+
+/* 跨核移交的请求槽（每核一个：请求方、目标、目标任务） */
+static volatile uint32_t s_mig_req[SMP_MAX_HARTS];
+static volatile uint32_t s_mig_from[SMP_MAX_HARTS];
+static volatile int      s_mig_tid[SMP_MAX_HARTS];
+static volatile uint32_t s_mig_done;
+
 /*
  * 锁归属表：登记「哪把锁被谁持有、天花板多高」。
  * 优先级传播需要从等待者沿持有链逐级向上算，因此必须能按通道反查持有者。
@@ -270,17 +327,11 @@ static bool any_sleeping(void)
 }
 
 /* 本核还有没有普通任务（不管什么状态）。idle 用它判断「自己该不该退场」：
-   退出条件必须按核算，用全局的 s_used 会让一核的 idle 因另一核有活而永远不退。 */
+   退出条件必须按核算，用全局的 s_used 会让一核的 idle 因另一核有活而永远不退。
+   1.21.0 起用本核存活计数，不再扫全表。 */
 static bool hart_has_jobs(void)
 {
-    uint32_t me = smp_cpu_index();
-    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
-        if (s_tasks[i].used && !s_tasks[i].is_idle &&
-            s_tasks[i].owner == me) {
-            return true;
-        }
-    }
-    return false;
+    return __atomic_load_n(&s_live[smp_cpu_index()], __ATOMIC_ACQUIRE) > 0;
 }
 
 /* 内部 idle 任务：无普通任务可跑时 wfi 等待；全部普通任务结束则回内核 */
@@ -298,10 +349,14 @@ static void mark_ready(size_t idx)
     if (!slot_used(&s_tasks[idx])) {
         return;                     /* 槽位已被销毁：别把一个已回收的任务「复活」成 READY */
     }
-    s_tasks[idx].state = TASK_READY;
-    uint32_t me = smp_cpu_index();
-    if (s_tasks[idx].owner != me) {
-        smp_ipi_send(s_tasks[idx].owner);
+    uint32_t owner = s_tasks[idx].owner;
+    if (owner >= SMP_MAX_HARTS) {
+        return;                     /* 归属已坏：置位只会让 pick 反复跳过它 */
+    }
+    s_tasks[idx].state = TASK_READY;         /* 先状态 */
+    rq_set(owner, idx);                      /* 后置位（release），读侧 acquire 才能配对 */
+    if (owner != smp_cpu_index()) {
+        smp_ipi_send(owner);
     }
 }
 
@@ -512,16 +567,30 @@ static void wait_account(uint64_t now)
  * 选择下一个任务：固定优先级抢占——在就绪普通任务中选生效优先级最高者；
  * 同优先级内从当前任务之后环形选第一个，实现同级时间片轮转。
  * 没有普通任务就绪则回退 idle（idle 永远可跑，保证调度器有对象）。
+ *
+ * 候选集合来自本核的就绪位图，不再扫整张任务表：本核只写自己那片，
+ * 所以这里读到的是「别人不会同时改的字」。位之外仍然复核 state/owner，
+ * 是因为位图只是索引，不代替真相——真相仍在 TCB（用在两边对照的自检也靠这个）。
  */
 static int pick_ready(void)
 {
     uint32_t me = smp_cpu_index();
+    uint32_t mask = __atomic_load_n(&s_ready[me], __ATOMIC_ACQUIRE);
+    mask &= (uint32_t)((1U << TASK_TABLE_SIZE) - 1U);
+    if (mask == 0U) {
+        return s_idle_tid;
+    }
     int best_prio = -1;
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
-        if (slot_used(&s_tasks[i]) && !s_tasks[i].is_idle &&
-            s_tasks[i].owner == me &&
-            s_tasks[i].state == TASK_READY &&
-            (int)s_tasks[i].prio > best_prio) {
+        if ((mask & rq_bit(i)) == 0U) {
+            continue;
+        }
+        if (!slot_used(&s_tasks[i]) || s_tasks[i].is_idle ||
+            s_tasks[i].owner != me ||
+            s_tasks[i].state != TASK_READY) {
+            continue;
+        }
+        if ((int)s_tasks[i].prio > best_prio) {
             best_prio = (int)s_tasks[i].prio;
         }
     }
@@ -532,10 +601,15 @@ static int pick_ready(void)
     size_t start = (s_current >= 0) ? (size_t)s_current : (TASK_TABLE_SIZE - 1U);
     for (size_t k = 1U; k <= TASK_TABLE_SIZE; k++) {
         size_t idx = (start + k) % TASK_TABLE_SIZE;
-        if (slot_used(&s_tasks[idx]) && !s_tasks[idx].is_idle &&
-            s_tasks[idx].owner == me &&
-            s_tasks[idx].state == TASK_READY &&
-            (int)s_tasks[idx].prio == best_prio) {
+        if ((mask & rq_bit(idx)) == 0U) {
+            continue;
+        }
+        if (!slot_used(&s_tasks[idx]) || s_tasks[idx].is_idle ||
+            s_tasks[idx].owner != me ||
+            s_tasks[idx].state != TASK_READY) {
+            continue;
+        }
+        if ((int)s_tasks[idx].prio == best_prio) {
             return (int)idx;
         }
     }
@@ -578,61 +652,231 @@ void task_ensure_idle(void)
     create_idle();
 }
 
+/* 本核就绪任务个数与权重和：都以位图为入口，再复核 TCB */
+static uint32_t ready_count_of(uint32_t hart)
+{
+    uint32_t mask = __atomic_load_n(&s_ready[hart], __ATOMIC_ACQUIRE);
+    uint32_t n = 0U;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if ((mask & rq_bit(i)) == 0U) {
+            continue;
+        }
+        if (slot_used(&s_tasks[i]) && !s_tasks[i].is_idle &&
+            s_tasks[i].owner == hart && s_tasks[i].state == TASK_READY) {
+            n++;
+        }
+    }
+    return n;
+}
+
+static uint32_t ready_weight_of(uint32_t hart)
+{
+    uint32_t mask = __atomic_load_n(&s_ready[hart], __ATOMIC_ACQUIRE);
+    uint32_t w = 0U;
+    for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if ((mask & rq_bit(i)) == 0U) {
+            continue;
+        }
+        if (slot_used(&s_tasks[i]) && !s_tasks[i].is_idle &&
+            s_tasks[i].owner == hart && s_tasks[i].state == TASK_READY) {
+            w += weight_of(&s_tasks[i]);
+        }
+    }
+    return w;
+}
+
 /*
  * 把就绪任务从「活多的核」搬到「活少的核」，返回实际搬迁个数。
  *
  * 只搬 READY：RUNNING 的任务换核等于 mid-air 搬现场（frame_sp 只有一个值，
- * 搬到一半两边各存一份，回来的寄存器就是别人的）；SLEEPING/NEW 也不用搬，
- * 它们醒来时还会被自己的 owner 选中，搬了纯属多一次记账。
+ * 搬到一半两边各存一份，回来的寄存器就是别人的）。要搬正在跑的，走
+ * task_migrate_request（请求方发起、对方面在中断点自愿交出）。
  *
- * 判据用「差不超过 1」，不是「绝对相等」：8 个槽位、两核，差 1 就是能接受的最优。
- * 每搬一个就打一次 IPI——对方可能正睡在 wfi 里，不叫它就不会来看新活。
+ * 判据从 1.20.0 的「个数差 ≤ 1」改成「个数差与权重和都要平」：
+ *   个数差 > 1                —— 有人排队，搬；
+ *   权重和差 > 2              —— 个数看着平，但一边压着整堆重活，也搬。
+ * 为什么权重差用 2 作阈值：两核各一个 weight=1 的任务时差正好 0；一个 w=3 对一个
+ * w=1 时差 2，可以让它过去（分片粒度本来就有误差）；差 3 以上说明结构性失衡。
+ *
+ * 挑哪个走：遍历本核就绪任务，选「搬走之后两核权重差最小」的那个。
+ * 只挑最靠后的那种做法在加权下会失效（最靠后的可能正好是唯一的重活），
+ * 所以这里逐个算账。8 个槽位，O(n²) 的代价可以忽略。
+ *
+ * 这里仍然不自发 IPI：由调用者搬完批量叫一次——每搬一个就叫，对方会当场把刚
+ * 搬过去的跑掉，分布就不可观测（1.20.0 踩过）。
  */
 int task_balance(void)
 {
     uint32_t me = smp_cpu_index();
+    uint32_t other = (me + 1U) % SMP_MAX_HARTS;
     int moved = 0;
 
     for (uint32_t guard = 0; guard <= TASK_TABLE_SIZE; guard++) {
-        uint32_t cnt[SMP_MAX_HARTS] = { 0U, 0U };
+        uint32_t cnt_me = ready_count_of(me);
+        uint32_t cnt_ot = ready_count_of(other);
+        uint32_t w_me = ready_weight_of(me);
+        uint32_t w_ot = ready_weight_of(other);
+        if (cnt_me <= cnt_ot + 1U && w_me <= w_ot + 2U) {
+            break;                             /* 个数与权重都够平 */
+        }
+
+        int pick = TASK_INVALID;
+        int best_gap = 0x7fffffff;
         for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
-            if (!slot_used(&s_tasks[i]) || s_tasks[i].is_idle ||
-                s_tasks[i].state != TASK_READY) {
+            if (!slot_used(&s_tasks[i]) || s_tasks[i].is_idle) {
                 continue;
             }
-            uint32_t o = s_tasks[i].owner;
-            if (o < SMP_MAX_HARTS) {
-                cnt[o]++;
+            if (s_tasks[i].owner != me || s_tasks[i].state != TASK_READY) {
+                continue;
             }
-        }
-        uint32_t other = (me + 1U) % SMP_MAX_HARTS;
-        if (cnt[me] <= cnt[other] + 1U) {
-            break;                             /* 差不超过 1：已经够平 */
-        }
-        int pick = TASK_INVALID;
-        for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
-            /* 挑表内最靠后的一个：最靠前的那个大概率先被选中，搬走它等于搬走主活 */
-            if (slot_used(&s_tasks[i]) && !s_tasks[i].is_idle &&
-                s_tasks[i].owner == me && s_tasks[i].state == TASK_READY) {
+            uint32_t w = weight_of(&s_tasks[i]);
+            int left  = (int)(w_me - w);
+            int right = (int)(w_ot + w);
+            int gap = (left > right) ? (left - right) : (right - left);
+            if (gap < best_gap) {
+                best_gap = gap;
                 pick = (int)i;
             }
         }
         if (pick < 0) {
             break;
         }
+
         uint64_t fl = tbl_lock();
-        /* 复查：这期间它可能被 tick 改了状态，别搬一个正在跑的 */
+        /* 复查：这期间它可能被 tick 改了状态、或被另一核搬走，别搬错 */
         if (slot_used(&s_tasks[pick]) && s_tasks[pick].state == TASK_READY &&
             s_tasks[pick].owner == me) {
+            rq_clr(me, (size_t)pick);          /* 清源片 + 换归属 + 置目标片：一个原子块 */
             s_tasks[pick].owner = other;
+            rq_set(other, (size_t)pick);
+            __atomic_sub_fetch(&s_live[me], 1, __ATOMIC_RELAXED);
+            __atomic_add_fetch(&s_live[other], 1, __ATOMIC_RELAXED);
             moved++;
         }
         tbl_unlock(fl);
-        /* 这里故意不发 IPI：调用者批量搬完再叫一次即可。
-           若每搬一个就叫，对方会当场把刚搬过去的任务跑掉，搬完的分布就再也读不出来
-           （本项要断言「两核各几单」，就必须让分布可观测）；合并成一次也省中断。 */
     }
     return moved;
+}
+
+/*
+ * 跨核移交：请求把某个「正在对面跑」的任务接过来。
+ *
+ * 为什么叫「移交」不叫「抢占式迁移」：M 模式下没有远程改对方面的手段，
+ * 强行把 RUNNING 的 owner 改掉，等于让它在自己的 tick 里发现「我不归我了」，
+ * 那一刻 frame 已经存好、任务却还挂在错的核上——不一致窗口太长。
+ * 改成两段：请求方登记「我要这个任务」并发 IPI；对方面在最近的一次 trap 边界
+ * （frame 已存进 TCB）里把 owner 改掉、位图转过去、自己让出。它是在中断点
+ * 自愿交出的，交接是一次持锁完成的，没有中间态。
+ *
+ * 这也是 1.20.0「均衡只搬 READY」那条边界的正解：长任务占住一个核时，
+ * 剩下的就绪任务搬不动它，但可以把它整个请走。
+ */
+bool task_migrate_request(int tid, uint32_t target)
+{
+    task_t *t;
+    if (target >= SMP_MAX_HARTS) {
+        return false;
+    }
+    if (!lookup(tid, &t) || t->is_idle) {
+        return false;
+    }
+    if (t->owner != target) {
+        return false;
+    }
+    if (t->state != TASK_RUNNING && t->state != TASK_READY) {
+        return false;
+    }
+    uint64_t fl = tbl_lock();
+    s_mig_tid[target] = tid;                   /* 目标已坏就下次复查兜住 */
+    s_mig_from[target] = smp_cpu_index();
+    __atomic_store_n(&s_mig_req[target], 1U, __ATOMIC_RELEASE);
+    tbl_unlock(fl);
+    smp_ipi_send(target);
+    return true;
+}
+
+/*
+ * 在 trap 边界执行移交。调用点只有一个：task_schedule 开头、current 的 frame
+ * 已经存进 TCB 之后。晚了会丢现场（frame 还在寄存器里，换成别人的核再恢复就错）；
+ * 早了没有意义（此刻还没有可交接的现场）。
+ */
+static void task_mig_apply(void)
+{
+    uint32_t me = smp_cpu_index();
+    if (__atomic_load_n(&s_mig_req[me], __ATOMIC_ACQUIRE) == 0U) {
+        return;
+    }
+    uint64_t fl = tbl_lock();
+    if (__atomic_exchange_n(&s_mig_req[me], 0U, __ATOMIC_ACQ_REL) == 0U) {
+        tbl_unlock(fl);
+        return;                                /* 已被同核的另一条 trap 处理掉了 */
+    }
+    int tid = s_mig_tid[me];
+    uint32_t to = s_mig_from[me];
+    s_mig_tid[me] = TASK_INVALID;
+    s_mig_from[me] = 0U;
+
+    if (tid >= 0 && (size_t)tid < TASK_TABLE_SIZE && slot_used(&s_tasks[tid]) &&
+        s_tasks[tid].owner == me &&
+        (s_tasks[tid].state == TASK_RUNNING || s_tasks[tid].state == TASK_READY)) {
+        rq_clr(me, (size_t)tid);
+        s_tasks[tid].state = TASK_READY;       /* RUNNING → READY：现场已在 frame_sp */
+        s_tasks[tid].owner = to;
+        rq_set(to, (size_t)tid);
+        __atomic_sub_fetch(&s_live[me], 1, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&s_live[to], 1, __ATOMIC_RELAXED);
+        s_tasks[tid].slice_left = 0U;          /* 换核换一片：别人的剩余额度没有意义 */
+        __atomic_add_fetch(&s_mig_done, 1U, __ATOMIC_RELAXED);
+    }
+    tbl_unlock(fl);
+    smp_ipi_send(to);                          /* 叫新主人来取，别等到它下一个 tick */
+}
+
+/*
+ * 一致性自检：位图与 TCB 必须互相印证。
+ *   TCB 里 READY 且归 h 的任务 —— h 片该有位；
+ *   TCB 里非 READY、或已销毁、或 idle —— h 片不该有位。
+ * 只在「静止时刻」调用（没有任务在跑、两核都 idle）：动态窗口里 state 与位
+ * 是两个字段，非原子更新，任何瞬时采样都可能读到半程。
+ */
+uint32_t task_rq_audit(void)
+{
+    uint32_t bad = 0U;
+    uint64_t fl = tbl_lock();
+    for (uint32_t h = 0; h < SMP_MAX_HARTS; h++) {
+        uint32_t mask = __atomic_load_n(&s_ready[h], __ATOMIC_ACQUIRE);
+        for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+            bool bit = (mask & rq_bit(i)) != 0U;
+            if (!slot_used(&s_tasks[i]) || s_tasks[i].is_idle) {
+                if (bit) {
+                    bad++;                     /* 位指向空槽或 idle：位漏清了 */
+                }
+                continue;
+            }
+            bool want = (s_tasks[i].state == TASK_READY &&
+                         s_tasks[i].owner == h);
+            if (bit != want) {
+                bad++;
+            }
+        }
+    }
+    tbl_unlock(fl);
+    return bad;
+}
+
+uint32_t task_ready_count(uint32_t hart)
+{
+    return ready_count_of(hart);
+}
+
+uint32_t task_ready_weight(uint32_t hart)
+{
+    return ready_weight_of(hart);
+}
+
+uint32_t task_mig_done_count(void)
+{
+    return __atomic_load_n(&s_mig_done, __ATOMIC_ACQUIRE);
 }
 
 /* 把任务挂到指定核。只允许未运行的任务搬家：跑起来的任务换核等于 mid-air 搬现场。 */
@@ -649,7 +893,20 @@ bool task_set_owner(int tid, uint32_t hart)
         return false;
     }
     uint64_t fl = tbl_lock();
+    /* 位图要跟着归属走：否则任务在新核的 READY 集合里「看不见」，旧的片里却
+       还挂着一位——pick 会在旧片上读到它却发现 owner 不符，白扫一轮。 */
+    if (t->state == TASK_READY) {
+        rq_clr(t->owner, (size_t)tid);
+        /* 计数成对搬：存活计数是「本核有几单活」，owner 一变它必须跟着变，
+           否则两边的 idle 判断各错一头（一边永不退场、一边提前退场）。
+           只在 READY 时搬：NEW 的槽还没被计入过，搬了会凭空欠账。 */
+        __atomic_sub_fetch(&s_live[t->owner], 1, __ATOMIC_RELAXED);
+        __atomic_add_fetch(&s_live[hart], 1, __ATOMIC_RELAXED);
+    }
     t->owner = hart;                           /* 与并发 alloc/销毁互斥 */
+    if (t->state == TASK_READY) {
+        rq_set(hart, (size_t)tid);
+    }
     tbl_unlock(fl);
     return true;
 }
@@ -717,6 +974,11 @@ void task_init(void)
     s_current = TASK_INVALID;
     s_reclaim_n = 0U;
     s_idle_tid = TASK_INVALID;
+    /* 只清本核的位图与存活计数：对面那一半还活着的任务不能因为本核重置而失联 */
+    s_ready[me] = 0U;
+    s_live[me] = 0U;
+    __atomic_store_n(&s_mig_req[me], 0U, __ATOMIC_RELEASE);
+    s_mig_tid[me] = TASK_INVALID;
     for (size_t i = 0; i < 14U; i++) {
         s_idle_ctx[i] = 0U;
     }
@@ -779,6 +1041,8 @@ int task_create(task_entry_t entry, void *arg, uint32_t priority, int cap)
        used 提前置真会让对方看到一个 frame_sp 还是 0 的半成品。 */
     __atomic_store_n(&t->used, true, __ATOMIC_RELEASE);
     __atomic_add_fetch(&s_used, 1U, __ATOMIC_RELAXED);   /* 两核都会建任务，计数必须原子 */
+    rq_set(t->owner, (size_t)tid);                       /* 位最后置：发布顺序的锚点 */
+    __atomic_add_fetch(&s_live[t->owner], 1, __ATOMIC_RELAXED);
     tbl_unlock(fl);
     return tid;
 }
@@ -789,10 +1053,14 @@ bool task_suspend(int tid)
     if (!lookup(tid, &t)) {
         return false;
     }
+    uint64_t fl = tbl_lock();
     if (t->state != TASK_READY && t->state != TASK_RUNNING) {
+        tbl_unlock(fl);
         return false;
     }
+    rq_clr(t->owner, (size_t)tid);             /* 离开就绪集合：位必须跟着清 */
     t->state = TASK_SUSPENDED;
+    tbl_unlock(fl);
     return true;
 }
 
@@ -831,9 +1099,13 @@ bool task_exit(int tid)
     }
     t->stack_base = NULL;
     task_lock_release_all(tid);
+    rq_clr(t->owner, (size_t)tid);             /* 先摘位，再把槽标成空 */
     t->state = TASK_EXITED;
     __atomic_store_n(&t->used, false, __ATOMIC_RELEASE);
     __atomic_sub_fetch(&s_used, 1U, __ATOMIC_RELAXED);
+    if (!t->is_idle) {
+        __atomic_sub_fetch(&s_live[t->owner], 1, __ATOMIC_RELAXED);
+    }
     tbl_unlock(fl);
     if (stack != NULL) {
         pmm_free_page(stack);                  /* 还页在锁外 */
@@ -870,6 +1142,7 @@ void task_tick_wake(void)
             /* 时间睡眠：wake_tick 到期即唤醒 */
             if (s_tasks[i].wake_tick <= now) {
                 s_tasks[i].state = TASK_READY;
+                rq_set(me, i);                 /* 本核片，私有写；不置位 pick 永远看不到它 */
             }
         } else if (s_tasks[i].timeout_tick != 0U &&
                    s_tasks[i].timeout_tick <= now) {
@@ -878,6 +1151,7 @@ void task_tick_wake(void)
             s_tasks[i].timeout_tick = 0U;
             s_tasks[i].timed_out = true;
             s_tasks[i].state = TASK_READY;
+            rq_set(me, i);
         }
     }
 }
@@ -887,6 +1161,9 @@ uint64_t task_schedule(uint64_t current_frame)
     if (s_current >= 0) {
         s_tasks[s_current].frame_sp = current_frame;
     }
+    /* 现场已落地，此刻换归属才不会丢。放在 tick_wake 之前：先完成交接，
+       再按新的归属去挑人，避免这一轮还按旧账排。 */
+    task_mig_apply();
     task_tick_wake();
 
     int prev = s_current;
@@ -933,12 +1210,14 @@ uint64_t task_schedule(uint64_t current_frame)
     if (prev >= 0 && s_tasks[prev].state == TASK_RUNNING) {
         s_tasks[prev].state = TASK_READY;
         s_tasks[prev].slice_tick = now;      /* 离开 CPU：账已结清，离场期间不计费 */
+        rq_set(s_tasks[prev].owner, (size_t)prev);   /* 回到就绪集合 */
     }
     if (prev >= 0 && s_tasks[prev].used && !s_tasks[prev].is_idle &&
         s_tasks[next].prio > s_tasks[prev].prio) {
         s_preempts++;                        /* 更高优先级就绪 → 抢占，不是轮转 */
     }
     s_tasks[next].state = TASK_RUNNING;
+    rq_clr((uint32_t)smp_cpu_index(), (size_t)next);   /* 离开就绪集合：位必须跟着清 */
     if (s_tasks[next].slice_left == 0U) {
         slice_load(&s_tasks[next], now);     /* 首次运行，或主动让出后重新起算 */
     } else if (s_tasks[next].boost_pending && boost_applies(&s_tasks[next])) {
@@ -977,9 +1256,13 @@ void task_exit_current(void)
     /* 退出前结清本次运行的最后一段，否则「上次记账到退出」这段时间会丢账 */
     (void)slice_consume(&s_tasks[prev], hal_get_tick());
 
+    rq_clr(s_tasks[prev].owner, (size_t)prev);   /* 先摘位，再把槽标成空 */
     s_tasks[prev].state = TASK_EXITED;
     __atomic_store_n(&s_tasks[prev].used, false, __ATOMIC_RELEASE);
     __atomic_sub_fetch(&s_used, 1U, __ATOMIC_RELAXED);
+    if (!s_tasks[prev].is_idle) {
+        __atomic_sub_fetch(&s_live[s_tasks[prev].owner], 1, __ATOMIC_RELAXED);
+    }
     task_lock_release_all(prev);
 
     task_tick_wake();
@@ -1002,6 +1285,7 @@ void task_exit_current(void)
     }
 
     s_tasks[next].state = TASK_RUNNING;
+    rq_clr((uint32_t)smp_cpu_index(), (size_t)next);
     uint64_t now = hal_get_tick();
     if (s_tasks[next].slice_left == 0U) {
         slice_load(&s_tasks[next], now);       /* 退出让出来的人，同样从整片起算 */
@@ -1859,7 +2143,12 @@ void task_run(void)
 {
     uint32_t me = smp_cpu_index();
     int first = TASK_INVALID;
+    uint32_t mask = __atomic_load_n(&s_ready[me], __ATOMIC_ACQUIRE);
+    mask &= (uint32_t)((1U << TASK_TABLE_SIZE) - 1U);
     for (size_t i = 0; i < TASK_TABLE_SIZE; i++) {
+        if ((mask & rq_bit(i)) == 0U) {
+            continue;
+        }
         if (slot_used(&s_tasks[i]) && !s_tasks[i].is_idle &&
             s_tasks[i].owner == me &&
             s_tasks[i].state == TASK_READY) {
@@ -1878,6 +2167,7 @@ void task_run(void)
 
     s_current = first;
     s_tasks[first].state = TASK_RUNNING;
+    rq_clr(me, (size_t)first);
     slice_load(&s_tasks[first], hal_get_tick());
     enter_first_task(s_idle_ctx, s_tasks[first].frame_sp);
 

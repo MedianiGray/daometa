@@ -106,23 +106,23 @@
       <span>RV64GC</span><span>M 模式</span><span>QEMU virt</span><span>freestanding C11</span><span>零运行时依赖</span>
     </div>
     <div class="figures">
-      <div class="fig"><b>30</b><span>落地子项</span></div>
-      <div class="fig"><b>1.20.0</b><span>固件版本</span></div>
-      <div class="fig"><b>30</b><span>自检断言</span></div>
-      <div class="fig"><b>272</b><span>通过条目</span></div>
+      <div class="fig"><b>31</b><span>落地子项</span></div>
+      <div class="fig"><b>1.21.0</b><span>固件版本</span></div>
+      <div class="fig"><b>31</b><span>自检断言</span></div>
+      <div class="fig"><b>286</b><span>通过条目</span></div>
     </div>
   </section>
 
   <section id="modules">
-    <h2>已落地模块<em>P0-1～P0-5 / P1-1～P1-25</em></h2>
+    <h2>已落地模块<em>P0-1～P0-5 / P1-1～P1-26</em></h2>
     <p class="note">每项都有回收路径，自检结束回到干净态。</p>
     <div class="group">
       <span class="glabel">阶段 0 · 裸机核心（5 项）</span>
       <span class="chip">启动与 HAL</span><span class="chip">物理内存</span><span class="chip">能力模型</span><span class="chip">调度与 IPC</span><span class="chip">设备注册表</span>
     </div>
     <div class="group">
-      <span class="glabel">阶段 1 · 驱动框架与基础服务（25 项）</span>
-      <span class="chip">统一驱动接口</span><span class="chip">基础驱动集</span><span class="chip">平台总线</span><span class="chip">元监控器</span><span class="chip">协作式轮转</span><span class="chip">抢占式调度</span><span class="chip">同步原语</span><span class="chip">优先级调度</span><span class="chip">超时等待</span><span class="chip">优先级天花板</span><span class="chip">条件变量与递归锁</span><span class="chip">显式等待队列</span><span class="chip">死锁检测</span><span class="chip">读写锁与屏障</span><span class="chip">可配置时间片</span><span class="chip">CPU 时间统计</span><span class="chip">自适应片长</span><span class="chip">阻塞时长统计</span><span class="chip">唤醒补贴</span><span class="chip">自动补贴</span><span class="chip">任务权重</span><span class="chip">SMP 双核</span><span class="chip">核间调度</span><span class="chip">跨核唤醒</span><span class="chip now">任务表锁</span>
+      <span class="glabel">阶段 1 · 驱动框架与基础服务（26 项）</span>
+      <span class="chip">统一驱动接口</span><span class="chip">基础驱动集</span><span class="chip">平台总线</span><span class="chip">元监控器</span><span class="chip">协作式轮转</span><span class="chip">抢占式调度</span><span class="chip">同步原语</span><span class="chip">优先级调度</span><span class="chip">超时等待</span><span class="chip">优先级天花板</span><span class="chip">条件变量与递归锁</span><span class="chip">显式等待队列</span><span class="chip">死锁检测</span><span class="chip">读写锁与屏障</span><span class="chip">可配置时间片</span><span class="chip">CPU 时间统计</span><span class="chip">自适应片长</span><span class="chip">阻塞时长统计</span><span class="chip">唤醒补贴</span><span class="chip">自动补贴</span><span class="chip">任务权重</span><span class="chip">SMP 双核</span><span class="chip">核间调度</span><span class="chip">跨核唤醒</span><span class="chip">任务表锁</span><span class="chip now">跨核移交</span>
     </div>
   </section>
 
@@ -131,12 +131,13 @@
     <div class="bar">
       <span class="seg done"></span><span class="seg doing"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span><span class="seg"></span>
     </div>
-    <p class="note" style="margin:0">阶段 0 已通过（0.5.3）· 阶段 1 二十五项落地，仅编译服务因条件不齐挂起 · 阶段 2～5 未开始</p>
+    <p class="note" style="margin:0">阶段 0 已通过（0.5.3）· 阶段 1 二十六项落地，仅编译服务因条件不齐挂起 · 阶段 2～5 未开始</p>
   </section>
 
   <section id="docs">
     <h2>文档<em>每子项 A / B 双版</em></h2>
     <div class="rows">
+      <div class="row"><span class="id">66 / 67</span><span>P1-26 就绪位图分片与跨核移交</span><span class="st">1.21.0</span></div>
       <div class="row"><span class="id">64 / 65</span><span>P1-25 任务表跨核安全与就绪迁移</span><span class="st">1.20.0</span></div>
       <div class="row"><span class="id">62 / 63</span><span>P1-24 跨核唤醒</span><span class="st">1.19.0</span></div>
       <div class="row"><span class="id">60 / 61</span><span>P1-23 从核参与调度</span><span class="st">1.18.0</span></div>
@@ -145,7 +146,7 @@
       <div class="row"><span class="id">00 / 01</span><span>项目总纲 · 版本演进日志</span><span class="st">随提交</span></div>
     </div>
     <details>
-      <summary>全部 60 份任务书</summary>
+      <summary>全部 62 份任务书</summary>
       <div class="all">
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/02-P0-1任务书-A型-路径步骤.md"><i>02</i>P0-1 A · 启动与 HAL</a>
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/03-P0-1任务书-B型-原理图谱.md"><i>03</i>P0-1 B · 启动与 HAL</a>
@@ -205,6 +206,8 @@
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/63-P1-24任务书-B型-原理图谱.md"><i>63</i>P1-24 B · 跨核唤醒</a>
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/64-P1-25任务书-A型-路径步骤.md"><i>64</i>P1-25 A · 任务表跨核安全与迁移</a>
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/65-P1-25任务书-B型-原理图谱.md"><i>65</i>P1-25 B · 任务表跨核安全与迁移</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/66-P1-26任务书-A型-路径步骤.md"><i>66</i>P1-26 A · 就绪位图分片与跨核移交</a>
+        <a href="https://github.com/MedianiGray/daometa/blob/main/docs/67-P1-26任务书-B型-原理图谱.md"><i>67</i>P1-26 B · 就绪位图分片与跨核移交</a>
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/58-P1-22任务书-A型-路径步骤.md"><i>58</i>P1-22 A · SMP 双核地基</a>
         <a href="https://github.com/MedianiGray/daometa/blob/main/docs/59-P1-22任务书-B型-原理图谱.md"><i>59</i>P1-22 B · SMP 双核地基</a>
       </div>
@@ -214,9 +217,9 @@
   <section id="repro">
     <h2>构建与复现</h2>
     <div class="cmd"><span>make</span>        <i># 构建</i>
-<span>make test</span>   <i># 冒烟测试（30 项断言）</i>
+<span>make test</span>   <i># 冒烟测试（31 项断言）</i>
 <span>make run</span>    <i># 运行，Ctrl+A 再按 X 退出</i></div>
-    <p class="note" style="margin:10px 0 0">riscv-none-elf-gcc 14.2 + QEMU 9.2.4，链接基址 0x80000000。全量 30 项 / 272 条 ok / 约 31 秒（`-smp 2`）；text 58296 · data 52 · bss 48208；编译与静态分析零告警。</p>
+    <p class="note" style="margin:10px 0 0">riscv-none-elf-gcc 14.2 + QEMU 9.2.4，链接基址 0x80000000。全量 31 项 / 286 条 ok / 约 31 秒（`-smp 2`）；text 62696 · data 52 · bss 48272；编译与静态分析零告警。</p>
   </section>
 
 </main>
@@ -224,7 +227,7 @@
 <footer>
   <div class="wrap row2">
     <div><span><a href="https://github.com/MedianiGray/daometa">MedianiGray/daometa</a> · Public · main</span></div>
-    <div><span>固件 1.20.0 · docs 目录静态托管</span></div>
+    <div><span>固件 1.21.0 · docs 目录静态托管</span></div>
   </div>
 </footer>
 

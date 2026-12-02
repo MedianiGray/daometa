@@ -15,7 +15,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.20.0"
+#define DAOMETA_VERSION     "1.21.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -3109,6 +3109,190 @@ static void selftest_balance(void)
     }
 }
 
+/* ============ 第 31 项：就绪位图 / 加权均衡 / 跨核移交 ============ */
+
+#define P26_JOBS 5U
+#define P26_LONG_ROUNDS 12U
+
+static volatile uint32_t s_p26_done;
+static volatile uint32_t s_p26_mask;
+
+static void p26_job(void *arg)
+{
+    (void)arg;
+    uint32_t me = smp_cpu_index();
+    __atomic_or_fetch(&s_p26_mask, 1U << me, __ATOMIC_RELEASE);
+    __atomic_add_fetch(&s_p26_done, 1U, __ATOMIC_RELEASE);
+}
+
+static volatile uint32_t s_p26_long_mask;
+static volatile uint32_t s_p26_long_rounds;
+static volatile uint32_t s_p26_long_done;
+
+/*
+ * 长任务：占住一个核跑十几片。
+ * 每片先忙等 2 ms（真的占一会儿 CPU，主核才来得及发起移交），再主动让出——
+ * 让出而不是睡眠，是因为移交只接受 RUNNING/READY 的任务：睡着的任务没有可
+ * 交接的现场，硬搬等于把它的唤醒时机带走。
+ */
+static void p26_long(void *arg)
+{
+    (void)arg;
+    for (uint32_t r = 0; r < P26_LONG_ROUNDS; r++) {
+        uint32_t me = smp_cpu_index();
+        __atomic_or_fetch(&s_p26_long_mask, 1U << me, __ATOMIC_RELEASE);
+        __atomic_add_fetch(&s_p26_long_rounds, 1U, __ATOMIC_RELEASE);
+        hal_delay_ms(2U);
+        task_yield();
+    }
+    __atomic_add_fetch(&s_p26_long_done, 1U, __ATOMIC_RELEASE);
+}
+
+static volatile uint32_t s_p26_helper_done;
+
+/* 陪跑任务：证明「长任务被压在一个核上」时，同核的别的任务并没有被饿死 */
+static void p26_helper(void *arg)
+{
+    (void)arg;
+    for (uint32_t i = 0; i < 3U; i++) {
+        hal_delay_ms(1U);
+        task_yield();
+    }
+    __atomic_add_fetch(&s_p26_helper_done, 1U, __ATOMIC_RELEASE);
+}
+
+static void selftest_rq(void)
+{
+    hal_uart_puts("\n[p26] ready bitmap + weighted balance + cross-hart handover\n");
+
+    /*
+     * 先测「就绪任务被外部销毁」这一条。
+     * 这是位图唯一会出错的形状：位挂在一个已经不存在的槽上。任务自己在跑时位
+     * 早就被摘掉了（进入 RUNNING 那一刻清的），所以「跑完退出」根本测不出来——
+     * 第一版反证（删 exit_current 的清位）照过，原因就在这里。
+     */
+    int x1 = task_create(p26_job, NULL, 1U, -1);
+    int x2 = task_create(p26_job, NULL, 1U, -1);
+    bool xok = (x1 >= 0) && (x2 >= 0) && (x1 != x2) &&
+               task_set_owner(x1, 1U) && task_set_owner(x2, 1U);
+    bool xexit = xok && task_exit(x1) && task_exit(x2);
+    print_check("p26 ready slot exit keeps bitmap clean: ",
+                xexit && task_rq_audit() == 0U);
+
+    /* ---- 第一段：加权均衡 ---- */
+    s_p26_done = 0U;
+    s_p26_mask = 0U;
+    int tids[P26_JOBS];
+    bool created = true;
+    for (uint32_t i = 0; i < P26_JOBS; i++) {
+        tids[i] = task_create(p26_job, NULL, 1U, -1);
+        if (tids[i] < 0) {
+            created = false;
+        }
+    }
+    print_check("p26 five jobs created: ", created);
+
+    /* 两个重活（权重 4）混在三个轻活里：只看个数的均衡会把它们一起压到一边 */
+    bool staged = created;
+    if (created) {
+        staged = task_set_weight(tids[0], 4U) && task_set_weight(tids[1], 4U);
+    }
+    print_check("p26 weights staged: ", staged);
+
+    int moved = task_balance();
+    hal_uart_puts("p26 balance moved: ");
+    q_print_dec((uint32_t)moved);
+    hal_uart_puts("\n");
+
+    uint32_t n0 = task_ready_count(0U);
+    uint32_t n1 = task_ready_count(1U);
+    uint32_t w0 = task_ready_weight(0U);
+    uint32_t w1 = task_ready_weight(1U);
+    hal_uart_puts("p26 split 0/1 (n/w): ");
+    q_print_dec(n0);
+    hal_uart_puts("/");
+    q_print_dec(w0);
+    hal_uart_puts("  ");
+    q_print_dec(n1);
+    hal_uart_puts("/");
+    q_print_dec(w1);
+    hal_uart_puts("\n");
+
+    uint32_t nd = (n0 > n1) ? (n0 - n1) : (n1 - n0);
+    uint32_t wd = (w0 > w1) ? (w0 - w1) : (w1 - w0);
+    print_check("p26 weighted split even: ", moved >= 1 && nd <= 1U && wd <= 2U);
+    print_check("p26 ready bitmap consistent: ", task_rq_audit() == 0U);
+
+    if (moved > 0) {
+        smp_ipi_send(1U);
+    }
+    task_run();
+    bool ran = wait_until_volatile(&s_p26_done, P26_JOBS, 5000000ULL);
+    print_check("p26 weighted jobs all ran: ",
+                ran &&
+                __atomic_load_n(&s_p26_mask, __ATOMIC_ACQUIRE) == 0x3U &&
+                task_rq_audit() == 0U);
+
+    /* ---- 第二段：跨核移交 ---- */
+    s_p26_long_mask = 0U;
+    s_p26_long_rounds = 0U;
+    s_p26_long_done = 0U;
+    s_p26_helper_done = 0U;
+
+    int lid = task_create(p26_long, NULL, 1U, -1);
+    int h1 = task_create(p26_helper, NULL, 1U, -1);
+    int h2 = task_create(p26_helper, NULL, 1U, -1);
+    bool pinned = (lid >= 0) && (h1 >= 0) && (h2 >= 0) &&
+                  task_set_owner(lid, 1U) &&
+                  task_set_owner(h1, 1U) && task_set_owner(h2, 1U);
+    print_check("p26 handover prepared: ", pinned);
+    smp_ipi_send(1U);
+    task_run();                       /* 主核此刻没有本核任务：直接返回 */
+
+    bool started = wait_until_volatile(&s_p26_long_rounds, 2U, 3000000ULL);
+    print_check("p26 long job started on hart1: ",
+                started &&
+                __atomic_load_n(&s_p26_long_mask, __ATOMIC_ACQUIRE) == 0x2U);
+
+    /* 参数是「任务此刻在哪个核」（被请求方），不是「我要搬到哪个核」 */
+    bool req = task_migrate_request(lid, 1U);
+    bool swapped = false;
+    uint64_t sw0 = hal_get_mtime();
+    while ((hal_get_mtime() - sw0) < 5000ULL) {   /* 5 ms 上限：apply 在 IPI 后微秒级完成 */
+        if (task_owner_of(lid) == 0U) {
+            swapped = true;
+            break;
+        }
+    }
+    print_check("p26 handover requested: ", req);
+    print_check("p26 handover switched owner: ", swapped);
+    hal_uart_puts("p26 handover count: ");
+    q_print_dec(task_mig_done_count());
+    hal_uart_puts("\n");
+
+    task_run();                       /* 把接过来的长任务跑到收尾 */
+    bool ldone = wait_until_volatile(&s_p26_long_done, 1U, 5000000ULL);
+    uint32_t lmask = __atomic_load_n(&s_p26_long_mask, __ATOMIC_ACQUIRE);
+    print_check("p26 long job ran on both harts: ", ldone && lmask == 0x3U);
+
+    bool hdone = wait_until_volatile(&s_p26_helper_done, 2U, 3000000ULL);
+    print_check("p26 peer not starved: ",
+                hdone && __atomic_load_n(&s_p26_helper_done, __ATOMIC_ACQUIRE) == 2U);
+
+    bool clean = p24_wait_clean(300000ULL);
+    print_check("p26 final bitmap clean: ", task_rq_audit() == 0U);
+    print_check("p26 resources clean: ", clean);
+
+    if (created && staged && moved >= 1 && nd <= 1U && wd <= 2U && ran &&
+        ldone && lmask == 0x3U && req && swapped &&
+        task_mig_done_count() >= 1U && hdone &&
+        clean && task_rq_audit() == 0U && task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p126 clean\n");
+    } else {
+        hal_uart_puts("p126 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -3213,6 +3397,7 @@ void main(void)
     selftest_smp_sched();
     selftest_ipi();
     selftest_balance();
+    selftest_rq();
 
     uint64_t last_second = 0;
 
