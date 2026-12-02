@@ -11,7 +11,8 @@ BUILD   := build
 GDB_PORT ?= 1234
 SMOKE_LIMIT ?= 100
 SMP ?= 2
-DONE_MARK ?= p126 clean
+# 1.22.0：状态矩阵，收尾标记 p127 clean
+DONE_MARK ?= p127 clean
 LAST    ?= 20
 ELF     := $(BUILD)/daometa.elf
 
@@ -338,6 +339,24 @@ test: $(ELF)
 	   && echo "       weighted split 3/6 vs 2/5/bitmap-TCB audit clean/" \
 	   && echo "       long job handed over mid-run, ran on both harts/peer fed)" \
 	   || { echo "[FAIL] smp-handover"; exit 1; }
+	@grep -q "p127 clean" $(BUILD)/smoke.log \
+	   && grep -q "p27 audit clean at rest: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 code matches ready: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 exit leaves code clean: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 workers staged on both harts: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 audit clean while both harts run: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 state code says running while running: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 prio case staged: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 prio-aware balance moved one: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 high prio spread across harts: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 low prio kept in place: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 all staged jobs reclaimed: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 final audit clean: ok" $(BUILD)/smoke.log \
+	   && grep -q "p27 resources clean: ok" $(BUILD)/smoke.log \
+	   && echo "[PASS] state matrix + prio-aware balance (state code in queue word/" \
+	   && echo "       audit clean 48x while both harts run/code READY+RUNNING agree/" \
+	   && echo "       R3 split P6+P6 vs P2+P2 with counts+weights both flat)" \
+	   || { echo "[FAIL] state matrix"; exit 1; }
 	@echo "smoke test passed"
 
 clean:

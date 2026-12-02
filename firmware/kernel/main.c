@@ -15,7 +15,7 @@
 #include "monitor.h"
 #include "sync.h"
 
-#define DAOMETA_VERSION     "1.21.0"
+#define DAOMETA_VERSION     "1.22.0"
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
@@ -3293,6 +3293,149 @@ static void selftest_rq(void)
     }
 }
 
+/* ============ 第 32 项：状态即编码 / 任意时刻审计 / 优先级感知均衡 ============ */
+
+#define P27_WORK_ROUNDS   24U
+#define P27_AUDIT_SAMPLES 48U
+
+static volatile uint32_t s_p27_work_done;
+static volatile uint32_t s_p27_audit_bad;
+static volatile uint32_t s_p27_audit_samples;
+static volatile uint32_t s_p27_running_seen;
+
+/* 陪跑任务：靠 task_yield 制造大量「RUNNING→READY→RUNNING」的状态变迁。
+   每次让出都要走一遍 pick + 两次状态写，是给审计制造窗口的最好办法。 */
+static void p27_worker(void *arg)
+{
+    (void)arg;
+    for (uint32_t r = 0; r < P27_WORK_ROUNDS; r++) {
+        task_yield();
+    }
+    __atomic_add_fetch(&s_p27_work_done, 1U, __ATOMIC_RELEASE);
+}
+
+/*
+ * 监工：自己在 RUNNING 的时候反复调审计。
+ * 这是 1.21.0 做不到的事——那时审计只能在静止时刻调，因为 state 与位是两个
+ * 字段，动态采样必读到半程。本项两者同一段位，审计持锁、写也持锁，所以
+ * 两核都在满负荷跑的时候它也必须返回 0。
+ */
+static void p27_auditor(void *arg)
+{
+    (void)arg;
+    int self = task_current();
+    for (uint32_t r = 0; r < P27_AUDIT_SAMPLES; r++) {
+        if (task_rq_audit() != 0U) {
+            __atomic_add_fetch(&s_p27_audit_bad, 1U, __ATOMIC_RELAXED);
+        }
+        if (task_state_of(self) == TASK_RUNNING) {
+            __atomic_add_fetch(&s_p27_running_seen, 1U, __ATOMIC_RELAXED);
+        }
+        __atomic_add_fetch(&s_p27_audit_samples, 1U, __ATOMIC_RELEASE);
+        task_yield();
+    }
+}
+
+/* 立即完成的小任务：只用来占就绪集（本项关心的是状态码，不是它干了什么） */
+static void p27_idle_job(void *arg)
+{
+    (void)arg;
+}
+
+static void selftest_qd(void)
+{
+    hal_uart_puts("\n[p27] state-as-code + audit at any time + priority-aware balance\n");
+
+    /* ---- 段 0：静止基线，状态码与对外查询对上 ---- */
+    bool at_rest = (task_rq_audit() == 0U);
+    print_check("p27 audit clean at rest: ", at_rest);
+
+    int q1 = task_create(p27_idle_job, NULL, 3U, -1);
+    print_check("p27 code matches ready: ",
+                q1 >= 0 && task_state_of(q1) == TASK_READY);
+    if (q1 >= 0) {
+        (void)task_exit(q1);
+    }
+    print_check("p27 exit leaves code clean: ", task_rq_audit() == 0U);
+
+    /* ---- 段 1：两核都在跑的时候审计 ---- */
+    s_p27_work_done = 0U;
+    s_p27_audit_bad = 0U;
+    s_p27_audit_samples = 0U;
+    s_p27_running_seen = 0U;
+
+    int w0 = task_create(p27_worker, NULL, 2U, -1);
+    int w1 = task_create(p27_worker, NULL, 2U, -1);
+    int w2 = task_create(p27_worker, NULL, 2U, -1);
+    int w3 = task_create(p27_worker, NULL, 2U, -1);
+    int au = task_create(p27_auditor, NULL, 2U, -1);
+    bool made = (w0 >= 0) && (w1 >= 0) && (w2 >= 0) && (w3 >= 0) && (au >= 0);
+    bool pinned = made && task_set_owner(w3, 1U) && task_set_owner(w2, 1U);
+    print_check("p27 workers staged on both harts: ", pinned);
+
+    smp_ipi_send(1U);
+    task_run();
+    bool done = wait_until_volatile(&s_p27_work_done, 4U, 8000000ULL) &&
+                wait_until_volatile(&s_p27_audit_samples, P27_AUDIT_SAMPLES, 8000000ULL);
+    uint32_t bad = __atomic_load_n(&s_p27_audit_bad, __ATOMIC_ACQUIRE);
+    uint32_t samples = __atomic_load_n(&s_p27_audit_samples, __ATOMIC_ACQUIRE);
+    uint32_t seen = __atomic_load_n(&s_p27_running_seen, __ATOMIC_ACQUIRE);
+    hal_uart_puts("p27 audit samples/bad/running: ");
+    q_print_dec(samples);
+    hal_uart_puts("/");
+    q_print_dec(bad);
+    hal_uart_puts("/");
+    q_print_dec(seen);
+    hal_uart_puts("\n");
+    print_check("p27 audit clean while both harts run: ", done && bad == 0U);
+    print_check("p27 state code says running while running: ",
+                samples >= P27_AUDIT_SAMPLES && seen >= P27_AUDIT_SAMPLES);
+
+    /* ---- 段 2：优先级感知均衡（R1/R2 都平，只有第三维能触发） ---- */
+    int a1 = task_create(p27_idle_job, NULL, 6U, -1);
+    int a2 = task_create(p27_idle_job, NULL, 6U, -1);
+    int c1 = task_create(p27_idle_job, NULL, 2U, -1);   /* 同核的轻活：诱饵 */
+    int b1 = task_create(p27_idle_job, NULL, 2U, -1);
+    int b2 = task_create(p27_idle_job, NULL, 2U, -1);
+    bool staged = (a1 >= 0) && (a2 >= 0) && (c1 >= 0) && (b1 >= 0) && (b2 >= 0) &&
+                  task_set_owner(b1, 1U) && task_set_owner(b2, 1U);
+    /* 此刻核 0 = {P6,P6,P2}，核 1 = {P2,P2}：个数 3:2（差 1，不到阈）、
+       权重 3:2（差 1，不到阈）——两维都不动，只有第三维看得见「两个 P6 挤一核」。
+       c1 是诱饵：按「搬完 gap 最小」挑，它比 P6 更划算，但搬它不解决任何问题，
+       所以 R3 触发时必须限定在最高优先级那批里挑。 */
+    print_check("p27 prio case staged: ", staged);
+    int moved = task_balance();
+    hal_uart_puts("p27 prio-aware balance moved: ");
+    q_print_dec((uint32_t)moved);
+    hal_uart_puts("\n");
+    print_check("p27 prio-aware balance moved one: ", moved == 1);
+
+    bool spread = (a1 >= 0) && (a2 >= 0) &&
+                  (task_owner_of(a1) != task_owner_of(a2)) &&
+                  (task_owner_of(a1) <= 1U) && (task_owner_of(a2) <= 1U);
+    print_check("p27 high prio spread across harts: ", spread);
+    bool kept = (b1 >= 0) && (b2 >= 0) && (c1 >= 0) &&
+                (task_owner_of(b1) == 1U) && (task_owner_of(b2) == 1U) &&
+                (task_owner_of(c1) == 0U);
+    print_check("p27 low prio kept in place: ", kept);
+
+    bool all_exit = staged && task_exit(a1) && task_exit(a2) && task_exit(c1) &&
+                    task_exit(b1) && task_exit(b2);
+    bool clean = p24_wait_clean(200000ULL);
+    print_check("p27 all staged jobs reclaimed: ", all_exit);
+    print_check("p27 final audit clean: ", task_rq_audit() == 0U);
+    print_check("p27 resources clean: ", clean);
+
+    if (at_rest && pinned && done && bad == 0U &&
+        samples >= P27_AUDIT_SAMPLES && seen >= P27_AUDIT_SAMPLES &&
+        moved == 1 && spread && kept && all_exit && clean &&
+        task_rq_audit() == 0U && task_is_clean() && pmm_is_clean()) {
+        hal_uart_puts("p127 clean\n");
+    } else {
+        hal_uart_puts("p127 LEAK\n");
+    }
+}
+
 static void selftest_condvar(void)
 {
     /* 阶段一：生产者消费者 */
@@ -3398,6 +3541,7 @@ void main(void)
     selftest_ipi();
     selftest_balance();
     selftest_rq();
+    selftest_qd();
 
     uint64_t last_second = 0;
 
