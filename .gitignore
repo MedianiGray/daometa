@@ -9,3 +9,7 @@ build/
 *.log
 .DS_Store
 *.swp
+
+# python
+__pycache__/
+*.pyc
