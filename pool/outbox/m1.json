@@ -1,0 +1,14 @@
+{
+  "id": "m1",
+  "ok": true,
+  "model": "local-14b",
+  "text": "[mock] 收到 1 条消息，6 字；模型 local-14b",
+  "usage": {
+    "prompt_tokens": 6,
+    "completion_tokens": 32,
+    "total_tokens": 38
+  },
+  "elapsed_s": 1.5,
+  "done_at": "2026-12-04T21:24:32+08:00",
+  "tag": ""
+}

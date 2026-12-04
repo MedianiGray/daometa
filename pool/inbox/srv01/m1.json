@@ -1,6 +1,0 @@
-{
-  "id": "m1",
-  "prompt": "校对这段中文",
-  "model": "local-14b",
-  "max_tokens": 300
-}
