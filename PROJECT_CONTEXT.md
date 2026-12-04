@@ -1,6 +1,6 @@
 # 项目上下文包（PROJECT_CONTEXT）
 
-> 生成时间：2026-12-05 06:47
+> 生成时间：2026-12-05 06:54
 > 用途：本文件是一份**自包含的项目说明书**，供任何模型或客户端接手时读取。
 > 用法：作为 system prompt 全量喂入，或在对话开头粘贴。
 > 它不依赖豆包客户端——代码、判据、任务栈都在磁盘与 git 里。
@@ -72,7 +72,7 @@ daometa/
 > 这里只放"人一走就会丢"的东西：服务在哪个端口、做到哪一步、下一步是什么、哪些坑别再踩。
 > 详细内容在 `docs/`，版本脉络在 `docs/01-版本演进日志.md`。
 
-**更新时间**：2026-12-05 · **仓库版本**：1.57.0 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
+**更新时间**：2026-12-05 · **仓库版本**：1.57.1 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
 
 ---
 
@@ -117,6 +117,7 @@ daometa/
 - **1.54.0**：豆包中枢化改造（`docs/108`、`doubao/`）。不搬数据，豆包自己长出对外接口：经验库三条落盘（57→60）、`daometa-hub` 技能六子命令、`AGENTS.md` 兜底；实测 `ask ds` 无 key 自动顺链落本地出字。
 - **1.55.0**：右下角模型切换器（`docs/109`、`tools/hub_router/modelhub.html`、`ModelHub.cmd`）。`/console` 悬浮球面板：自填 Base/Key/模型/前缀、免费优先自动切换、接本机；`load_keys_env()` 修好 keys.env 不生效的真因，保存即写盘热重载。
 - **1.56.0**：控制台加"对话"页。`/console` 两个页签（路由 / 对话），`#chat&auto=<prompt>` 可直接发问；本地 1.5B 经 8400→8420→11434 真实出字。**至此不依赖豆包也能对话**。
+- **1.57.1**：补上开机自启。体检发现计划任务里无一条属于本项目、`install_autostart.ps1` 从未执行；已注册 `daometa-watchdog`（每 5 分钟）+ 启动文件夹条目，实测 `Status: Ready`、三服务 UP。`rotate_logs.ps1` 同步跑通。**认知修正**：最脆的不是豆包额度，是三个进程无人看管。
 - **1.57.0**：豆包内置模型与额度档位实测（`docs/110`）。侦察 `Preferences` 得到**服务端下发的 19 档模型全表**：豆包 2.1 四档 + 14 个第三方（DeepSeek/GLM/Qwen/Kimi/Step/MiMo）。**倍率跨度 0.03x ~ 1.48x**，"自动"档标"小额免费"；配置无 `baseUrl`/`mcpServers`，**确认不支持 BYOK**。`Default\History` 281 条含 `172.16.4.42` 内网 5 次，**确认客户端是完整 Chromium、可开 `127.0.0.1:8400/console`**。结论：**不迁移，改换档**。
 - **火山引擎核心技能包 v1.9.0 已安装**（`VERIFIED=doubao-work:ok`），六项 Skills 在 `.user_skills`，**需新开任务或重启应用才加载**；装的是"操作火山云的手册+遥控器"，不产出任何 API。
 
@@ -133,16 +134,7 @@ daometa/
 
 **一条反直觉但值得做**：`flash_attn=True`。1.5B/2048 上 prefill +7.7%、decode +6.7%，内存不变。
 
-复测工具：`python tools\limits\run_matrix.py --set 1.5b --out r.jsonl`。
-
-## 四之一之二、额度断了先看哪
-
-**顺序固定，别乱：**
-
-1. `docs/105-额度断供运行手册.md` 第二节 → 日运行流程
-2. `docs/106-判据总表.md` → 判断类问题先查表，覆盖不到再挂起
-3. `TASKS.md` → 昨天停在哪、哪些在等额度
-4. `python tools\dis
+复测工具：`python tools\limits\run_matrix.py --
 
 …（本节已截断，完整内容见 HANDOFF.md）
 ## 三、任务栈（停在哪、等什么）
@@ -529,6 +521,15 @@ I:\AI\bin\ai-serve.ps1 -Model 1.5b      # 1.5B，15.7 tok/s
 
 ---
 
+## 2026-12-05 · 1.57.1 / 补上开机自启：三服务从"手动起"变成"断电自愈"
+
+- 定位：例行体检时发现**计划任务里没有任何一条属于本项目**，`install_autostart.ps1` 写好三个月从未执行过。三个服务（8400/8420/11434）全靠手动启动，**一次重启或断电就全部归零**，而这才是"不依赖豆包"的全部底座。
+- **执行**：`tools/resilience/install_autostart.ps1` → 生成 `run_watchdog.cmd`，注册计划任务 `daometa-watchdog`（每 5 分钟），并在启动文件夹落 `daometa-watchdog-once.cmd`（登录即跑一次）。
+- **实测**：`schtasks /Query /TN daometa-watchdog` → `Status: Ready`、`Next Run Time: 2026/12/5 6:58:00`；启动文件夹确认存在；`watchdog.py --status` → `infer 11434 UP / queue 8420 UP / hub 8400 UP`。
+- **轮转**：`rotate_logs.ps1` 同步执行，`I:\AI\logs` 191 个文件，无单个超 20 MB，本轮旋转 0 个。
+- **新认知**：此前的风险排序错了 —— 一直盯豆包额度，实际最脆的是"三个进程没人看管"。
+- 影响范围：`docs/01`、`docs/70`（M-044）、`README.md`、`HANDOFF.md`。
+
 ## 2026-12-05 · 1.57.0 / 豆包内置模型与额度档位实测：结论由"迁移"改为"换档"
 
 - 定位：用户否掉"搬去别的客户端"，指出"在豆包这里用豆包反而方便，迁移反而麻烦"。改为反向侦察：豆包壳里到底有什么。
@@ -547,14 +548,7 @@ I:\AI\bin\ai-serve.ps1 -Model 1.5b      # 1.5B，15.7 tok/s
 - **接口复用**：直接打 `POST /v1/chat/completions`，不走额外中间层。
 - **hash 协议**：`#open` 展开面板、`#chat` 切到对话页、`#chat&auto=<urlencoded>` 自动发一条消息（用于无头截图验证）。
 - **实测**：`msedge --headless=new --virtual-time-budget=25000` 截图，问"用一句话说明你是谁"，`qwen2.5-1.5b-instruct-q4_k_m` 返回"我是一个由阿里云开发的大语言模型…"，标注 `10ms · 直连`。链路 8400 → 8420 → 11434 三层全通。
-- 影响范围：`tools/hub_router/modelhub.html`、`docs/01`、`docs/70`（M-042）。
-
-## 2026-12-05 · 1.55.0 / 右下角模型切换器：自填 API、免费优先、接本地
-
-- 定位：用户要求改右下角"自动切换模型"的 UI，支持自填 API、自动在多个免费 API 间切换、并接本地 API。豆包聊天界面是服务端下发页面，本地无 DOM，改不了官方控件；改 dll 会撞签名。**做法**：在 8400 上做等价物 `/console`，形态与位置对齐右下角。
-- **界面**：右下角 52px 悬浮球 + 状态灯（绿/红/灰）；392px 面板列六路由，每行显示名字/前缀/base/本机或云标签；点行展开 Base URL / API Key / 默认模型 / 前缀 / 免费额度优先 五项 + 保存 / 测活 / 设为当前；顶部自动开关；底部 + 自定义 API 与全部测活。
-- **后端四接口**：`GET /console`、`GET /api/routes`（含 hasKey 与掩码）、`POST /api/routes`（写 hub.json + keys.env 并热重载）、`POST /api/probe`、`POST /api/current`、`POST /api/auto`。
-- **补真空**：`load_keys_env()` 解决"网关只读 os.environ、往 keys.env 填 key 不生效"这个真因；`write_key()` 保存即写盘并更新环境变量，免重启；`save_config
+-
 
 …（本节已截断，完整内容见 01-版本演进日志.md）
 ## 七、最近对话（按时间倒序）
