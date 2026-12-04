@@ -1,6 +1,6 @@
 # 项目上下文包（PROJECT_CONTEXT）
 
-> 生成时间：2026-12-05 06:39
+> 生成时间：2026-12-05 06:47
 > 用途：本文件是一份**自包含的项目说明书**，供任何模型或客户端接手时读取。
 > 用法：作为 system prompt 全量喂入，或在对话开头粘贴。
 > 它不依赖豆包客户端——代码、判据、任务栈都在磁盘与 git 里。
@@ -72,7 +72,7 @@ daometa/
 > 这里只放"人一走就会丢"的东西：服务在哪个端口、做到哪一步、下一步是什么、哪些坑别再踩。
 > 详细内容在 `docs/`，版本脉络在 `docs/01-版本演进日志.md`。
 
-**更新时间**：2026-12-05 · **仓库版本**：1.55.0 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
+**更新时间**：2026-12-05 · **仓库版本**：1.57.0 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
 
 ---
 
@@ -116,6 +116,8 @@ daometa/
 - **1.53.0**：多源降级与数据搬迁（`docs/107`、`tools/migrate/build_context.py`）。六路由 kimi/glm/or 接入；401/402/403/404/429 自动降级；实测 `kimi->glm->or->local` 返回 200；上下文包 8500 token 一键交给任何壳子。
 - **1.54.0**：豆包中枢化改造（`docs/108`、`doubao/`）。不搬数据，豆包自己长出对外接口：经验库三条落盘（57→60）、`daometa-hub` 技能六子命令、`AGENTS.md` 兜底；实测 `ask ds` 无 key 自动顺链落本地出字。
 - **1.55.0**：右下角模型切换器（`docs/109`、`tools/hub_router/modelhub.html`、`ModelHub.cmd`）。`/console` 悬浮球面板：自填 Base/Key/模型/前缀、免费优先自动切换、接本机；`load_keys_env()` 修好 keys.env 不生效的真因，保存即写盘热重载。
+- **1.56.0**：控制台加"对话"页。`/console` 两个页签（路由 / 对话），`#chat&auto=<prompt>` 可直接发问；本地 1.5B 经 8400→8420→11434 真实出字。**至此不依赖豆包也能对话**。
+- **1.57.0**：豆包内置模型与额度档位实测（`docs/110`）。侦察 `Preferences` 得到**服务端下发的 19 档模型全表**：豆包 2.1 四档 + 14 个第三方（DeepSeek/GLM/Qwen/Kimi/Step/MiMo）。**倍率跨度 0.03x ~ 1.48x**，"自动"档标"小额免费"；配置无 `baseUrl`/`mcpServers`，**确认不支持 BYOK**。`Default\History` 281 条含 `172.16.4.42` 内网 5 次，**确认客户端是完整 Chromium、可开 `127.0.0.1:8400/console`**。结论：**不迁移，改换档**。
 - **火山引擎核心技能包 v1.9.0 已安装**（`VERIFIED=doubao-work:ok`），六项 Skills 在 `.user_skills`，**需新开任务或重启应用才加载**；装的是"操作火山云的手册+遥控器"，不产出任何 API。
 
 ## 四之一、实测极限（照这个配，别再试别的）
@@ -140,27 +142,7 @@ daometa/
 1. `docs/105-额度断供运行手册.md` 第二节 → 日运行流程
 2. `docs/106-判据总表.md` → 判断类问题先查表，覆盖不到再挂起
 3. `TASKS.md` → 昨天停在哪、哪些在等额度
-4. `python tools\dispatch\route_task.py "任务描述"` → 这件活归哪层
-
-**一句话原则**：额度从生产资源降级为评审资源。生产走脚本与本地模型，判断走判据表，取舍走人。
-
-## 四之一之三、换壳子接着干（三步）
-
-```powershell
-# 1. 生成上下文包（约 8500 token，2 秒）
-python tools\migrate\build_context.py
-
-# 2. 客户端 base_url 填 http://127.0.0.1:8400/v1，api_key 随便填
-# 3. model 写哪家就走哪家：
-#    local       本机 1.5B
-#    ds/...      DeepSeek
-#    kimi/...    Kimi
-#    glm/...     智谱
-#    or/...      OpenRouter
-#    ark/...     火山
-```
-
-`PROJECT_CONTEXT.md` 粘进对话开头，任何模
+4. `python tools\dis
 
 …（本节已截断，完整内容见 HANDOFF.md）
 ## 三、任务栈（停在哪、等什么）
@@ -547,28 +529,32 @@ I:\AI\bin\ai-serve.ps1 -Model 1.5b      # 1.5B，15.7 tok/s
 
 ---
 
+## 2026-12-05 · 1.57.0 / 豆包内置模型与额度档位实测：结论由"迁移"改为"换档"
+
+- 定位：用户否掉"搬去别的客户端"，指出"在豆包这里用豆包反而方便，迁移反而麻烦"。改为反向侦察：豆包壳里到底有什么。
+- **侦察方法**：解析 `I:\UserData\35342\AppData\Local\Doubao\User Data\Default\Preferences`（309,947 字节）。注意 JSON 字符串内部的引号被转义为 `\"`，正则前须归一化。
+- **模型全表**：服务端下发 19 档 —— 豆包 2.1 自动/Lite/快速/专家/Pro 五档 + 14 个第三方（DeepSeek V4.1 Flash、DeepSeek V4 Pro、GLM 5.4、GLM 5.3、GLM 5.3 Flash、Qwen 4 Max、Qwen 3.8 Max、Qwen 3.8 Flash、Kimi K3、Kimi K3.1 Pro、Kimi K3.1 Pro 高速、Step 5、MiMo V2.6 Pro、MiMo V2.6 Flash）。
+- **倍率**：0.01x ~ 1.48x，相差 148 倍。最便宜 MiMo V2.6 Flash 0.03x、Qwen 3.8 Flash 0.05x、MiMo Pro 0.07x、GLM 5.3 Flash 0.08x；最贵 Kimi K3 1.48x。"自动"档 tag 为"小额免费"。
+- **BYOK 判定**：Preferences 无 `baseUrl` / `apiBase` / `mcpServers` / `customModel` 字段，全部 `person-*` 模型 `model_endpoint_source=1` 走豆包统一端点 —— **不支持自带 key 改推理端点**。
+- **浏览器能力**：`Default\History` 281 条 URL，含 `172.16.4.42`（内网）5 次、`medianigray.github.io` 5 次、`github.com` 12 次 —— **客户端是完整 Chromium，可开 `127.0.0.1:8400/console`**。另有 `utm_medium=sidebar` 参数证明存在侧边栏容器。
+- **结论**：不迁移。L1 换档（0.03x~0.08x 档位，续航 ×20~30）、L2 分工（豆包只做决策，重活走 8400）、L3 备用驾驶舱（豆包标签页开本地控制台）。
+- 影响范围：`docs/110`（新增）、`docs/01`、`docs/70`（M-043）、`README.md`、`HANDOFF.md`。
+
+## 2026-12-05 · 1.56.0 / 控制台加对话页：不依赖豆包也能出字
+
+- 定位：把 `/console` 从"配置面板"补成"能干活的面板"。
+- **界面**：顶部加"路由 / 对话"页签；对话页含路由下拉 `#pick`、消息区 `#msgs`、输入框 `#inp`、发送键 `#send`；Enter 发送、Shift+Enter 换行。
+- **接口复用**：直接打 `POST /v1/chat/completions`，不走额外中间层。
+- **hash 协议**：`#open` 展开面板、`#chat` 切到对话页、`#chat&auto=<urlencoded>` 自动发一条消息（用于无头截图验证）。
+- **实测**：`msedge --headless=new --virtual-time-budget=25000` 截图，问"用一句话说明你是谁"，`qwen2.5-1.5b-instruct-q4_k_m` 返回"我是一个由阿里云开发的大语言模型…"，标注 `10ms · 直连`。链路 8400 → 8420 → 11434 三层全通。
+- 影响范围：`tools/hub_router/modelhub.html`、`docs/01`、`docs/70`（M-042）。
+
 ## 2026-12-05 · 1.55.0 / 右下角模型切换器：自填 API、免费优先、接本地
 
 - 定位：用户要求改右下角"自动切换模型"的 UI，支持自填 API、自动在多个免费 API 间切换、并接本地 API。豆包聊天界面是服务端下发页面，本地无 DOM，改不了官方控件；改 dll 会撞签名。**做法**：在 8400 上做等价物 `/console`，形态与位置对齐右下角。
 - **界面**：右下角 52px 悬浮球 + 状态灯（绿/红/灰）；392px 面板列六路由，每行显示名字/前缀/base/本机或云标签；点行展开 Base URL / API Key / 默认模型 / 前缀 / 免费额度优先 五项 + 保存 / 测活 / 设为当前；顶部自动开关；底部 + 自定义 API 与全部测活。
 - **后端四接口**：`GET /console`、`GET /api/routes`（含 hasKey 与掩码）、`POST /api/routes`（写 hub.json + keys.env 并热重载）、`POST /api/probe`、`POST /api/current`、`POST /api/auto`。
-- **补真空**：`load_keys_env()` 解决"网关只读 os.environ、往 keys.env 填 key 不生效"这个真因；`write_key()` 保存即写盘并更新环境变量，免重启；`save_config()` 原子写 + `reload_cfg()` 热重载。
-- **免费优先**：`_route_order()` 定为 free 路由 → 当前路由 → fallback 链 → 其余 → local 收尾。
-- **实测**：`/console` 200/11853 字节；probe local `ok 200 215ms`；probe kimi `401`；新建 testapi 后 `hub.json` 与 `keys.env` 均落盘、前端显示 `sk-t...1234`；auto 返回 `current=local 74ms`；无头截图确认悬浮球与展开态均正常。测试路由已清理（7→6），keys.env 已删测试行。
-- **入口**：项目根 `ModelHub.cmd`，双击探活、必要时跑看门狗、再开浏览器。
-- 影响范围：`tools/hub_router/hubrouter.py`、`tools/hub_router/modelhub.html`（新增）、`ModelHub.cmd`（新增）、`docs/109`（新增）、`docs/01`、`docs/70`（M-041）、`README.md`、`HANDOFF.md`。
-
----
-
-## 2026-12-05 · 1.54.0 / 豆包中枢化改造：不搬数据，让豆包自己长出对外接口
-
-- 定位：用户否掉"搬家"的前提，提出按水的原则让豆包当**中枢**——"这样我们也不会有文件迁移这种信息迁移的问题"。方向从"项目搬出去"改为"豆包留在原地、长出对外接口"，107 降为备用路线。
-- **侦察结论**：安装目录 `app\`（Chromium 147）不可改，有签名校验；`connector_runtime\` 的包带 `artifact_receipts` sha256 收据，手工塞包会被拒；`Preferences` 无 `mcpServers` / `tool_prefix` 字段。**正规入口只有两个**：`workspace\experience\*.md`（57 条纯 md 经验库，无校验、会被检索）与 `workspace\.user_skills\`（放 SKILL.md 即识别）。
-- **落点一（经验库）**：写入三条，源文件在 `doubao\experience\`，`Copy-Item` 同步到豆包目录。`local-hub-8400-as-central`（六路由与模型名当遥控器）、`quota-exhaust-auto-fallback`（降级判据与链）、`doubao-data-lives-on-disk`（三层归属：代码在盘、会话在端、权重在本机）。装后 57 → 60 条。
-- **落点二（用户技能）**：`workspace\.user_skills\daometa-hub\`，`SKILL.md` + `hub.ps1`（纯 ASCII）。六子命令：`health` / `up` / `ask` / `ctx` / `log` / `routes`。脚本用 `UTF8.GetBytes` + `charset=utf-8` 避免中文乱码；本机 PS 5.1 读中文 `.ps1` 会因编码崩溃。
-- **实测（两次）**：`ask local` → `STATUS=200 MS=677 MODEL=qwen2.5-1.5b TEXT=HUB OK`；`ask ds/deepseek-chat`（本机无 key）→ `STATUS=200 MS=1706 FALLBACK=ds->kimi->glm->or->local TEXT=OK`。即**点名那家没额度时，豆包自己顺链换到最后一家并出字，无人工干预**——中枢实证。
-- **落点三（AGENTS.md）**：`workspace\AGENTS.md`，写"有什么可用／三条判断／不要做什么"。低风险赌注：框架读则开机即知，不读也无害。仓库留副本 `doubao\AGENTS.md`。
-- **明确不做**：改 dll/exe/pak、手
+- **补真空**：`load_keys_env()` 解决"网关只读 os.environ、往 keys.env 填 key 不生效"这个真因；`write_key()` 保存即写盘并更新环境变量，免重启；`save_config
 
 …（本节已截断，完整内容见 01-版本演进日志.md）
 ## 七、最近对话（按时间倒序）
