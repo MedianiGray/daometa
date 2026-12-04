@@ -1,0 +1,5 @@
+{
+  "id": "r1",
+  "prompt": "核对 clock 字段一致性",
+  "min_ram_gb": 16
+}

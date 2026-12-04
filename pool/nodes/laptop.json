@@ -1,0 +1,14 @@
+{
+  "id": "laptop",
+  "os": "linux",
+  "endpoint": "http://127.0.0.1:18434",
+  "default_model": "local-3b",
+  "tier": "fast",
+  "models": [
+    "local-3b",
+    "local-q8"
+  ],
+  "ram_gb": 7.4,
+  "tok_per_sec": 21.33,
+  "last_seen": "2026-12-04T21:24:29+08:00"
+}

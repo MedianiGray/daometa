@@ -1,0 +1,6 @@
+{
+  "id": "x1",
+  "prompt": "只有 7B 的活",
+  "model": "local-7b",
+  "tier": "deep"
+}

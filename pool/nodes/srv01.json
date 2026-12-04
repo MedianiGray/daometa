@@ -1,0 +1,14 @@
+{
+  "id": "srv01",
+  "os": "linux",
+  "endpoint": "http://10.0.0.21:11434",
+  "default_model": "local-7b",
+  "tier": "deep",
+  "models": [
+    "local-7b",
+    "local-14b"
+  ],
+  "ram_gb": 64,
+  "tok_per_sec": 22.0,
+  "last_seen": "2026-12-04T21:30:00+08:00"
+}
