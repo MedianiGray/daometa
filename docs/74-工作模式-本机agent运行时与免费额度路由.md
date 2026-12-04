@@ -33,7 +33,9 @@
 |---|---|---|
 | aider 0.86.2 | `C:\Users\35342\AppData\Local\Programs\Python\Python312-cc\Scripts\aider.exe` | 已装，已入用户 PATH |
 | 启动器 | `I:\AI\bin\ai-work.ps1`、`ai-work.cmd` | 已写，已入用户 PATH |
-| 后端档位表 | `I:\AI\config\profiles.json` | 9 档（local、local-q8、or-code、or-cn、or-fast、sf、dashscope、zhipu、deepseek） |
+| 后端档位表 | `I:\AI\config\profiles.json` | 10 档（local、local-q8、local-3b、or-code、or-cn、or-fast、sf、dashscope、zhipu、deepseek） |
+| 换模型启动器 | `I:\AI\bin\ai-serve.ps1` | 已写（`-Model 3b/1.5b/1.5b-q8`，权重优先读 `C:\AI\models`、回落 `I:\AI\models`，探活失败自动回滚 1.5B） |
+| 元灵记忆层索引 | `I:\AI\work\yuanling\kb.json`（`kb.py` 生成） | 88 文件 / 973 段 / 3.0 MB。**规范：改完 `docs/` 必须重跑 `kb.py`，否则问出来的是旧世界**（2026-12-04 实测教训，见 `docs/86` 第十节） |
 | 密钥模板 | `I:\AI\config\keys.env` | 已写，值留空，附各平台申请入口 |
 | 免费模型清单抓取 | `I:\AI\bin\fetch_free_models.py` | 已跑通 |
 | 工作区 | `I:\AI\work` | 已建 |
