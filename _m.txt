@@ -1,1 +1,1 @@
-1.24.3 / 首次真实编辑验证与 BOM 边界
+1.24.4 / ledger evidence for aider real load
