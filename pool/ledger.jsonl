@@ -1,3 +1,0 @@
-{"id": "t001", "ok": true, "model": "local-3b", "prompt_tokens": 16, "completion_tokens": 32, "elapsed_s": 1.5, "at": "2026-12-04T21:19:43+08:00"}
-{"id": "t1796390382257-4cccbd", "ok": true, "model": "local-3b", "prompt_tokens": 20, "completion_tokens": 32, "elapsed_s": 1.5, "at": "2026-12-04T21:19:45+08:00"}
-{"id": "t1796390382261-f65e40", "ok": true, "model": "local-q8", "prompt_tokens": 17, "completion_tokens": 32, "elapsed_s": 1.5, "at": "2026-12-04T21:19:46+08:00"}
