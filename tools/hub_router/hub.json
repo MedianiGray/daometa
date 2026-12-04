@@ -1,0 +1,39 @@
+{
+  "_comment": "hubrouter 配置。改完重启 router 生效。key 走环境变量，不写在这里。",
+  "_layout": "客户端 -> hubrouter(8400) -> [local] tokenhub_queue(8420, 带优先级队列) -> infer_server(11434)",
+  "listen_host": "127.0.0.1",
+  "listen_port": 8400,
+  "ledger": "I:\\AI\\logs\\usage.jsonl",
+  "daily_quota": 0,
+  "default_route": "local",
+  "fallback": {
+    "ark": "local",
+    "ds": "local"
+  },
+  "routes": [
+    {
+      "name": "local",
+      "prefix": ["local/"],
+      "base": "http://127.0.0.1:8420",
+      "key_env": null,
+      "timeout": 900,
+      "kind": "local"
+    },
+    {
+      "name": "ark",
+      "prefix": ["ark/", "doubao/"],
+      "base": "https://ark.cn-beijing.volces.com/api/v3",
+      "key_env": "ARK_API_KEY",
+      "timeout": 180,
+      "kind": "cloud"
+    },
+    {
+      "name": "ds",
+      "prefix": ["ds/", "deepseek/"],
+      "base": "https://api.deepseek.com",
+      "key_env": "DEEPSEEK_API_KEY",
+      "timeout": 240,
+      "kind": "cloud"
+    }
+  ]
+}
