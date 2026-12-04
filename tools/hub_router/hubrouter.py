@@ -38,9 +38,101 @@ from urllib.parse import urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = os.path.join(HERE, "..", "config", "hub.json")
+DEFAULT_KEYS = os.environ.get("HUBROUTER_KEYS") or r"I:\AI\config\keys.env"
+
+# 运行时状态：当前选中的路由与自动模式开关（供 /console 与 /api/* 使用）
+CURRENT_ROUTE = None
+AUTO_MODE = False
 
 _lock = threading.Lock()
 _today_cache = {"day": None, "tokens": 0}
+_last_probe = {}
+
+
+def load_keys_env(path: str | None = None, override: bool = False) -> int:
+    """把 keys.env 里的 KEY=VALUE 灌进 os.environ。
+
+    网关原先只读环境变量，导致"往 keys.env 填了 key 却不生效"。
+    这里在模块加载期调用一次，保存 key 时再单条写入并立即更新 os.environ，
+    两边都不需要重启进程。
+    """
+    p = path or DEFAULT_KEYS
+    if not os.path.exists(p):
+        return 0
+    n = 0
+    try:
+        with open(p, "r", encoding="utf-8") as fh:
+            for line in fh:
+                s = line.strip()
+                if not s or s.startswith("#"):
+                    continue
+                if s.startswith("export "):
+                    s = s[7:]
+                if "=" not in s:
+                    continue
+                k, v = s.split("=", 1)
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                if not k:
+                    continue
+                if override or not os.environ.get(k):
+                    os.environ[k] = v
+                n += 1
+    except OSError as exc:
+        print(f"[hub] keys.env load failed ({p}): {exc}", flush=True)
+    return n
+
+
+def write_key(key_env: str, value: str, path: str | None = None) -> bool:
+    """把单条 key 写回 keys.env：有同名行就替换，没有就追加。"""
+    if not key_env:
+        return False
+    p = path or DEFAULT_KEYS
+    try:
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        lines = []
+        if os.path.exists(p):
+            with open(p, "r", encoding="utf-8") as fh:
+                lines = fh.read().splitlines()
+        hit = False
+        for i, line in enumerate(lines):
+            s = line.strip()
+            if s.startswith("#") or "=" not in s:
+                continue
+            if s.split("=", 1)[0].strip() == key_env:
+                lines[i] = f"{key_env}={value}"
+                hit = True
+                break
+        if not hit:
+            lines.append(f"{key_env}={value}")
+        with open(p, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(lines) + "\n")
+        os.environ[key_env] = value
+        return True
+    except OSError as exc:
+        print(f"[hub] write key failed: {exc}", flush=True)
+        return False
+
+
+def save_config(cfg: dict, path: str | None = None) -> str:
+    p = path or cfg.get("_config_path") or DEFAULT_CONFIG
+    out = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    d = os.path.dirname(p)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(out, fh, ensure_ascii=False, indent=2)
+    os.replace(tmp, p)
+    return p
+
+
+def reload_cfg() -> dict:
+    global CFG, LEDGER, DAILY_QUOTA
+    CFG = load_config(CFG.get("_config_path"))
+    LEDGER = CFG["ledger"]
+    DAILY_QUOTA = int(CFG.get("daily_quota") or 0)
+    return CFG
 
 DEFAULT_ROUTES = [
     {"name": "local", "prefix": ["local/"], "base": "http://127.0.0.1:11434",
@@ -86,8 +178,11 @@ def load_config(path: str | None = None) -> dict:
 
 
 CFG = load_config()
+load_keys_env()
 LEDGER = CFG["ledger"]
 DAILY_QUOTA = int(CFG.get("daily_quota") or 0)
+CURRENT_ROUTE = CFG.get("default_route") or "local"
+AUTO_MODE = False
 
 
 # ----------------------------------------------------------------------------
@@ -308,6 +403,12 @@ class Handler(BaseHTTPRequestHandler):
     # ---- GET ----
     def do_GET(self):
         path = urlparse(self.path).path
+        if path in ("/console", "/ui", "/"):
+            self._serve_console()
+            return
+        if path == "/api/routes":
+            self._json(200, self._routes_view())
+            return
         if path in ("/healthz", "/health"):
             self._json(200, {
                 "ok": True,
@@ -322,6 +423,46 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, self._models())
             return
         self._json(404, {"error": "not found"})
+
+    def _serve_console(self) -> None:
+        f = os.path.join(HERE, "modelhub.html")
+        try:
+            with open(f, "rb") as fh:
+                body = fh.read()
+        except OSError:
+            body = "<h1>modelhub.html 缺失</h1>".encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _routes_view(self) -> dict:
+        out = []
+        for r in CFG["routes"]:
+            kenv = r.get("key_env")
+            key = os.environ.get(kenv, "") if kenv else ""
+            masked = ""
+            if key:
+                masked = (key[:4] + "..." + key[-4:]) if len(key) > 8 else "****"
+            lp = _last_probe.get(r["name"], {})
+            out.append({
+                "name": r["name"],
+                "base": r.get("base", ""),
+                "prefix": r.get("prefix", []),
+                "kind": r.get("kind", "cloud"),
+                "model": r.get("model", ""),
+                "free": bool(r.get("free")),
+                "keyEnv": kenv or "",
+                "hasKey": (bool(key) or not kenv),
+                "keyMasked": masked,
+                "lastStatus": lp.get("status"),
+                "lastOk": lp.get("ok"),
+            })
+        return {"routes": out, "current": CURRENT_ROUTE, "auto": AUTO_MODE,
+                "fallback": CFG.get("fallback", {}),
+                "config": CFG.get("_config_path", "(defaults)")}
 
     def _stats(self) -> dict:
         today = _today()
@@ -398,6 +539,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         raw = self._read_body()
 
+        if path.startswith("/api/"):
+            self._handle_api(path, raw)
+            return
+
         quota = DAILY_QUOTA
         if quota > 0 and usage_today() >= quota:
             self._json(429, {"error": "daily_token_quota_exceeded",
@@ -426,6 +571,176 @@ class Handler(BaseHTTPRequestHandler):
         out = json.dumps(body, ensure_ascii=False).encode("utf-8")
 
         self._forward(route, path, out, model, stream, client)
+
+    # ---- 控制台 API ----
+    def _route_order(self) -> list:
+        """自动模式的尝试顺序：免费路由优先 → 当前路由起沿 fallback 链 → 其余 → local 收尾。"""
+        seq, seen = [], set()
+        for r in CFG["routes"]:
+            if r.get("free") and r["name"] not in seen:
+                seq.append(r["name"])
+                seen.add(r["name"])
+        start = CURRENT_ROUTE or CFG.get("default_route") or "local"
+        fb = CFG.get("fallback", {}) or {}
+        cur = start
+        for _ in range(16):
+            if cur in seen or route_by_name(cur) is None:
+                break
+            seq.append(cur)
+            seen.add(cur)
+            nxt = fb.get(cur)
+            if isinstance(nxt, list):
+                nxt = nxt[0] if nxt else None
+            if not nxt:
+                break
+            cur = nxt
+        for r in CFG["routes"]:
+            if r["name"] not in seen and r["name"] != "local":
+                seq.append(r["name"])
+                seen.add(r["name"])
+        if "local" not in seen:
+            seq.append("local")
+        return seq
+
+    def _probe_one(self, name: str) -> dict:
+        r = route_by_name(name)
+        if r is None:
+            return {"name": name, "ok": False, "status": 0, "ms": 0, "err": "no such route"}
+        t0 = time.time()
+        payload = {"model": r.get("model") or "probe",
+                   "messages": [{"role": "user", "content": "hi"}],
+                   "max_tokens": 1, "stream": False}
+        try:
+            scheme, host, port, https, full = build_target(r["base"], "/v1/chat/completions")
+        except Exception as exc:
+            res = {"name": name, "ok": False, "status": 0, "ms": 0, "err": str(exc)[:120]}
+            _last_probe[name] = res
+            return res
+        headers = {"Content-Type": "application/json"}
+        kenv = r.get("key_env")
+        if kenv:
+            k = os.environ.get(kenv, "")
+            if k:
+                headers["Authorization"] = "Bearer " + k
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        try:
+            conn = (http.client.HTTPSConnection if https else http.client.HTTPConnection)(
+                host, port, timeout=int(r.get("timeout") or 12) if int(r.get("timeout") or 12) <= 20 else 20)
+            conn.request("POST", full, data, headers)
+            resp = conn.getresponse()
+            status = resp.status
+            resp.read()
+            conn.close()
+            res = {"name": name, "ok": status < 400, "status": status,
+                   "ms": int((time.time() - t0) * 1000)}
+        except Exception as exc:
+            res = {"name": name, "ok": False, "status": 0,
+                   "ms": int((time.time() - t0) * 1000), "err": str(exc)[:120]}
+        _last_probe[name] = res
+        return res
+
+    def _handle_api(self, path: str, raw: bytes) -> None:
+        global CURRENT_ROUTE, AUTO_MODE
+        try:
+            body = json.loads(raw.decode("utf-8")) if raw else {}
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._json(400, {"ok": False, "error": "invalid json"})
+            return
+
+        if path == "/api/current":
+            name = str(body.get("name") or "")
+            if route_by_name(name) is None:
+                self._json(404, {"ok": False, "error": "no such route"})
+                return
+            CURRENT_ROUTE = name
+            CFG["default_route"] = name
+            try:
+                save_config(CFG)
+            except OSError as exc:
+                self._json(500, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, "current": name})
+            return
+
+        if path == "/api/auto":
+            AUTO_MODE = bool(body.get("on"))
+            picked, results = CURRENT_ROUTE, []
+            if AUTO_MODE:
+                for nm in self._route_order():
+                    st = self._probe_one(nm)
+                    results.append(st)
+                    if st.get("ok"):
+                        picked = nm
+                        break
+                if picked:
+                    CURRENT_ROUTE = picked
+                    CFG["default_route"] = picked
+                    try:
+                        save_config(CFG)
+                    except OSError:
+                        pass
+            self._json(200, {"ok": True, "current": picked, "results": results})
+            return
+
+        if path == "/api/probe":
+            if body.get("all"):
+                res = [self._probe_one(r["name"]) for r in CFG["routes"]]
+                self._json(200, {"ok": True, "results": res})
+                return
+            name = str(body.get("name") or "")
+            if route_by_name(name) is None:
+                self._json(404, {"ok": False, "error": "no such route"})
+                return
+            self._json(200, self._probe_one(name))
+            return
+
+        if path == "/api/routes":
+            name = str(body.get("name") or "").strip()
+            if not name or not name.replace("-", "").replace("_", "").isalnum():
+                self._json(400, {"ok": False, "error": "name must be alnum/-/_"})
+                return
+            r = route_by_name(name)
+            create = bool(body.get("create")) or r is None
+            if r is None:
+                r = {"name": name, "prefix": [name + "/"], "base": "",
+                     "key_env": (name.upper() + "_API_KEY"), "timeout": 180, "kind": "cloud"}
+                CFG["routes"].append(r)
+            base = str(body.get("base") or "").strip()
+            if base:
+                if not base.startswith(("http://", "https://")):
+                    self._json(400, {"ok": False, "error": "base must start with http(s)://"})
+                    return
+                r["base"] = base.rstrip("/")
+            pf = body.get("prefix")
+            if isinstance(pf, list) and pf:
+                r["prefix"] = [str(x).strip() for x in pf if str(x).strip()]
+            elif isinstance(pf, str) and pf.strip():
+                r["prefix"] = [pf.strip()]
+            if body.get("model") is not None:
+                r["model"] = str(body.get("model")).strip()
+            if body.get("kind") in ("local", "cloud"):
+                r["kind"] = body["kind"]
+            if body.get("free") is not None:
+                r["free"] = bool(body.get("free"))
+            key = body.get("key")
+            if isinstance(key, str) and key.strip():
+                kenv = r.get("key_env") or (name.upper() + "_API_KEY")
+                r["key_env"] = kenv
+                if not write_key(kenv, key.strip()):
+                    self._json(500, {"ok": False, "error": "cannot write keys.env"})
+                    return
+            elif create and not r.get("key_env"):
+                r["key_env"] = name.upper() + "_API_KEY"
+            try:
+                p = save_config(CFG)
+                reload_cfg()
+            except (OSError, ValueError) as exc:
+                self._json(500, {"ok": False, "error": str(exc)})
+                return
+            self._json(200, {"ok": True, "name": name, "config": p, "created": create})
+            return
+
+        self._json(404, {"ok": False, "error": "unknown api"})
 
     # ---- 转发 ----
     def _forward(self, route: dict, path: str, body: bytes, model: str,

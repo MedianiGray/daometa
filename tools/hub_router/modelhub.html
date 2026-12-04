@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>模型中枢</title>
+<style>
+  :root{
+    --bg:#16181c; --card:#22252a; --card2:#2a2e34; --line:#34383f;
+    --tx:#e6e8eb; --tx2:#9aa0a8; --tx3:#6b7178;
+    --ok:#22c55e; --warn:#f59e0b; --err:#ef4444; --ac:#3b82f6;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    background:var(--bg);color:var(--tx);
+    font:14px/1.55 "Microsoft YaHei","Segoe UI",system-ui,sans-serif;
+    height:100vh;display:flex;align-items:flex-end;justify-content:flex-end;
+    padding:24px;
+  }
+  /* ---------- 悬浮球 ---------- */
+  #orb{
+    position:fixed;right:24px;bottom:24px;width:52px;height:52px;border-radius:50%;
+    background:linear-gradient(145deg,#2f333a,#1e2126);
+    border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.5);
+    display:flex;align-items:center;justify-content:center;cursor:pointer;
+    transition:transform .18s,box-shadow .18s;z-index:60;
+  }
+  #orb:hover{transform:scale(1.06);box-shadow:0 10px 30px rgba(59,130,246,.28)}
+  #orb svg{width:24px;height:24px;fill:none;stroke:var(--tx);stroke-width:1.8}
+  #orb .dot{
+    position:absolute;right:2px;top:2px;width:11px;height:11px;border-radius:50%;
+    background:var(--tx3);border:2px solid var(--bg);
+  }
+  #orb .dot.ok{background:var(--ok)} #orb .dot.err{background:var(--err)}
+
+  /* ---------- 面板 ---------- */
+  #panel{
+    position:fixed;right:24px;bottom:88px;width:392px;max-height:76vh;
+    background:var(--card);border:1px solid var(--line);border-radius:16px;
+    box-shadow:0 20px 60px rgba(0,0,0,.6);display:none;flex-direction:column;
+    overflow:hidden;z-index:61;
+  }
+  #panel.open{display:flex}
+  header{
+    padding:14px 16px 10px;border-bottom:1px solid var(--line);
+    display:flex;align-items:center;gap:10px;flex:0 0 auto;
+  }
+  header h1{font-size:14px;font-weight:600;letter-spacing:.3px}
+  header .sub{font-size:11px;color:var(--tx3);margin-left:auto}
+  .switch{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--tx2);cursor:pointer;user-select:none}
+  .track{width:34px;height:18px;border-radius:9px;background:#3a3f47;position:relative;transition:background .2s}
+  .track::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;
+    background:#8b9199;transition:transform .2s,background .2s}
+  .switch.on .track{background:rgba(59,130,246,.35)}
+  .switch.on .track::after{transform:translateX(16px);background:var(--ac)}
+
+  #list{overflow-y:auto;padding:10px 12px 4px;flex:1 1 auto}
+  .row{
+    background:var(--card2);border:1px solid transparent;border-radius:11px;
+    padding:10px 12px;margin-bottom:8px;cursor:pointer;transition:border-color .15s,background .15s;
+  }
+  .row:hover{border-color:#41464e}
+  .row.active{border-color:var(--ac);background:rgba(59,130,246,.1)}
+  .row .l1{display:flex;align-items:center;gap:8px}
+  .led{width:8px;height:8px;border-radius:50%;flex:0 0 auto;background:var(--tx3)}
+  .led.ok{background:var(--ok);box-shadow:0 0 8px rgba(34,197,94,.6)}
+  .led.warn{background:var(--warn)} .led.err{background:var(--err)}
+  .nm{font-weight:600;font-size:13px}
+  .pfx{font-size:11px;color:var(--tx3);font-family:Consolas,monospace}
+  .tag{margin-left:auto;font-size:10px;padding:2px 7px;border-radius:5px;
+    background:#33383f;color:var(--tx2);letter-spacing:.4px}
+  .tag.free{background:rgba(34,197,94,.14);color:#5ee08a}
+  .tag.local{background:rgba(59,130,246,.16);color:#8ab6ff}
+  .row .l2{font-size:11px;color:var(--tx3);margin-top:3px;font-family:Consolas,monospace;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  .edit{display:none;margin-top:10px;border-top:1px dashed #3b4047;padding-top:10px}
+  .row.expand .edit{display:block}
+  .field{margin-bottom:8px}
+  .field label{display:block;font-size:11px;color:var(--tx3);margin-bottom:3px;letter-spacing:.3px}
+  .field input{
+    width:100%;background:#1b1e22;border:1px solid var(--line);border-radius:7px;
+    color:var(--tx);font:12px/1.4 Consolas,monospace;padding:6px 9px;outline:none;
+  }
+  .field input:focus{border-color:var(--ac)}
+  .btns{display:flex;gap:8px;margin-top:6px}
+  button{
+    font:12px/1 inherit;padding:7px 12px;border-radius:7px;border:1px solid var(--line);
+    background:#2f343a;color:var(--tx);cursor:pointer;transition:.15s;
+  }
+  button:hover{background:#3a4048}
+  button.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+  button.pri:hover{background:#2f6fd0}
+  button.ghost{background:transparent}
+  .msg{font-size:11px;margin-top:6px;min-height:14px}
+  .msg.ok{color:var(--ok)} .msg.err{color:var(--err)} .msg.info{color:var(--tx2)}
+
+  footer{
+    padding:10px 12px 12px;border-top:1px solid var(--line);flex:0 0 auto;
+    display:flex;gap:8px;align-items:center;
+  }
+  footer .hint{font-size:10px;color:var(--tx3);margin-left:auto;text-align:right;line-height:1.4}
+</style>
+</head>
+<body>
+
+<div id="panel">
+  <header>
+    <h1>模型中枢</h1>
+    <label class="switch" id="autoSw" title="按可用性自动切换">
+      <span class="track"></span><span>自动</span>
+    </label>
+    <span class="sub" id="sub">8400</span>
+  </header>
+  <div id="list"></div>
+  <footer>
+    <button class="ghost" id="addBtn">+ 自定义 API</button>
+    <button class="ghost" id="probeAll">全部测活</button>
+    <span class="hint" id="hint">点一行展开填写</span>
+  </footer>
+</div>
+
+<div id="orb" title="模型中枢">
+  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
+  <span class="dot" id="orbDot"></span>
+</div>
+
+<script>
+const API = location.origin;
+let ROUTES = [], CURRENT = null, AUTO = false;
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+function mask(k){ if(!k) return ""; return k.length <= 8 ? "••••" : k.slice(0,4) + "••••" + k.slice(-4); }
+
+async function jget(p){ const r = await fetch(API + p); return r.json(); }
+async function jpost(p, body){
+  const r = await fetch(API + p, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body||{})});
+  return r.json();
+}
+
+function statusOf(rt){
+  if (rt.lastStatus === undefined || rt.lastStatus === null) return rt.hasKey || rt.kind === "local" ? "warn" : "";
+  return rt.lastOk ? "ok" : "err";
+}
+
+function render(){
+  const wrap = $("#list");
+  wrap.innerHTML = ROUTES.map((r, i) => {
+    const st = statusOf(r);
+    const tagCls = r.kind === "local" ? "local" : (r.free ? "free" : "");
+    const tagTxt = r.kind === "local" ? "本机" : (r.free ? "免费" : "云");
+    return `
+    <div class="row ${CURRENT===r.name?"active":""}" data-i="${i}">
+      <div class="l1">
+        <span class="led ${st}"></span>
+        <span class="nm">${esc(r.name)}</span>
+        <span class="pfx">${esc((r.prefix||[])[0]||"")}</span>
+        <span class="tag ${tagCls}">${tagTxt}</span>
+      </div>
+      <div class="l2">${esc(r.base||"")}</div>
+      <div class="edit">
+        <div class="field"><label>Base URL</label><input data-f="base" value="${esc(r.base||"")}" placeholder="https://api.example.com/v1"></div>
+        <div class="field"><label>API Key（留空表示不鉴权）</label><input data-f="key" value="" placeholder="${r.hasKey?"已保存 "+esc(mask(r.keyMasked)):"粘贴 key"}"></div>
+        <div class="field"><label>默认模型名（可空）</label><input data-f="model" value="${esc(r.model||"")}" placeholder="如 deepseek-chat"></div>
+        <div class="field"><label>前缀（逗号分隔，用于 model 路由）</label><input data-f="prefix" value="${esc((r.prefix||[]).join(","))}"></div>
+        <label class="switch ${r.free?"on":""}" data-free="1" style="margin-bottom:8px">
+          <span class="track"></span><span>免费额度优先</span>
+        </label>
+        <div class="btns">
+          <button class="pri" data-act="save">保存</button>
+          <button data-act="probe">测活</button>
+          <button class="ghost" data-act="use">设为当前</button>
+        </div>
+        <div class="msg"></div>
+      </div>
+    </div>`;
+  }).join("");
+  updateOrb();
+}
+
+function updateOrb(){
+  const d = $("#orbDot");
+  const cur = ROUTES.find(r => r.name === CURRENT);
+  d.className = "dot" + (cur ? (cur.lastOk ? " ok" : (cur.lastStatus ? " err" : "")) : "");
+  $("#sub").textContent = CURRENT ? CURRENT : "8400";
+}
+
+async function load(){
+  try{
+    const d = await jget("/api/routes");
+    ROUTES = d.routes || [];
+    CURRENT = d.current || null;
+    AUTO = !!d.auto;
+    $("#autoSw").classList.toggle("on", AUTO);
+    render();
+  }catch(e){
+    $("#hint").textContent = "网关未响应";
+  }
+}
+
+document.addEventListener("click", async (ev) => {
+  const orb = ev.target.closest("#orb");
+  if (orb){ $("#panel").classList.toggle("open"); return; }
+
+  const sw = ev.target.closest("#autoSw");
+  if (sw){
+    AUTO = !AUTO; sw.classList.toggle("on", AUTO);
+    const d = await jpost("/api/auto", {on: AUTO});
+    if (d.ok){ CURRENT = d.current || CURRENT; render(); }
+    $("#hint").textContent = AUTO ? "自动模式：按链序挑第一个可用的" : "自动已关";
+    return;
+  }
+
+  if (ev.target.closest("#addBtn")){ addCustom(); return; }
+
+  if (ev.target.closest("#probeAll")){
+    $("#hint").textContent = "测活中…";
+    const d = await jpost("/api/probe", {all: true});
+    if (d.results){
+      d.results.forEach(x => { const r = ROUTES.find(y => y.name === x.name); if (r){ r.lastStatus = x.status; r.lastOk = x.ok; } });
+      render();
+      const bad = d.results.filter(x => !x.ok).map(x => x.name);
+      $("#hint").textContent = bad.length ? "不可用：" + bad.join(" ") : "全部可用";
+    }
+    return;
+  }
+
+  const fr = ev.target.closest("[data-free]");
+  if (fr){ fr.classList.toggle("on"); ev.stopPropagation(); return; }
+
+  const act = ev.target.closest("[data-act]");
+  const row = ev.target.closest(".row");
+  if (act && row){
+    const i = +row.dataset.i, r = ROUTES[i];
+    const g = f => row.querySelector(`[data-f="${f}"]`).value.trim();
+    const msg = row.querySelector(".msg");
+    const a = act.dataset.act;
+
+    if (a === "probe"){
+      msg.className = "msg info"; msg.textContent = "测活中…";
+      const d = await jpost("/api/probe", {name: r.name});
+      r.lastStatus = d.status; r.lastOk = d.ok;
+      msg.className = "msg " + (d.ok ? "ok" : "err");
+      msg.textContent = d.ok ? `可用 ${d.ms}ms` : `不可用 HTTP ${d.status}${d.err ? " · " + d.err : ""}`;
+      render(); return;
+    }
+
+    if (a === "use"){
+      const d = await jpost("/api/current", {name: r.name});
+      if (d.ok){ CURRENT = r.name; render(); }
+      return;
+    }
+
+    if (a === "save"){
+      msg.className = "msg info"; msg.textContent = "保存中…";
+      const payload = {name: r.name, base: g("base"), model: g("model"),
+        prefix: g("prefix").split(",").map(s => s.trim()).filter(Boolean),
+        free: row.querySelector("[data-free]").classList.contains("on")};
+      const k = g("key"); if (k) payload.key = k;
+      const d = await jpost("/api/routes", payload);
+      msg.className = "msg " + (d.ok ? "ok" : "err");
+      msg.textContent = d.ok ? "已保存，立即生效" : ("失败：" + (d.error || "未知"));
+      if (d.ok) await load();
+      return;
+    }
+  }
+
+  if (row && !ev.target.closest(".edit")){
+    row.classList.toggle("expand");
+  }
+});
+
+async function addCustom(){
+  const name = prompt("路由名（英文，如 myapi）");
+  if (!name) return;
+  const base = prompt("Base URL（OpenAI 兼容，如 https://api.example.com/v1）");
+  if (!base) return;
+  const key = prompt("API Key（可留空）") || "";
+  const model = prompt("默认模型名（可留空）") || "";
+  const prefix = prompt("前缀（默认 " + name + "/）") || (name + "/");
+  const d = await jpost("/api/routes", {name, base, key, model, prefix:[prefix], create:true});
+  if (d.ok) await load();
+  else alert("失败：" + (d.error || "未知"));
+}
+
+load();
+if (location.hash === "#open") { $("#panel").classList.add("open"); }
+setInterval(() => { if ($("#panel").classList.contains("open")) load(); }, 8000);
+</script>
+</body>
+</html>
