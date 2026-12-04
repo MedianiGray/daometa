@@ -100,19 +100,60 @@
     display:flex;gap:8px;align-items:center;
   }
   footer .hint{font-size:10px;color:var(--tx3);margin-left:auto;text-align:right;line-height:1.4}
+
+  /* ---------- 标签 ---------- */
+  .tabs{display:flex;gap:4px;background:#1b1e22;border-radius:8px;padding:2px}
+  .tab{background:transparent;border:none;color:var(--tx3);font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer}
+  .tab.on{background:#33383f;color:var(--tx)}
+
+  /* ---------- 对话 ---------- */
+  #chat{display:none;flex:1 1 auto;flex-direction:column;overflow:hidden;min-height:0}
+  #chat.on{display:flex}
+  .crow{padding:6px 12px;border-bottom:1px solid var(--line);display:flex;gap:7px;align-items:center;flex:0 0 auto}
+  .crow select{
+    flex:1;background:#1b1e22;border:1px solid var(--line);border-radius:7px;color:var(--tx);
+    font:12px/1.4 Consolas,monospace;padding:5px 8px;outline:none;
+  }
+  #msgs{flex:1 1 auto;overflow-y:auto;padding:10px 12px;min-height:0}
+  .mrow{margin-bottom:10px}
+  .mrow .who{font-size:10px;color:var(--tx3);margin-bottom:3px;font-family:Consolas,monospace}
+  .mrow .bd{background:var(--card2);border-radius:9px;padding:8px 10px;font-size:13px;
+    white-space:pre-wrap;word-break:break-word;line-height:1.6}
+  .mrow.me .bd{background:rgba(59,130,246,.16)}
+  .mrow.err .bd{background:rgba(239,68,68,.14);color:#ffb4b4}
+  .cin{border-top:1px solid var(--line);padding:9px 12px;display:flex;gap:7px;align-items:flex-end;flex:0 0 auto}
+  #inp{flex:1;background:#1b1e22;border:1px solid var(--line);border-radius:8px;color:var(--tx);
+    font:13px/1.5 "Microsoft YaHei",sans-serif;padding:7px 9px;resize:none;outline:none;max-height:96px}
+  #inp:focus{border-color:var(--ac)}
+  #chatMsg{padding:0 12px 6px;font-size:11px;color:var(--tx3);min-height:14px;flex:0 0 auto}
 </style>
 </head>
 <body>
 
 <div id="panel">
   <header>
-    <h1>模型中枢</h1>
+    <div class="tabs">
+      <button class="tab on" data-tab="routes">路由</button>
+      <button class="tab" data-tab="chat">对话</button>
+    </div>
     <label class="switch" id="autoSw" title="按可用性自动切换">
       <span class="track"></span><span>自动</span>
     </label>
     <span class="sub" id="sub">8400</span>
   </header>
   <div id="list"></div>
+  <div id="chat">
+    <div class="crow">
+      <span style="font-size:10px;color:var(--tx3)">走</span>
+      <select id="pick"></select>
+    </div>
+    <div id="msgs"></div>
+    <div id="chatMsg"></div>
+    <div class="cin">
+      <textarea id="inp" rows="2" placeholder="说点什么… Enter 发送，Shift+Enter 换行"></textarea>
+      <button class="pri" id="send">发送</button>
+    </div>
+  </div>
   <footer>
     <button class="ghost" id="addBtn">+ 自定义 API</button>
     <button class="ghost" id="probeAll">全部测活</button>
@@ -195,12 +236,74 @@ async function load(){
     AUTO = !!d.auto;
     $("#autoSw").classList.toggle("on", AUTO);
     render();
+    fillPick();
   }catch(e){
     $("#hint").textContent = "网关未响应";
   }
 }
 
+function setTab(name){
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+  $("#list").style.display = name === "routes" ? "" : "none";
+  $("#chat").classList.toggle("on", name === "chat");
+  document.querySelector("footer").style.display = name === "routes" ? "" : "none";
+}
+
+function fillPick(){
+  const sel = $("#pick");
+  const keep = sel.value || CURRENT;
+  sel.innerHTML = ROUTES.map(r =>
+    `<option value="${esc(r.name)}">${esc(r.name)}${r.model ? " · " + esc(r.model) : ""}${r.kind === "local" ? "（本机）" : ""}${r.hasKey ? "" : "（无key）"}</option>`
+  ).join("");
+  if (keep && ROUTES.some(r => r.name === keep)) sel.value = keep;
+}
+
+function push(cls, who, text){
+  const d = document.createElement("div");
+  d.className = "mrow " + cls;
+  d.innerHTML = `<div class="who">${esc(who)}</div><div class="bd">${esc(text)}</div>`;
+  $("#msgs").appendChild(d);
+  $("#msgs").scrollTop = $("#msgs").scrollHeight;
+}
+
+async function send(){
+  const t = $("#inp").value.trim();
+  if (!t) return;
+  const name = $("#pick").value || CURRENT;
+  const r = ROUTES.find(x => x.name === name) || { name, model: "" };
+  const mdl = r.model ? name + "/" + r.model : name;
+  push("me", "我", t);
+  $("#inp").value = "";
+  $("#chatMsg").className = "msg info";
+  $("#chatMsg").textContent = "生成中… " + mdl;
+  const t0 = Date.now();
+  try{
+    const res = await fetch(API + "/v1/chat/completions", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model: mdl, messages: [{ role: "user", content: t }], max_tokens: 400, stream: false })
+    });
+    const raw = await res.text();
+    let d = {}; try { d = JSON.parse(raw); } catch(e){}
+    if (!res.ok || !d.choices){
+      push("err", (d.model || mdl) + " · HTTP " + res.status, d.error ? JSON.stringify(d.error).slice(0, 300) : raw.slice(0, 300));
+      $("#chatMsg").className = "msg err";
+    } else {
+      push("ai", d.model || mdl, d.choices[0].message.content);
+      const fb = res.headers.get("x-hub-fallback");
+      $("#chatMsg").className = "msg ok";
+      $("#chatMsg").textContent = (Date.now() - t0) + "ms" + (fb ? " · 降级 " + fb : " · 直连");
+    }
+  }catch(e){
+    push("err", "网络", e.message);
+    $("#chatMsg").className = "msg err";
+    $("#chatMsg").textContent = "失败";
+  }
+}
+
 document.addEventListener("click", async (ev) => {
+  const tb = ev.target.closest("[data-tab]");
+  if (tb){ setTab(tb.dataset.tab); return; }
+  if (ev.target.closest("#send")){ send(); return; }
   const orb = ev.target.closest("#orb");
   if (orb){ $("#panel").classList.toggle("open"); return; }
 
@@ -285,8 +388,22 @@ async function addCustom(){
   else alert("失败：" + (d.error || "未知"));
 }
 
+$("#inp").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); }
+});
+
 load();
-if (location.hash === "#open") { $("#panel").classList.add("open"); }
+if (location.hash.startsWith("#open") || location.hash.startsWith("#chat")) { $("#panel").classList.add("open"); }
+if (location.hash.indexOf("chat") >= 0) { setTab("chat"); }
+const _auto = location.hash.match(/auto=([^&]+)/);
+if (_auto){
+  setTimeout(() => {
+    $("#panel").classList.add("open");
+    setTab("chat");
+    $("#inp").value = decodeURIComponent(_auto[1]);
+    send();
+  }, 900);
+}
 setInterval(() => { if ($("#panel").classList.contains("open")) load(); }, 8000);
 </script>
 </body>

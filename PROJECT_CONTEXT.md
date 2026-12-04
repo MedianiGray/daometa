@@ -1,6 +1,6 @@
 # 项目上下文包（PROJECT_CONTEXT）
 
-> 生成时间：2026-12-05 06:21
+> 生成时间：2026-12-05 06:39
 > 用途：本文件是一份**自包含的项目说明书**，供任何模型或客户端接手时读取。
 > 用法：作为 system prompt 全量喂入，或在对话开头粘贴。
 > 它不依赖豆包客户端——代码、判据、任务栈都在磁盘与 git 里。
@@ -72,7 +72,7 @@ daometa/
 > 这里只放"人一走就会丢"的东西：服务在哪个端口、做到哪一步、下一步是什么、哪些坑别再踩。
 > 详细内容在 `docs/`，版本脉络在 `docs/01-版本演进日志.md`。
 
-**更新时间**：2026-12-05 · **仓库版本**：1.52.0 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
+**更新时间**：2026-12-05 · **仓库版本**：1.55.0 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
 
 ---
 
@@ -113,6 +113,9 @@ daometa/
 - **1.50.0**：极限实测（`docs/103`）。KV 量化全线亏、多 slot 慢 52%、8K 不可用、3B 是 8 GB 天花板、7B 装不下。看门狗实测三服务 6/2/2 秒恢复。
 - **1.51.0**：7B 复测（`docs/104`）。两轮实测：加载 310 秒、CPU 仅 21%、空闲 60–117 MB，判**抖动不可用**；内存算式 −429 MB；豆包两额度分线（思考/产物）与第三方客户端零额度直连。
 - **1.52.0**：断供运行手册（`docs/105`、`docs/106`、`tools/dispatch/route_task.py`、`TASKS.md`）。额度降级为评审资源；四层分工 L0/L1/L2/L3；任务分流器七组用例实跑；19 条判据；任务栈四态落地。
+- **1.53.0**：多源降级与数据搬迁（`docs/107`、`tools/migrate/build_context.py`）。六路由 kimi/glm/or 接入；401/402/403/404/429 自动降级；实测 `kimi->glm->or->local` 返回 200；上下文包 8500 token 一键交给任何壳子。
+- **1.54.0**：豆包中枢化改造（`docs/108`、`doubao/`）。不搬数据，豆包自己长出对外接口：经验库三条落盘（57→60）、`daometa-hub` 技能六子命令、`AGENTS.md` 兜底；实测 `ask ds` 无 key 自动顺链落本地出字。
+- **1.55.0**：右下角模型切换器（`docs/109`、`tools/hub_router/modelhub.html`、`ModelHub.cmd`）。`/console` 悬浮球面板：自填 Base/Key/模型/前缀、免费优先自动切换、接本机；`load_keys_env()` 修好 keys.env 不生效的真因，保存即写盘热重载。
 - **火山引擎核心技能包 v1.9.0 已安装**（`VERIFIED=doubao-work:ok`），六项 Skills 在 `.user_skills`，**需新开任务或重启应用才加载**；装的是"操作火山云的手册+遥控器"，不产出任何 API。
 
 ## 四之一、实测极限（照这个配，别再试别的）
@@ -141,34 +144,23 @@ daometa/
 
 **一句话原则**：额度从生产资源降级为评审资源。生产走脚本与本地模型，判断走判据表，取舍走人。
 
-## 四之二、两个不依赖豆包的入口
+## 四之一之三、换壳子接着干（三步）
 
-| 入口 | 怎么开 | 验证过的表现 |
-|---|---|---|
-| 网页 | 双击 `tools/local_client/chat.html`，地址填 `http://127.0.0.1:8400` | CORS 204/200 全通，SSE 流式 |
-| 命令行 | `python tools/local_client/chat.py` | 首字 1.34 s，退出自动存档 |
+```powershell
+# 1. 生成上下文包（约 8500 token，2 秒）
+python tools\migrate\build_context.py
 
-会话存档在 `I:\AI\logs\sessions\<时间戳>.json`，是标准 OpenAI `messages` 数组——**换任何客户端都能 `--load` 接着聊**。
+# 2. 客户端 base_url 填 http://127.0.0.1:8400/v1，api_key 随便填
+# 3. model 写哪家就走哪家：
+#    local       本机 1.5B
+#    ds/...      DeepSeek
+#    kimi/...    Kimi
+#    glm/...     智谱
+#    or/...      OpenRouter
+#    ark/...     火山
+```
 
-## 四之三、让豆包自己调本地（插件，不是换模型）
-
-豆包工作支持自定义连接器（HTTP / STDIO，**仅本地电脑可用**）。所以豆包能把活交给本机跑，但**它自己的对话仍走云端模型**。
-
-| 字段 | 填什么 |
-|---|---|
-| 名称 | `本机算力` |
-| 传输类型 | `STDIO` |
-| 命令 | `C:\Users\35342\AppData\Local\Programs\Python\Python312-cc\python.exe` |
-| 参数 | `C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\tools\local_pool\mcp_local_server.py` |
-| 参数 | `--base` |
-| 参数 | `http://127.0.0.1:11434` |
-| 参数 | `--model` |
-| 参数 | `local` |
-
-路径：客户端左侧「插件·技能·伙伴」→ 插件 → 右上 `+ 添加` → 新建自定义连接器。
-省的是**产物**的额度，不是**思考**的额度。详见 `docs/102` 第四节。
-
-## 四之四、崩溃自愈
+`PROJECT_CONTEXT.md` 粘进对话开头，任何模
 
 …（本节已截断，完整内容见 HANDOFF.md）
 ## 三、任务栈（停在哪、等什么）
@@ -555,32 +547,28 @@ I:\AI\bin\ai-serve.ps1 -Model 1.5b      # 1.5B，15.7 tok/s
 
 ---
 
-## 2026-12-05 · 1.52.0 / 额度断供运行手册：把"怎么办"做成能跑的方案
+## 2026-12-05 · 1.55.0 / 右下角模型切换器：自填 API、免费优先、接本地
 
-- 定位：用户追问"云端额度停了，项目怎么继续"，并明确"我问的是解决方法"——不要现状盘点与缺口分析，要可执行的运行方案。本轮不动模型、不调参数，只解决"人和流程怎么接住"。
-- **核心原则**：额度从"生产资源"降级为"评审资源"。生产走脚本与本地模型，判断走判据表，取舍走人；云端只买评审与难题。
-- **四层分工**：L0 脚本（零模型零额度）/ L1 本地 1.5B·3B（零额度）/ L2 云端（消耗）/ L3 人（不可替代）。判定不靠想，靠查表。
-- **新增 `tools/dispatch/route_task.py`**：零依赖任务分流器。关键词规则表 + 命中计分 + 层级优先（L3>L2>L1>L0）+ 混合任务流水线提示。七组用例实跑：批量改名→L0、3000 字总结→L2、800 字润色→L1、值不值得→L2、查端口→L0、报告转 PDF→L2→L0 流水线、签字盖章→L3。修两处：补"改名/前缀/转成/PDF"等关键词；混合任务的 reason/action 改取主判定层规则，避免被后置环节抢走解释。
-- **新增 `docs/105`**：日运行流程（开工 3 分钟 / 作业分层 / 收工写栈）、具体命令（起服务、本地对话、直调 API、换模型）、长活拆小活（3000 字拆 8 节 × 350 字）、必须挂起的三类、任务栈格式、恢复额度后的接法、能力边界四条。
-- **新增 `docs/106`**：19 条判据，分五组——A 内存与模型选择（先降 ctx、选模型表、装不下 vs 不够快的区分）、B 上下文与并发（2048 甜点、不开并发、flash 开）、C 任务分层与降级（四层判据、L2 降级、流水线拆分）、D 什么时候停手（空闲 <120 MB、CPU <30% 无进展、同类失败 ≥2 次、优化收益 < 成本）、E 遇新情况怎么归类（先归类再判断、覆盖不到就挂起、判断分三档）。每条含情形/判据/结论/依据/反例，末附一页速查。
-- **新增 `TASKS.md`**：任务栈落地，四种状态（进行/等额度/完成/挂起），每条带层级与卡点。
-- 影响范围：`docs/105`（新增）、`docs/106`（新增）、`tools/dispatch/route_task.py`（新增）、`TASKS.md`（新增）、`docs/01`、`docs/70`（M-038）、`README.md`、`HANDOFF.md`。
-- 产物：`docs/105-额度断供运行手册.md`、`docs/106-判据总表.md`、`tools/dispatch/route_task.py`、`TASKS.md`。
+- 定位：用户要求改右下角"自动切换模型"的 UI，支持自填 API、自动在多个免费 API 间切换、并接本地 API。豆包聊天界面是服务端下发页面，本地无 DOM，改不了官方控件；改 dll 会撞签名。**做法**：在 8400 上做等价物 `/console`，形态与位置对齐右下角。
+- **界面**：右下角 52px 悬浮球 + 状态灯（绿/红/灰）；392px 面板列六路由，每行显示名字/前缀/base/本机或云标签；点行展开 Base URL / API Key / 默认模型 / 前缀 / 免费额度优先 五项 + 保存 / 测活 / 设为当前；顶部自动开关；底部 + 自定义 API 与全部测活。
+- **后端四接口**：`GET /console`、`GET /api/routes`（含 hasKey 与掩码）、`POST /api/routes`（写 hub.json + keys.env 并热重载）、`POST /api/probe`、`POST /api/current`、`POST /api/auto`。
+- **补真空**：`load_keys_env()` 解决"网关只读 os.environ、往 keys.env 填 key 不生效"这个真因；`write_key()` 保存即写盘并更新环境变量，免重启；`save_config()` 原子写 + `reload_cfg()` 热重载。
+- **免费优先**：`_route_order()` 定为 free 路由 → 当前路由 → fallback 链 → 其余 → local 收尾。
+- **实测**：`/console` 200/11853 字节；probe local `ok 200 215ms`；probe kimi `401`；新建 testapi 后 `hub.json` 与 `keys.env` 均落盘、前端显示 `sk-t...1234`；auto 返回 `current=local 74ms`；无头截图确认悬浮球与展开态均正常。测试路由已清理（7→6），keys.env 已删测试行。
+- **入口**：项目根 `ModelHub.cmd`，双击探活、必要时跑看门狗、再开浏览器。
+- 影响范围：`tools/hub_router/hubrouter.py`、`tools/hub_router/modelhub.html`（新增）、`ModelHub.cmd`（新增）、`docs/109`（新增）、`docs/01`、`docs/70`（M-041）、`README.md`、`HANDOFF.md`。
 
 ---
 
-## 2026-12-05 · 1.51.0 / 7B 极限复测与双额度联动：把"再试试"跑成死结，把"省额度"讲成架构
+## 2026-12-05 · 1.54.0 / 豆包中枢化改造：不搬数据，让豆包自己长出对外接口
 
-- 定位：用户否掉"7B 装不下"这个结论，理由是"还有很多没调用"；同时追问豆包的两种额度怎么同时省、能否靠客户端联动解决，以及迁移麻烦怎么办。
-- **7B 第一轮**：ctx 512、batch 64、prompt 128，**加载 310 秒**，加载中系统空闲最低 **117 MB**，加载后回升 2121 MB（权重被推入页文件），797 个采样点。阈值 120 MB 触发，加载后即中止。
-- **7B 第二轮**：阈值放到 40 MB 再试。T+3min 空闲 73 MB、T+8min 59 MB / CPU 69.9 s、T+10.5min 60 MB / CPU 133.1 s / WS 卡在 3574 MB 仍未完成。**CPU 占用仅 21%，79% 时间在等页文件 I/O**——抖动铁证。手动终止，内存 8 秒回收至 3607 MB。
-- **7B 判定**：不是"慢"，是"进不了可工作状态"。8 GB 物理内存跑 7B Q4_K_M，会把整机拖死，加线程与调 batch 均无效。
-- **内存算式**：7611 − 1774（豆包 20 进程）− 1500（系统地板）− 4466（权重）− 300（KV/缓冲）= **−429 MB**。即便关掉豆包（会话本身随之消失）也只刚好转正。
-- **四条压缩路径**：KV 量化（已实测为负）、前缀缓存（已做，重复提示有效）、**换 Q3_K_M/Q2_K 权重（3.6/2.9 GB，唯一软件解）**、加内存至 16 GB（唯一根本解）。
-- **双额度拆线**：豆包有两条独立配额——思考额度（token，逐次读写扣）与产物额度（件/次，平台代生成才扣）。MCP 插件**只省产物不省思考**，且按需触发；真正零额度路径是本地栈作为 OpenAI 兼容接口被第三方客户端直连（Cline / Continue / Cherry Studio / ChatBox / Open WebUI / Obsidian），这些客户端不经过豆包，两边都不扣。
-- **额度架构**：豆包=大脑与质检（理解、拆解、终审、决策），本机=手（长文草稿、代码、清洗、批处理）。精活仍回豆包，但可先由本机铺草稿，让豆包做"编辑"而非"从头写"，省一半输出 token。
-- **迁移解法收口**：会话 JSON 统一为 OpenAI messages、`HANDOFF`+git 三分钟重建入口、配置外置 `profiles.json`/`keys.env`。**算力不迁，入口迁**；跨设备用 `chat.py --load` 续接而非重开。
-- **缺陷清单更新*
+- 定位：用户否掉"搬家"的前提，提出按水的原则让豆包当**中枢**——"这样我们也不会有文件迁移这种信息迁移的问题"。方向从"项目搬出去"改为"豆包留在原地、长出对外接口"，107 降为备用路线。
+- **侦察结论**：安装目录 `app\`（Chromium 147）不可改，有签名校验；`connector_runtime\` 的包带 `artifact_receipts` sha256 收据，手工塞包会被拒；`Preferences` 无 `mcpServers` / `tool_prefix` 字段。**正规入口只有两个**：`workspace\experience\*.md`（57 条纯 md 经验库，无校验、会被检索）与 `workspace\.user_skills\`（放 SKILL.md 即识别）。
+- **落点一（经验库）**：写入三条，源文件在 `doubao\experience\`，`Copy-Item` 同步到豆包目录。`local-hub-8400-as-central`（六路由与模型名当遥控器）、`quota-exhaust-auto-fallback`（降级判据与链）、`doubao-data-lives-on-disk`（三层归属：代码在盘、会话在端、权重在本机）。装后 57 → 60 条。
+- **落点二（用户技能）**：`workspace\.user_skills\daometa-hub\`，`SKILL.md` + `hub.ps1`（纯 ASCII）。六子命令：`health` / `up` / `ask` / `ctx` / `log` / `routes`。脚本用 `UTF8.GetBytes` + `charset=utf-8` 避免中文乱码；本机 PS 5.1 读中文 `.ps1` 会因编码崩溃。
+- **实测（两次）**：`ask local` → `STATUS=200 MS=677 MODEL=qwen2.5-1.5b TEXT=HUB OK`；`ask ds/deepseek-chat`（本机无 key）→ `STATUS=200 MS=1706 FALLBACK=ds->kimi->glm->or->local TEXT=OK`。即**点名那家没额度时，豆包自己顺链换到最后一家并出字，无人工干预**——中枢实证。
+- **落点三（AGENTS.md）**：`workspace\AGENTS.md`，写"有什么可用／三条判断／不要做什么"。低风险赌注：框架读则开机即知，不读也无害。仓库留副本 `doubao\AGENTS.md`。
+- **明确不做**：改 dll/exe/pak、手
 
 …（本节已截断，完整内容见 01-版本演进日志.md）
 ## 七、最近对话（按时间倒序）
@@ -595,9 +583,12 @@ I:\AI\bin\ai-serve.ps1 -Model 1.5b      # 1.5B，15.7 tok/s
 ```
 HANDOFF.md
 Makefile
+ModelHub.cmd
+PROJECT_CONTEXT.md
 README.md
 TASKS.md
 docs/
+doubao/
 firmware/
 pool/
 scripts/
