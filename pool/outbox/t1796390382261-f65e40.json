@@ -1,0 +1,14 @@
+{
+  "id": "t1796390382261-f65e40",
+  "ok": true,
+  "model": "local-q8",
+  "text": "[mock] 收到 1 条消息，17 字；模型 local-q8",
+  "usage": {
+    "prompt_tokens": 17,
+    "completion_tokens": 32,
+    "total_tokens": 49
+  },
+  "elapsed_s": 1.5,
+  "done_at": "2026-12-04T21:19:46+08:00",
+  "tag": "batch"
+}
