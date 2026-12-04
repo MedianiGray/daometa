@@ -67,6 +67,30 @@ python submit.py --repo . --id t001 --prompt "..." --model local-q8 --max-tokens
 - **探活失败退出码 3**，不空转。
 - **选活标准**：能离线化的（摘要、打标、初稿、格式清洗）；判断类的不投。
 
+## 多节点（加机器只改参数，不改代码）
+
+```powershell
+# 笔记本当随身节点（快、小模型）
+python worker.py --repo . --node-id laptop --tier fast --models local-3b,local-q8 --ram-gb 7.4 --loop 30
+
+# 服务器当常驻车间（大模型、慢但准）
+python worker.py --repo . --node-id srv01 --tier deep --models local-7b,local-14b --ram-gb 64 --loop 30
+
+# 任何一台机器上跑路由
+python dispatch.py --repo . --loop 60
+```
+
+任务只写「要多强」，不写「谁来跑」：
+
+```json
+{"id":"t1","prompt":"…","tier":"fast"}
+{"id":"t2","prompt":"…","tier":"deep","max_tokens":900}
+{"id":"t3","prompt":"…","model":"local-14b"}
+{"id":"t4","prompt":"…","min_ram_gb":16}
+```
+
+能力不足时进 `pool/pending/`，附 `.reason.txt` 说明缺哪一项；条件变了重跑 `dispatch.py` 就能接上。
+
 ## 自测（不需要真模型）
 
 ```bash

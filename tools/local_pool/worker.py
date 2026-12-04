@@ -27,6 +27,7 @@ from pathlib import Path
 INBOX = "pool/inbox"
 OUTBOX = "pool/outbox"
 FAILED = "pool/failed"
+NODES = "pool/nodes"
 LEDGER = "pool/ledger.jsonl"
 
 
@@ -39,8 +40,34 @@ def log(msg):
 
 
 def ensure_dirs(repo: Path):
-    for d in (INBOX, OUTBOX, FAILED):
+    for d in (INBOX, OUTBOX, FAILED, NODES):
         (repo / d).mkdir(parents=True, exist_ok=True)
+
+
+def write_node_card(repo: Path, node_id: str, base: str, model: str,
+                    tier: str, models, ram_gb, tok_s):
+    """节点自述卡片。加机器、换热点、加内存，都只是让这张卡变一次。"""
+    card_path = repo / NODES / f"{node_id}.json"
+    old = {}
+    if card_path.exists():
+        try:
+            old = json.loads(card_path.read_text(encoding="utf-8"))
+        except Exception:
+            old = {}
+    card = {
+        "id": node_id,
+        "os": sys.platform,
+        "endpoint": base,
+        "default_model": model,
+        "tier": tier,              # fast / deep / any
+        "models": models or [model],
+        "ram_gb": ram_gb,
+        # 实测样本会被下一轮沿用，不被覆盖成 None
+        "tok_per_sec": tok_s if tok_s is not None else old.get("tok_per_sec"),
+        "last_seen": now(),
+    }
+    card_path.write_text(json.dumps(card, ensure_ascii=False, indent=2), encoding="utf-8")
+    return card
 
 
 def probe(base: str, timeout: float = 3.0) -> bool:
@@ -170,6 +197,11 @@ def main():
     ap.add_argument("--repo", required=True, help="仓库根目录")
     ap.add_argument("--base", default="http://127.0.0.1:11434", help="本地推理端点")
     ap.add_argument("--model", default="local-3b", help="任务未指定 model 时的默认档位")
+    ap.add_argument("--node-id", default="", help="节点名，默认取主机名；多机共用一个仓库时必填")
+    ap.add_argument("--tier", default="any", choices=["fast", "deep", "any"],
+                    help="本节点档位：fast=小模型快出，deep=大模型慢但准")
+    ap.add_argument("--models", default="", help="本节点可用模型，逗号分隔（写进节点卡）")
+    ap.add_argument("--ram-gb", type=float, default=0, help="本机物理内存，写进节点卡")
     ap.add_argument("--once", action="store_true", help="只跑一轮")
     ap.add_argument("--loop", type=int, default=0, help="守护间隔秒数")
     ap.add_argument("--no-push", action="store_true", help="只提交不推送")
@@ -183,23 +215,47 @@ def main():
         return 2
     ensure_dirs(repo)
 
+    node_id = args.node_id or os.environ.get("COMPUTERNAME") or os.uname().nodename
+    node_id = "".join(c for c in node_id if c.isalnum() or c in "-_") or "node1"
+    my_inbox = repo / INBOX / node_id
+    my_inbox.mkdir(parents=True, exist_ok=True)
+
     if not args.skip_probe and not probe(args.base):
         log(f"本地端点不通：{args.base}。先跑 I:\\AI\\bin\\ai-serve.ps1 -Model 3b")
         return 3
 
-    log(f"worker 启动 repo={repo} base={args.base} model={args.model}")
+    models = [m.strip() for m in args.models.split(",") if m.strip()]
+    if not models:
+        models = [args.model]
+    write_node_card(repo, node_id, args.base, args.model, args.tier, models, args.ram_gb, None)
+    log(f"worker 启动 node={node_id} tier={args.tier} base={args.base} model={args.model}")
 
     def round_():
-        tasks = sorted((repo / INBOX).glob("*.json"), key=lambda p: p.stat().st_mtime)
+        tasks = sorted(my_inbox.glob("*.json"), key=lambda p: p.stat().st_mtime)
         if args.limit:
             tasks = tasks[: args.limit]
         if not tasks:
-            log("inbox 空")
+            log(f"{node_id} 的 inbox 空")
             return 0
         ok = 0
         for t in tasks:
             if run_one(repo, t, args.base, args.model):
                 ok += 1
+        # 用最近一条成功记账算本节点真实吞吐，写进节点卡供 dispatch 排序
+        tok_s = None
+        led = repo / LEDGER
+        if led.exists():
+            try:
+                last = [json.loads(x) for x in led.read_text(encoding="utf-8").splitlines() if x.strip()]
+                last = [r for r in last if r.get("ok") and r.get("completion_tokens") and r.get("elapsed_s")]
+                if last:
+                    r = last[-1]
+                    tok_s = round(r["completion_tokens"] / max(r["elapsed_s"], 0.01), 2)
+            except Exception:
+                pass
+        write_node_card(repo, node_id, args.base, args.model, args.tier, models, args.ram_gb, tok_s)
+        if tok_s:
+            log(f"实测 {tok_s} tok/s → 节点卡已更新")
         git_sync(repo, push=not args.no_push)
         return ok
 

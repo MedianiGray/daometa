@@ -1,5 +1,0 @@
-{"id": "f1", "ok": true, "model": "local-3b", "prompt_tokens": 16, "completion_tokens": 32, "elapsed_s": 1.5, "at": "2026-12-04T21:24:29+08:00"}
-{"id": "d1", "ok": true, "model": "local-3b", "prompt_tokens": 20, "completion_tokens": 32, "elapsed_s": 1.5, "at": "2026-12-04T21:24:31+08:00"}
-{"id": "m1", "ok": true, "model": "local-14b", "prompt_tokens": 6, "completion_tokens": 32, "elapsed_s": 1.5, "at": "2026-12-04T21:24:32+08:00"}
-{"id": "r1", "ok": true, "model": "local-3b", "prompt_tokens": 14, "completion_tokens": 32, "elapsed_s": 1.5, "at": "2026-12-04T21:24:34+08:00"}
-{"id": "x1", "ok": true, "model": "local-7b", "prompt_tokens": 8, "completion_tokens": 31, "elapsed_s": 1.5, "at": "2026-12-04T21:24:35+08:00"}
