@@ -1,0 +1,88 @@
+# 交接单
+
+> 任何客户端（豆包 / Claude Code / Codex / 命令行 / 网页）开新会话，先读这一页。
+> 这里只放"人一走就会丢"的东西：服务在哪个端口、做到哪一步、下一步是什么、哪些坑别再踩。
+> 详细内容在 `docs/`，版本脉络在 `docs/01-版本演进日志.md`。
+
+**更新时间**：2026-12-04 · **仓库版本**：1.48.0 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
+
+---
+
+## 一、一句话现状
+
+本机有一套**不依赖任何客户端**的推理栈：`8400 路由 → 8420 排队 → 11434 推理`。
+客户端（豆包、命令行、浏览器页面）只是显示器，换掉任何一个，栈照跑。
+
+## 二、服务清单
+
+| 端口 | 进程 | 启动方式 | 健康检查 |
+|---|---|---|---|
+| 8400 | `hubrouter.py` | `python I:\AI\tokenhub\hubrouter.py` | `GET /healthz` |
+| 8420 | `tokenhub_queue.py` | `--port 8420 --upstream-port 11434 --capacity 8` | `GET /v1/models` |
+| 11434 | `infer_server.py` | `I:\AI\bin\ai-serve.ps1 -Model 1.5b` | `GET /health`（看 `kv_cache_mb`） |
+
+- 模型：`C:\AI\models\qwen2.5-1.5b-instruct-q4_k_m.gguf`（1.04 GB）、`3b`（1.96 GB）
+- 环境变量：`KV_CACHE_MB=128` 开前缀缓存，设 0 关闭
+- 日志：`I:\AI\logs\{hub,infer,qusage,usage}*.log`
+
+## 三、客户端怎么接
+
+| 客户端 | 怎么配 |
+|---|---|
+| 本项目网页 | 双击 `tools/local_client/chat.html`，地址栏填 `http://127.0.0.1:8400` |
+| 命令行 | `python tools/local_client/chat.py`（`/stat` 看速度，退出自动存档） |
+| dsh | `baseURL: http://127.0.0.1:8400/v1`，`api: openai-completions`，模型写 `local` |
+| aider | `--openai-api-base http://127.0.0.1:8400/v1` |
+| 局域网 / 手机 | 8400 需绑 `0.0.0.0`，地址 `http://10.0.156.150:8400` |
+
+模型名前缀决定去哪：`local/…` → 8420 本地，`ark/…` → 火山方舟，`ds/…` → DeepSeek，无前缀走默认。
+
+## 四、当前做到哪一步
+
+- **1.47.1**：`infer_server` 挂上 `LlamaRAMCache`，900 token 提示从 15.18 s 降到 0.77 s（前缀缓存实测）。
+- **1.48.0**：多客户端入口（`chat.html` / `chat.py`）、网关加 CORS、本交接单。
+- **火山引擎核心技能包 v1.9.0 已安装**（`VERIFIED=doubao-work:ok`），六项 Skills 在 `.user_skills`，**需新开任务或重启应用才加载**；装的是"操作火山云的手册+遥控器"，不产出任何 API。
+
+## 四之二、两个不依赖豆包的入口
+
+| 入口 | 怎么开 | 验证过的表现 |
+|---|---|---|
+| 网页 | 双击 `tools/local_client/chat.html`，地址填 `http://127.0.0.1:8400` | CORS 204/200 全通，SSE 流式 |
+| 命令行 | `python tools/local_client/chat.py` | 首字 1.34 s，退出自动存档 |
+
+会话存档在 `I:\AI\logs\sessions\<时间戳>.json`，是标准 OpenAI `messages` 数组——**换任何客户端都能 `--load` 接着聊**。
+
+## 五、下一步（按优先级）
+
+1. 用 `chat.html` 或 `chat.py` 实际跑一轮，确认脱离豆包也能用。
+2. 8400 绑 `0.0.0.0` 后用手机试一次（需防火墙放行）。
+3. 内存加装 2×8 GB（约 300 元）——这是所有提速手段里性价比最高的一条，`.docs/97` 的 L7。
+4. 元灵索引重建：`python I:\AI\work\yuanling\kb.py`（自 1.37.0 未重建）。
+5. llama-server 二进制：有网络窗口再下，`I:\AI\bin\_dl_ghp.ps1`，到货跑 `probe_llamaserver.py`。
+
+## 六、未决问题
+
+- 内存是否上加到 16 GB；页文件是否从 J 盘（仅剩 2 GB）挪回 C 盘。
+- BIOS 里 VT-x 当前关闭，影响 WSL2 / Docker，是否开。
+- dsh 是否安装（Node 已备，`npx @deepseek-ai/dsh@latest web`）。
+- 火山方舟 `ARK_API_KEY` 尚未获取（接口通，返回 401 只缺 key）。
+
+## 七、环境坑（照抄，别重新踩）
+
+这些是实测撞出来的，换客户端也照样适用：
+
+1. 本机 `Bash` 工具实际是 PowerShell：没有 `&&`、没有 heredoc、没有 `<<'EOF'`。
+2. `.ps1` 文件必须纯英文。UTF-8 无 BOM 会被 PS 5.1 按 GBK 读，中文导致解析崩溃。
+3. PowerShell 的 stdout 经常被吞：结论写文件再 `Read`，或 `Out-File` 后读回。
+4. PS 5.1 会把 native exe 的 stderr 当异常抛（`git push` 明明成功却报 exit 1）。判成败看内容，不看退出码；或用 `Start-Process -RedirectStandardError`。
+5. `Get-PnpDeviceProperty` 逐设备取属性会 90 秒超时，改用一次 `Win32_PnPSignedDriver`。
+6. 递归扫 `I:\` 极慢（机械盘），定点列目录。
+7. `infer_server` 用 `SingleInstanceServer` 防端口抢占；重启后靠 `/health` 判就绪。
+8. 豆包数据物理在 `I:\UserData\35342\…`，C 盘是 junction，不要搬。
+
+## 八、验证这套栈还活着（一条命令）
+
+```powershell
+$py='C:\Users\35342\AppData\Local\Programs\Python\Python312-cc\python.exe'
+& $py daometa\tools\hub_router\selftest.py      # 期望 PASS 8/8
+```

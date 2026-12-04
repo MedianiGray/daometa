@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>本地对话 · 8400</title>
+<style>
+  :root{
+    --bg:#101214; --panel:#181b1f; --line:#2a2f36; --text:#e6e9ec;
+    --dim:#8b949e; --accent:#4a9d7f; --accent2:#2f6f5c; --user:#232830;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:var(--bg); color:var(--text);
+    font:15px/1.65 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    display:flex; flex-direction:column;
+  }
+  header{
+    display:flex; align-items:center; gap:12px; padding:10px 16px;
+    border-bottom:1px solid var(--line); background:var(--panel);
+    flex:0 0 auto; flex-wrap:wrap;
+  }
+  header .title{font-weight:600; letter-spacing:.3px}
+  header .sep{flex:1}
+  input,select,button,textarea{font:inherit; color:inherit}
+  .fld{
+    background:#0d0f11; border:1px solid var(--line); border-radius:6px;
+    padding:5px 9px; outline:none;
+  }
+  .fld:focus{border-color:var(--accent2)}
+  button{
+    background:var(--accent2); border:1px solid var(--accent); color:#eaf5f1;
+    border-radius:6px; padding:5px 13px; cursor:pointer;
+  }
+  button:hover{background:var(--accent)}
+  button.ghost{background:transparent; border-color:var(--line); color:var(--dim)}
+  button.ghost:hover{color:var(--text); border-color:var(--dim)}
+  #status{font-size:12px; color:var(--dim)}
+  main{flex:1; overflow-y:auto; padding:20px 0}
+  .wrap{max-width:820px; margin:0 auto; padding:0 16px}
+  .msg{display:flex; gap:12px; margin-bottom:20px}
+  .who{
+    flex:0 0 30px; height:30px; border-radius:6px; display:flex;
+    align-items:center; justify-content:center; font-size:12px;
+    background:var(--user); color:var(--dim); user-select:none;
+  }
+  .msg.bot .who{background:#1c2a26; color:var(--accent)}
+  .body{flex:1; min-width:0}
+  .body .txt{white-space:pre-wrap; word-wrap:break-word}
+  .body .meta{font-size:11px; color:var(--dim); margin-top:6px}
+  .body .txt code{
+    background:#0d0f11; border:1px solid var(--line); border-radius:4px;
+    padding:1px 4px; font-size:13px;
+  }
+  .body .txt pre{
+    background:#0d0f11; border:1px solid var(--line); border-radius:6px;
+    padding:10px 12px; overflow-x:auto; font-size:13px;
+  }
+  .empty{color:var(--dim); text-align:center; padding:60px 0; font-size:14px}
+  footer{
+    flex:0 0 auto; border-top:1px solid var(--line); background:var(--panel);
+    padding:10px 16px;
+  }
+  .compose{max-width:820px; margin:0 auto; display:flex; gap:10px; align-items:flex-end}
+  #in{
+    flex:1; resize:none; min-height:44px; max-height:180px; line-height:1.5;
+    padding:10px 12px;
+  }
+  .hint{max-width:820px; margin:6px auto 0; font-size:11px; color:var(--dim)}
+  .dot{display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:5px}
+  .ok{background:var(--accent)} .bad{background:#b4553f}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="title">本地对话</span>
+  <span id="status"><span class="dot bad" id="dot"></span>未连接</span>
+  <span class="sep"></span>
+  <input id="base" class="fld" style="width:180px" value="http://127.0.0.1:8400">
+  <select id="model" class="fld">
+    <option value="local">local（1.5B 本机）</option>
+    <option value="local/qwen2.5-3b-instruct-q4_k_m">local 3B</option>
+  </select>
+  <input id="maxtok" class="fld" type="number" min="16" max="2048" value="512" style="width:74px" title="max_tokens">
+  <button class="ghost" id="btnHealth">探测</button>
+  <button class="ghost" id="btnClear">清空</button>
+</header>
+
+<main id="main">
+  <div class="wrap" id="list">
+    <div class="empty" id="empty">
+      直接说话就行。<br>
+      Ctrl+Enter 发送，Shift+Enter 换行。
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="compose">
+    <textarea id="in" class="fld" placeholder="问点什么……"></textarea>
+    <button id="btnSend">发送</button>
+  </div>
+  <div class="hint">页面不联网，只跟上面的地址通信；历史存在本机 localStorage。</div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var STORE = "daometa.chat.v1";
+  var $ = function (id) { return document.getElementById(id); };
+
+  var state = {
+    messages: [],      // {role, content}
+    system: "你是一个运行在本机的助手。回答简洁，给结论优先，不确定就说不确定。",
+    busy: false
+  };
+
+  // ---------- 持久化 ----------
+  function save() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({
+        messages: state.messages,
+        system: state.system,
+        base: $("base").value,
+        model: $("model").value
+      }));
+    } catch (e) { /* 隐私模式下写不进去，忽略 */ }
+  }
+
+  function load() {
+    var raw;
+    try { raw = localStorage.getItem(STORE); } catch (e) { return; }
+    if (!raw) return;
+    try {
+      var d = JSON.parse(raw);
+      if (d.messages && d.messages.length) {
+        state.messages = d.messages;
+        if (d.system) state.system = d.system;
+        if (d.base) $("base").value = d.base;
+        if (d.model) $("model").value = d.model;
+        state.messages.forEach(function (m) { render(m.role, m.content, true); });
+        hideEmpty();
+      }
+    } catch (e) { /* 旧数据格式不对就不管 */ }
+  }
+
+  function hideEmpty() {
+    var e = $("empty");
+    if (e && e.parentNode) e.parentNode.removeChild(e);
+  }
+
+  // ---------- 渲染 ----------
+  function render(role, text, restore) {
+    hideEmpty();
+    var msg = document.createElement("div");
+    msg.className = "msg " + (role === "user" ? "user" : "bot");
+
+    var who = document.createElement("div");
+    who.className = "who";
+    who.textContent = role === "user" ? "我" : "AI";
+
+    var body = document.createElement("div");
+    body.className = "body";
+    var txt = document.createElement("div");
+    txt.className = "txt";
+    txt.textContent = text || "";
+    body.appendChild(txt);
+
+    msg.appendChild(who);
+    msg.appendChild(body);
+    $("list").appendChild(msg);
+    scrollBottom();
+    return { el: msg, txt: txt };
+  }
+
+  function metaOf(body, text) {
+    var m = document.createElement("div");
+    m.className = "meta";
+    m.textContent = text;
+    body.appendChild(m);
+    return m;
+  }
+
+  function scrollBottom() {
+    var m = $("main");
+    m.scrollTop = m.scrollHeight;
+  }
+
+  // ---------- 网络 ----------
+  function base() { return $("base").value.replace(/\/+$/, ""); }
+
+  function health() {
+    var dot = $("dot"), st = $("status");
+    fetch(base() + "/healthz", { method: "GET" })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        dot.className = "dot ok";
+        var names = (j.routes || []).map(function (x) { return x.name; }).join(" / ");
+        st.innerHTML = '<span class="dot ok"></span>已连接 · ' + names;
+      })
+      .catch(function () {
+        dot.className = "dot bad";
+        st.innerHTML = '<span class="dot bad"></span>连不上 ' + base();
+      });
+  }
+
+  // ---------- 发送 ----------
+  function send() {
+    if (state.busy) return;
+    var box = $("in");
+    var text = box.value.trim();
+    if (!text) return;
+
+    state.busy = true;
+    box.value = "";
+    box.style.height = "auto";
+
+    state.messages.push({ role: "user", content: text });
+    render("user", text);
+    save();
+
+    var node = render("assistant", "");
+    var meta = metaOf(node.el.lastElementChild, "等待首字…");
+    var t0 = performance.now();
+    var first = 0;
+    var chars = 0;
+
+    var payload = {
+      model: $("model").value,
+      stream: true,
+      max_tokens: parseInt($("maxtok").value, 10) || 512,
+      temperature: 0.7,
+      messages: [{ role: "system", content: state.system }].concat(state.messages)
+    };
+
+    fetch(base() + "/v1/chat/completions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }).then(function (resp) {
+      if (!resp.ok) {
+        return resp.text().then(function (t) {
+          throw new Error("HTTP " + resp.status + " " + t.slice(0, 200));
+        });
+      }
+      var reader = resp.body.getReader();
+      var dec = new TextDecoder("utf-8");
+      var buf = "";
+      var acc = "";
+
+      function pump() {
+        return reader.read().then(function (r) {
+          if (r.done) return finish(acc);
+          buf += dec.decode(r.value, { stream: true });
+
+          var m, re = /\r?\n\r?\n/g, last = 0;
+          var blocks = [];
+          while ((m = re.exec(buf)) !== null) {
+            blocks.push(buf.slice(last, m.index));
+            last = m.index + m[0].length;
+          }
+          if (blocks.length) buf = buf.slice(last);
+
+          blocks.forEach(function (blk) {
+            blk.split(/\r?\n/).forEach(function (line) {
+              if (line.indexOf("data:") !== 0) return;
+              var data = line.slice(5).trim();
+              if (!data || data === "[DONE]") return;
+              var j;
+              try { j = JSON.parse(data); } catch (e) { return; }
+              var ch = j.choices && j.choices[0];
+              var d = ch && ch.delta && ch.delta.content;
+              if (d) {
+                if (!first) {
+                  first = performance.now();
+                  meta.textContent = "首字 " + Math.round(first - t0) + " ms";
+                }
+                acc += d;
+                chars += d.length;
+                node.txt.textContent = acc;
+                scrollBottom();
+              }
+              if (ch && ch.finish_reason) {
+                meta.setAttribute("data-finish", ch.finish_reason);
+              }
+            });
+          });
+          return pump();
+        });
+      }
+
+      function finish(full) {
+        var dt = (performance.now() - t0) / 1000;
+        var tail = " · " + dt.toFixed(1) + " s";
+        if (chars) tail += " · " + (chars / dt).toFixed(1) + " 字/秒";
+        var fr = meta.getAttribute("data-finish");
+        if (fr && fr !== "stop") tail += " · " + fr;
+        meta.textContent = (first ? "首字 " + Math.round(first - t0) + " ms" : "无首字") + tail;
+
+        state.messages.push({ role: "assistant", content: full });
+        save();
+        state.busy = false;
+      }
+
+      return pump();
+    }).catch(function (err) {
+      node.txt.textContent = "请求失败：" + err.message;
+      meta.textContent = "检查 8400 是否在跑、模型名是否存在";
+      state.busy = false;
+    });
+  }
+
+  // ---------- 事件 ----------
+  $("btnSend").addEventListener("click", send);
+
+  $("btnHealth").addEventListener("click", health);
+
+  $("btnClear").addEventListener("click", function () {
+    if (!confirm("清空当前对话并删除本机存档？")) return;
+    state.messages = [];
+    $("list").innerHTML = '<div class="empty" id="empty">已清空。</div>';
+    try { localStorage.removeItem(STORE); } catch (e) {}
+  });
+
+  $("in").addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      send();
+    }
+  });
+
+  $("in").addEventListener("input", function () {
+    this.style.height = "auto";
+    this.style.height = Math.min(this.scrollHeight, 180) + "px";
+  });
+
+  load();
+  health();
+})();
+</script>
+</body>
+</html>

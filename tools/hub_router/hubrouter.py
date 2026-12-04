@@ -233,6 +233,29 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
 
+    def end_headers(self):
+        """统一注入 CORS 头：让 file:// 打开的页面和别的客户端也能直连本网关。
+
+        放在 end_headers 里一处即可覆盖 JSON、SSE、错误三条出口，
+        不必在每个 send_header 处重复。CORS 只影响浏览器同源策略，
+        不改变任何鉴权行为——本网关本来就没有鉴权，靠监听回环地址防护。
+        """
+        if not getattr(self, "_cors_done", False):
+            self._cors_done = True
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header(
+                "Access-Control-Allow-Headers",
+                "Content-Type, Authorization, X-Priority, X-Hub-Route, X-Tokenhub-Client",
+            )
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Max-Age", "86400")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     # ---- 小工具 ----
     def _json(self, code: int, obj: dict) -> None:
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
