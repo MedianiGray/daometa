@@ -155,6 +155,6 @@ make CROSS=$CROSS trace         # 陷阱日志反解析成「函数:行」时间
 ## 版本
 
 - 固件版本：`1.22.0`（P1-27 状态矩阵；状态码编进每核一个 32 位描述字、TCB 删 `state` 字段、写全加锁读全不加、审计任意时刻可调、均衡加优先级维度）
-- 文档版本：`1.29.0`（代际记录见 `docs/01-版本演进日志.md`）
+- 文档版本：`1.30.0`（代际记录见 `docs/01-版本演进日志.md`）
 - 复验环境：云主机用户目录 xPack 免 root 工具链，riscv-none-elf-gcc 14.2、QEMU 9.2.4（纯 TCG，无 KVM）；`make all` 零警告，`make test` 32 项断言全部通过（约 31 秒，`-smp 2` 双核），`make static-check` 零告警（便携 cppcheck 2.7，入口 `scripts/static_check.sh` 自愈）。
 - 镜像尺寸：text 68152 / data 52 / bss 48224（bss 里含两副 16 KiB 内核栈区，另若干字节为第 29～32 项的计数器、状态矩阵与锁观测变量）。
