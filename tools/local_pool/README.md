@@ -67,6 +67,40 @@ python submit.py --repo . --id t001 --prompt "..." --model local-q8 --max-tokens
 - **探活失败退出码 3**，不空转。
 - **选活标准**：能离线化的（摘要、打标、初稿、格式清洗）；判断类的不投。
 
+## MCP 直连（不需要网络，客户端直接拉起本机模型）
+
+客户端配置里加：
+
+```json
+{
+  "mcpServers": {
+    "local-pool": {
+      "command": "python",
+      "args": ["C:\\...\\tools\\local_pool\\mcp_local_server.py",
+               "--base", "http://127.0.0.1:11434", "--model", "local-3b"]
+    }
+  }
+}
+```
+
+两个工具：`local_generate`（生成）、`local_status`（查算力状态）。自测：
+
+```powershell
+python mcp_local_server.py --selftest
+```
+
+支持 MCP 的客户端：Cline、Cherry Studio、Claude Desktop（豆包 PC 端是否开放自定义 MCP 待核）。
+
+## 后端探测与 bench
+
+```powershell
+python runtime.py --base http://127.0.0.1:11434
+python runtime.py --base http://127.0.0.1:11434 --bench 5
+python runtime.py --scan 11434,8420
+```
+
+自动识别 llama.cpp / ollama / vLLM / openai-compatible，并给出模型、ctx、量化。
+
 ## 体检（先跑这个）
 
 ```powershell
