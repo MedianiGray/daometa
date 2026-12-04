@@ -67,6 +67,24 @@ python submit.py --repo . --id t001 --prompt "..." --model local-q8 --max-tokens
 - **探活失败退出码 3**，不空转。
 - **选活标准**：能离线化的（摘要、打标、初稿、格式清洗）；判断类的不投。
 
+## 体检（先跑这个）
+
+```powershell
+python doctor.py --bw 22.9
+```
+
+五段输出：CPU/内存、端点、已加载模型、实测 tok/s、判定。判据：≥12 舒服 / ≥6 可用 / ≥2.5 只适合跑批 / <2.5 别做人机交互。
+
+## 三种用法
+
+| 用法 | 怎么接 |
+|---|---|
+| IDE 直连 | aider / Cline 的 base_url 设为 `http://127.0.0.1:11434/v1`，key 随意 |
+| 批量任务 | 投 json 进 `pool/inbox`，跑 `worker.py` |
+| 云端调度 | 云端 `submit.py` 投递，worker 执行，云端读 `outbox` |
+
+**借用节点**（如学校服务器）：`--tier borrow`，只接可中断任务，掉线由 dispatch 挂起，不写个人数据。
+
 ## 多节点（加机器只改参数，不改代码）
 
 ```powershell
