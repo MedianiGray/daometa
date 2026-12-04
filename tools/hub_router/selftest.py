@@ -52,7 +52,7 @@ def main():
     show("2 models", st, hd, raw, dt)
     ok += st == 200
 
-    body = {"model": "local/qwen2.5-3b-instruct-q4_k_m",
+    body = {"model": "local/qwen2.5-1.5b-instruct-q4_k_m",
             "messages": [{"role": "user", "content": "用一句话说明什么是内存带宽。"}],
             "max_tokens": 80, "temperature": 0.3}
     st, hd, raw, dt = call("POST", "/v1/chat/completions", body)
@@ -71,7 +71,7 @@ def main():
             },
         },
     }]
-    body = {"model": "local/qwen2.5-3b-instruct-q4_k_m",
+    body = {"model": "local/qwen2.5-1.5b-instruct-q4_k_m",
             "messages": [{"role": "user", "content": "南宁今天天气怎么样？请调用工具查询。"}],
             "tools": tools, "tool_choice": "auto",
             "max_tokens": 200, "temperature": 0.1}
@@ -97,14 +97,14 @@ def main():
             {"role": "tool", "tool_call_id": tc[0].get("id", "call_1"),
              "content": "晴，22 摄氏度，湿度 65%"},
         ]
-        body2 = {"model": "local/qwen2.5-3b-instruct-q4_k_m",
+        body2 = {"model": "local/qwen2.5-1.5b-instruct-q4_k_m",
                  "messages": msgs, "tools": tools,
                  "max_tokens": 120, "temperature": 0.3}
         st, hd, raw, dt = call("POST", "/v1/chat/completions", body2)
         show("5 tool round-trip", st, hd, raw, dt)
         ok += st == 200
 
-    body = {"model": "local/qwen2.5-3b-instruct-q4_k_m",
+    body = {"model": "local/qwen2.5-1.5b-instruct-q4_k_m",
             "messages": [{"role": "user", "content": "数到三"}],
             "max_tokens": 40, "stream": True}
     st, hd, raw, dt = call("POST", "/v1/chat/completions", body)
