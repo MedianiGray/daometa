@@ -29,6 +29,7 @@ TOOLS = [
             "properties": {
                 "prompt": {"type": "string", "description": "要做的事"},
                 "system": {"type": "string", "description": "可选的系统提示"},
+                "model": {"type": "string", "description": "可选，覆盖默认档位（需上游已加载该模型名）"},
                 "max_tokens": {"type": "integer", "default": 512},
                 "temperature": {"type": "number", "default": 0.2},
             },

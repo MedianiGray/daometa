@@ -4,7 +4,7 @@
 > 这里只放"人一走就会丢"的东西：服务在哪个端口、做到哪一步、下一步是什么、哪些坑别再踩。
 > 详细内容在 `docs/`，版本脉络在 `docs/01-版本演进日志.md`。
 
-**更新时间**：2026-12-04 · **仓库版本**：1.48.0 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
+**更新时间**：2026-12-05 · **仓库版本**：1.49.0 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
 
 ---
 
@@ -41,6 +41,7 @@
 
 - **1.47.1**：`infer_server` 挂上 `LlamaRAMCache`，900 token 提示从 15.18 s 降到 0.77 s（前缀缓存实测）。
 - **1.48.0**：多客户端入口（`chat.html` / `chat.py`）、网关加 CORS、本交接单。
+- **1.49.0**：能力边界说清（KV 量化≈0 的算式、多 slot 为什么开不动）、12 条缺陷清单、`tools/resilience/` 看门狗与自启。
 - **火山引擎核心技能包 v1.9.0 已安装**（`VERIFIED=doubao-work:ok`），六项 Skills 在 `.user_skills`，**需新开任务或重启应用才加载**；装的是"操作火山云的手册+遥控器"，不产出任何 API。
 
 ## 四之二、两个不依赖豆包的入口
@@ -52,13 +53,38 @@
 
 会话存档在 `I:\AI\logs\sessions\<时间戳>.json`，是标准 OpenAI `messages` 数组——**换任何客户端都能 `--load` 接着聊**。
 
+## 四之三、让豆包自己调本地（插件，不是换模型）
+
+豆包工作支持自定义连接器（HTTP / STDIO，**仅本地电脑可用**）。所以豆包能把活交给本机跑，但**它自己的对话仍走云端模型**。
+
+| 字段 | 填什么 |
+|---|---|
+| 名称 | `本机算力` |
+| 传输类型 | `STDIO` |
+| 命令 | `C:\Users\35342\AppData\Local\Programs\Python\Python312-cc\python.exe` |
+| 参数 | `C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\tools\local_pool\mcp_local_server.py` |
+| 参数 | `--base` |
+| 参数 | `http://127.0.0.1:11434` |
+| 参数 | `--model` |
+| 参数 | `local` |
+
+路径：客户端左侧「插件·技能·伙伴」→ 插件 → 右上 `+ 添加` → 新建自定义连接器。
+省的是**产物**的额度，不是**思考**的额度。详见 `docs/102` 第四节。
+
+## 四之四、崩溃自愈（未安装，回本地跑一次）
+
+`tools/resilience/` 是现成的：`install_autostart.ps1` 注册每 5 分钟一次的看门狗，`power_policy.ps1` 改电源策略，`rotate_logs.ps1` 切日志。
+
+装之前先确认三个服务能手工起来——看门狗只负责"拉起"，不负责"第一次配通"。
+
 ## 五、下一步（按优先级）
 
-1. 用 `chat.html` 或 `chat.py` 实际跑一轮，确认脱离豆包也能用。
-2. 8400 绑 `0.0.0.0` 后用手机试一次（需防火墙放行）。
-3. 内存加装 2×8 GB（约 300 元）——这是所有提速手段里性价比最高的一条，`.docs/97` 的 L7。
-4. 元灵索引重建：`python I:\AI\work\yuanling\kb.py`（自 1.37.0 未重建）。
-5. llama-server 二进制：有网络窗口再下，`I:\AI\bin\_dl_ghp.ps1`，到货跑 `probe_llamaserver.py`。
+1. 装崩溃自愈：`powershell -ExecutionPolicy Bypass -File tools\resilience\install_autostart.ps1`，再跑 `power_policy.ps1`。
+2. 在豆包里挂 `本机算力` MCP 插件（填法见四之三），实际跑一次摘要任务确认打通。
+3. 8400 绑 `0.0.0.0` 后用手机试一次（需防火墙放行）。
+4. 内存加装 2×8 GB（约 300 元）——这是所有提速手段里性价比最高的一条，`.docs/97` 的 L7。
+5. 元灵索引重建：`python I:\AI\work\yuanling\kb.py`（自 1.37.0 未重建）。
+6. llama-server 二进制：有网络窗口再下，`I:\AI\bin\_dl_ghp.ps1`，到货跑 `probe_llamaserver.py`。
 
 ## 六、未决问题
 
