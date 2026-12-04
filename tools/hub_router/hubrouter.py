@@ -215,17 +215,50 @@ def split_base(base: str) -> tuple[str, str, int, bool]:
 
 
 def build_target(base: str, path: str) -> tuple[str, str, int, bool, str]:
-    """返回 (scheme, host, port, is_https, 完整 path)。"""
+    """返回 (scheme, host, port, is_https, 完整 path)。
+
+    兼容两种客户端写法：`/v1/chat/completions` 与 `/chat/completions`。
+    base 已带 /v1 且 path 也以 /v1 开头时只保留一份，避免 /v1/v1 拼出 404。
+    """
     u = urlparse(base)
     scheme, host, port, https = split_base(base)
     prefix = u.path.rstrip("/")
-    full = prefix + path
+    if prefix and (path == prefix or path.startswith(prefix + "/")):
+        full = path
+    else:
+        full = prefix + path
     return scheme, host, port, https, full
 
 
 # ----------------------------------------------------------------------------
 # HTTP 处理
 # ----------------------------------------------------------------------------
+def _need_fallback(status: int) -> bool:
+    """需要降级的响应码。
+
+    401/402/403/429 = 鉴权失效、欠费、额度耗尽、限流。这几种在"换一家云接着干活"
+    的场景里与 5xx 等价，必须触发 fallback，否则额度一没整条链路就卡死。
+    404 也纳入：模型名在某家云不存在、或该家网关对无 key 直接回 404，
+    同样属于"这家用不了，换下一家"。
+    """
+    return status in (401, 402, 403, 404, 429) or status >= 500
+
+
+def _pick_fallback(name: str, tried: list):
+    """按 fallback 链挑下一个未尝试的路由。配置支持字符串或列表。
+
+    列表即"多级降级"：ark → ds → kimi → glm → local，哪家还有额度就用哪家。
+    """
+    fb = (CFG.get("fallback") or {}).get(name)
+    if not fb:
+        return None
+    cands = fb if isinstance(fb, list) else [fb]
+    for c in cands:
+        if c not in tried:
+            return c
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "hubrouter/1.0"
@@ -396,8 +429,8 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- 转发 ----
     def _forward(self, route: dict, path: str, body: bytes, model: str,
-                 stream: bool, client: str) -> None:
-        tried = [route["name"]]
+                 stream: bool, client: str, tried_in: list | None = None) -> None:
+        tried = list(tried_in) if tried_in else [route["name"]]
         resp = None
         conn = None
         started = time.time()
@@ -447,6 +480,21 @@ class Handler(BaseHTTPRequestHandler):
 
         # 非流式
         if not stream:
+            # 额度耗尽 / 欠费 / 鉴权失效与 5xx 同等对待：换一家云接着干，别卡死在这里
+            if _need_fallback(status):
+                fb = _pick_fallback(route["name"], tried)
+                if fb:
+                    fr = route_by_name(fb)
+                    if fr:
+                        tried.append(fb)
+                        try:
+                            conn.close()
+                        except Exception:
+                            pass
+                        record(model, 0, 0, int((time.time() - started) * 1000),
+                               True, client, route["name"], status)
+                        self._forward(fr, path, body, model, stream, client, tried_in=tried)
+                        return
             payload = resp.read()
             latency = int((time.time() - started) * 1000)
             pt = ct = 0
@@ -472,11 +520,11 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             return
 
-        # 流式：先判状态，5xx 不进入 SSE 透传，改走降级
-        if status >= 500:
+        # 流式：先判状态，额度耗尽与 5xx 都不进入 SSE 透传，改走降级
+        if _need_fallback(status):
             payload = resp.read()
-            fb = (CFG.get("fallback") or {}).get(route["name"])
-            if fb and fb not in tried:
+            fb = _pick_fallback(route["name"], tried)
+            if fb:
                 fr = route_by_name(fb)
                 if fr:
                     tried.append(fb)
