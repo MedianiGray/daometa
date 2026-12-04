@@ -1,0 +1,47 @@
+{
+  "version": "1.43.0",
+  "note": "本地/可用算力的全部路径清单。可行度：today=当前条件可直接用；soon=一周内可落地；later=需花钱或换硬件；no=当前不可行。成本单位元。",
+  "paths": [
+    {"id":"P-01","cat":"自有硬件","use":"实时","name":"CPU 跑 3B Q4_K_M（4 线程）","pre":"现有笔记本","cost":0,"gain":"8.6 tok/s 基线","risk":"交互偏慢","feas":"today","verify":"runtime.py --bench 5"},
+    {"id":"P-02","cat":"自有硬件","use":"实时","name":"降到 1.5B 换交互速度","pre":"现有笔记本","cost":0,"gain":"14.8–16.8 tok/s","risk":"质量下降","feas":"today","verify":"同 bench 对比"},
+    {"id":"P-03","cat":"自有硬件","use":"批量","name":"加内存到 2×8 GB","pre":"两槽已满需换条","cost":300,"gain":"能装 7B 不换页（不提速）","risk":"拆机","feas":"later","verify":"物理 15.4 GB；bench 不变"},
+    {"id":"P-04","cat":"自有硬件","use":"实时","name":"内存换更高频/更宽通道","pre":"需换主板或整机","cost":0,"gain":"带宽线性提升","risk":"笔记本不可换","feas":"no","verify":"—"},
+    {"id":"P-05","cat":"自有硬件","use":"实时","name":"雷电 eGPU + RTX 3060 12G","pre":"雷电 3/4 口、外接电源","cost":3000,"gain":"7B/14B 40–60 tok/s（6–10×）","risk":"便携性、散热","feas":"later","verify":"bench ≥30"},
+    {"id":"P-06","cat":"自有硬件","use":"实时","name":"核显 Vulkan / OpenVINO INT4","pre":"Intel Xe 或 AMD 核显","cost":0,"gain":"1.0–1.6×（共享带宽）","risk":"模型转换麻烦","feas":"soon","verify":"同模型 bench"},
+    {"id":"P-07","cat":"自有硬件","use":"实时","name":"NPU 推理（Core Ultra / XDNA）","pre":"换机器","cost":0,"gain":"省电为主，不提速","risk":"工具链碎片、固定 shape","feas":"no","verify":"—"},
+    {"id":"P-08","cat":"自有硬件","use":"实时","name":"换 UMA 高带宽平台（Mac mini M4 / Strix Halo）","pre":"6000–10000 预算","cost":8000,"gain":"7B 上限 29–67 tok/s，30 W 可常开","risk":"生态迁移","feas":"later","verify":"连续 24h 不降频"},
+    {"id":"P-09","cat":"自有硬件","use":"实时","name":"自组台式（DDR5 双通道 + 独显）","pre":"6000+ 预算","cost":6000,"gain":"21.8 上限（无卡）/ 88（3060）","risk":"占地、功耗","feas":"later","verify":"bench"},
+    {"id":"P-10","cat":"自有硬件","use":"批量","name":"二手工作站（Xeon + 多通道 + 大内存）","pre":"1500–3000 二手","cost":2000,"gain":"多通道带宽 + 可 7×24","risk":"功耗噪音、老化","feas":"later","verify":"带宽实测 + bench"},
+
+    {"id":"P-11","cat":"软件优化","use":"缓存","name":"前缀缓存（prompt cache）","pre":"固定 system prompt","cost":0,"gain":"第二条起预填充降 90%+","risk":"配置","feas":"today","verify":"同批第二条耗时"},
+    {"id":"P-12","cat":"软件优化","use":"实时","name":"投机解码（草稿小模型）","pre":"两份权重","cost":0,"gain":"1.5–2×","risk":"内存翻倍、收益看任务","feas":"soon","verify":"bench 对比"},
+    {"id":"P-13","cat":"软件优化","use":"实时","name":"KV cache 量化 q8_0","pre":"llama.cpp","cost":0,"gain":"省一半 KV 内存，允许更大 ctx","risk":"精度微降","feas":"today","verify":"长 ctx 下不 OOM"},
+    {"id":"P-14","cat":"软件优化","use":"批量","name":"约束解码（GBNF / JSON Schema）","pre":"输出格式固定","cost":0,"gain":"减少无效 token 与重试","risk":"语法写错会卡死","feas":"today","verify":"无效输出率"},
+    {"id":"P-15","cat":"软件优化","use":"实时","name":"按任务收敛 n_ctx","pre":"已知任务长度","cost":0,"gain":"直接变快","risk":"截断","feas":"today","verify":"同 prompt 变短变快"},
+    {"id":"P-16","cat":"软件优化","use":"实时","name":"升量化换质量（Q5/Q6）","pre":"内存有余","cost":0,"gain":"质量↑ 速度↓20–30%","risk":"与提速相反","feas":"today","verify":"同任务质量抽检"},
+    {"id":"P-17","cat":"软件优化","use":"批量","name":"蒸馏/微调专用小模型","pre":"有语料与训练经验（MiniMind）","cost":0,"gain":"小模型做窄任务接近大模型","risk":"工期长、易过拟合","feas":"soon","verify":"窄任务准确率"},
+    {"id":"P-18","cat":"软件优化","use":"实时","name":"换引擎（OpenVINO / MLC / TensorRT）","pre":"对应硬件","cost":0,"gain":"1.0–1.6×","risk":"转换失败","feas":"soon","verify":"同模型 bench"},
+
+    {"id":"P-19","cat":"闲置","use":"批量","name":"夜间批量（错峰跑长任务）","pre":"计划任务","cost":0,"gain":"把等待藏进睡眠时间","risk":"断电/休眠中断","feas":"today","verify":"ledger 时间分布"},
+    {"id":"P-20","cat":"闲置","use":"实时","name":"手机跑小模型（MLC / Termux+llama.cpp）","pre":"中高端手机","cost":0,"gain":"随身第二节点","risk":"发热降频、耗电","feas":"soon","verify":"手机端 tok/s"},
+    {"id":"P-21","cat":"闲置","use":"批量","name":"旧设备当节点（旧本/旧台式）","pre":"能跑 Python","cost":0,"gain":"加并行度","risk":"慢、维护成本","feas":"soon","verify":"节点卡 tok/s"},
+    {"id":"P-22","cat":"闲置","use":"批量","name":"空闲检测后才跑（人在用就让路）","pre":"进程/输入空闲判断","cost":0,"gain":"不抢用户资源","risk":"逻辑复杂","feas":"soon","verify":"占用率"},
+
+    {"id":"P-23","cat":"借用","use":"批量","name":"学校服务器（有权限窗口时）","pre":"临时授权","cost":0,"gain":"7B 15–25 tok/s（推算）","risk":"权限随时收回、不可依赖","feas":"soon","verify":"borrow 节点掉线挂起"},
+    {"id":"P-24","cat":"借用","use":"批量","name":"同学/实验室机器","pre":"熟人同意","cost":0,"gain":"临时算力","risk":"他人设备纪律：不落盘","feas":"soon","verify":"用完即清"},
+    {"id":"P-25","cat":"借用","use":"批量","name":"比赛/实训发放的云券","pre":"赛事或课程","cost":0,"gain":"短期大算力","risk":"时限短","feas":"soon","verify":"券余额"},
+
+    {"id":"P-26","cat":"租用","use":"批量","name":"云 GPU 按小时（AutoDL / RunPod 类）","pre":"充值","cost":"3–10/小时","gain":"4090 级 246 上限","risk":"数据外传、忘记关机","feas":"later","verify":"单次任务总价"},
+    {"id":"P-27","cat":"租用","use":"实时","name":"Serverless 推理（按 token 计费）","pre":"API key","cost":"按量","gain":"零运维、突发可用","risk":"依赖网络与供应商","feas":"soon","verify":"账单/千 token"},
+
+    {"id":"P-28","cat":"免费额度","use":"实时","name":"各平台免费层（DeepSeek/智谱/硅基流动等）","pre":"注册","cost":0,"gain":"顶掉一部分云端消耗","risk":"限速、随时调整","feas":"today","verify":"keys.env 已备模板"},
+    {"id":"P-29","cat":"免费额度","use":"批量","name":"Colab / Kaggle 免费 GPU 跑批","pre":"Google 账号","cost":0,"gain":"T4/P100 级批量","risk":"会话时限、数据要上传","feas":"soon","verify":"单次跑批产出"},
+    {"id":"P-30","cat":"免费额度","use":"批量","name":"GitHub Actions 跑批（CPU 小模型/脚本）","pre":"仓库","cost":0,"gain":"每月免费分钟数","risk":"无 GPU、仓库体积限制","feas":"today","verify":"workflow 运行时长"},
+
+    {"id":"P-31","cat":"端侧/委托","use":"委托","name":"DeepSeek Harness 当本地执行体（dsh）","pre":"Node / npx；MIT；v0.2.3-alpha.2","cost":0,"gain":"工具/沙箱/子 agent/MCP 全在本地，模型可指本机","risk":"未安全审计、alpha 破坏性变更","feas":"today","verify":"接本地 provider 跑通一次改文件"},
+    {"id":"P-32","cat":"端侧/委托","use":"委托","name":"MCP 把本地模型暴露给客户端","pre":"支持 MCP 的客户端","cost":0,"gain":"无需网络/隧道，客户端直接调本机","risk":"豆包 PC 端是否开放自定义 MCP 待核","feas":"today","verify":"mcp_local_server.py --selftest"},
+    {"id":"P-33","cat":"端侧/委托","use":"批量","name":"文件队列委托（pool）","pre":"git 可达","cost":0,"gain":"断网可用、幂等可审计","risk":"分钟级延迟","feas":"today","verify":"submit → worker → outbox"},
+    {"id":"P-34","cat":"端侧/委托","use":"分段","name":"本地粗加工 + 云端精加工","pre":"明确分工","cost":0,"gain":"云端 token 降一个量级","risk":"接力处要定格式","feas":"today","verify":"同类任务前后 token 账单"},
+    {"id":"P-35","cat":"端侧/委托","use":"降级","name":"规则/模板/检索替代生成","pre":"任务可结构化","cost":0,"gain":"零算力完成一部分活","risk":"覆盖不全","feas":"today","verify":"替代率"}
+  ]
+}
