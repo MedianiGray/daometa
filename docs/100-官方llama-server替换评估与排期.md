@@ -156,6 +156,8 @@ llama.cpp 已经**从 build 号改成 1.x 语义化版本**：
 
 第 2 项是这次替换的**唯一理由**，它不过，整个替换就失去意义——那就别换，省下的精力去加内存。
 
+> 补记（见第十节）：第 2 项已在自研栈上直接实现并实测通过——`llama-cpp-python` 自带最长前缀缓存，改动十来行，实测第 2 轮耗时降到首轮的 5%。因此本节三项标准现在只剩第 1 项还有意义，第 2 项已不再是替换的筹码。
+
 补充一项（可选，另开对照）：`-ngl 99` 开 Vulkan 后，同一长 prompt 的 `prompt eval time` 是否下降。这是 docs/98 的独显 prefill 实测，与第 2 项分开记，不要混为一谈。
 
 ---
@@ -191,3 +193,115 @@ llama.cpp 已经**从 build 号改成 1.x 语义化版本**：
 
 - 「只在第 1 条成立时才换」是取舍标准，不是行业共识。若你更看重原生工具调用的可靠性，第 2 条也可以构成独立理由。
 - 「不覆盖、先并行、三项接受标准」是工程偏好，代价是多维护一个端口。
+
+---
+
+## 十 路径 B：这条收益，不换引擎就到手了（已实测）
+
+写完前九节之后，还有一个更省事的问题没问：**前缀缓存真的一定要 llama-server 吗？**
+
+查本机已装的 `llama-cpp-python 0.3.38`，答案是**自带**。
+
+### 10.1 源码里查到的事实
+
+`llama_cpp/llama_cache.py` 提供 `BaseLlamaCache`、`LlamaRAMCache`、`LlamaDiskCache`，`Llama` 上挂着 `set_cache`。
+
+关键在命中判据：
+
+```python
+def _find_longest_prefix_key(self, key):
+    min_len = 0; min_key = None
+    keys = ((k, llama_cpp.llama.Llama.longest_token_prefix(k, key))
+            for k in self.cache_state.keys())
+    for k, prefix_len in keys:
+        if prefix_len > min_len:
+            min_len = prefix_len; min_key = k
+    return min_key
+```
+
+取的是**最长公共前缀**，不是键相等的精确匹配。这一点决定它能不能用于多轮对话——精确匹配只在完全重发时命中，最长前缀匹配则能在「历史 + 一句新话」时命中。
+
+再看 `llama.py:1371-1386` 的消费端：
+
+```python
+if self.cache:
+    try:
+        cache_item = self.cache[prompt_tokens]
+        cache_prefix_len = Llama.longest_token_prefix(cache_item.input_ids.tolist(), prompt_tokens)
+        eval_prefix_len  = Llama.longest_token_prefix(self._input_ids.tolist(), prompt_tokens)
+        if cache_prefix_len > eval_prefix_len:
+            self.load_state(cache_item)
+    except KeyError:
+        pass
+```
+
+它同时比较**缓存里的前缀**与**当前上下文里已有的前缀**，取更长的那份直接 `load_state`。也就是说连续请求连序列化都不用做，直接接着算。
+
+### 10.2 改动：三处，共十来行
+
+| 位置 | 改法 |
+|---|---|
+| import | `from llama_cpp import Llama, LlamaRAMCache` |
+| `load_model` | 模型加载后 `llm.set_cache(LlamaRAMCache(capacity_bytes=KV_CACHE_MB*1024*1024))` |
+| `do_GET /health` | 多返回一个 `kv_cache_mb`，便于确认真的挂上了 |
+
+容量走环境变量 `KV_CACHE_MB`，默认 192，本机实跑设 128（可用内存 <1 GB 的机器要压着给）。设 0 即退回旧行为，等于一个开关。
+
+一份 KV 的体量：Qwen2.5-1.5B 是 28 层、2 个 KV head、head_dim 128、f16，每 token `2×28×2×128×2 ≈ 28.7 KB`，2048 ctx 满载约 **57 MB**。128 MB 够存两份多一点，正好覆盖「上一个会话 + 当前会话」。
+
+### 10.3 实测：四组请求，把话说死
+
+条件：`qwen2.5-1.5b-instruct-q4_k_m`，8 线程，ctx 2048，`max_tokens=8`，温度 0。同一段约 900 token 的 system 提示。
+
+| 组 | 请求形态 | prompt_tokens | 总耗时 | 相对首轮 |
+|---|---|---|---|---|
+| A | 首次发送 | 911 | **15.18 s** | 100% |
+| B | 完全相同再发一次 | 911 | **0.77 s** | **5.0%** |
+| C | 同一前缀 + 助手回一句 + 用户再问 | 947 | **1.52 s** | **10.0%** |
+| D | 前缀改一个字（破坏公共前缀） | 914 | **15.47 s** | **101.9%** |
+
+三个读数互相印证：
+
+- B 与 A 内容完全一致，耗时降到 5%，这 0.77 s 基本就是 8 个 token 的解码时间——**前缀整体被跳过**。
+- C 只多 36 个 token，耗时 1.52 s，与「只算这 36 个 token 加 8 个解码」相符。
+- D 只改开头一个词，耗时回到 101.9%，说明缓存是**严格按前缀逐 token 比对**的，没有任何含糊的近似。
+
+反推 prefill 吞吐：911 token / 15.18 s ≈ **60 tok/s**；C 的增量 36 token 落在约 0.5 s 内，与之同量级。这个数比第三节用当晚请求反推的 15–60 tok/s 偏高，原因是第三节的请求混着解码与内存压力。**prefill 60 tok/s、首轮 900 token 等 15 秒**现在是实测值，不再是估算。
+
+### 10.4 这条落地之后，评估结论要改
+
+第二节把「prompt cache」列为五条收益里的第一位、也是唯一的高价值项。**这一项现在已由自研栈白拿到**，不需要下 30 MB 二进制、不需要起第二个端口、不需要改 `tokenhub_queue` 的 `/v1/models` 与健康判据。
+
+于是 llama-server 的替换理由只剩：
+
+- 原生 `tool_calls` 解析（中价值，且现有括号配平兜底已 8/8 通过）
+- KV 量化（≈0）
+- 多 slot（0，内存不允许）
+- Vulkan prefill（属 docs/98 的独立目标，与替换无关）
+
+**结论从「该换，但只值一件事」收紧为「不换也不亏，除非原生工具解析在实际使用中反复出错」。** 二进制下载降级为「有网络窗口时顺带做」，不再阻塞任何事。
+
+### 10.5 代价与风险（照实记）
+
+- **内存**：128 MB 常驻，加模型本身 1.04 GB。本机实测加载后可用内存掉到 270 MB 上下，换页压力变大。这是缓存唯一的成本，也是为什么默认给 192 但本机只给 128。
+- **序列化开销**：`LlamaState` 存取是整份 KV 拷贝，在 57 MB 量级上是几十毫秒，相对于省掉的十几秒可忽略；但若把 `KV_CACHE_MB` 开到 2 GB，favicon 级别的请求也会触发整份拷贝与淘汰，得不偿失。
+- **并发**：`GPU_LOCK` 已经把请求串行化，缓存不会出现两线程抢同一个 state 的问题；反过来，多客户端交错请求会让 state 反复加载，命中率下降。真实场景是「一个 agent 连续多轮」，正好是命中最优的形态。
+- **未验证**：流式路径是否同样命中（本次四组都是非流式）；带 tools 的缓冲流式是否影响 state 保存。两项都值得补测，但不影响主结论。
+
+### 10.6 依据分档（第十节）
+
+**可核事实**
+
+- `llama-cpp-python 0.3.38` 含 `LlamaRAMCache` / `LlamaDiskCache` / `set_cache`，`_find_longest_prefix_key` 使用 `longest_token_prefix`。来源：本机 `site-packages/llama_cpp/llama_cache.py` 与 `llama.py:1371-1386` 实读。
+- 四组耗时 15.18 / 0.77 / 1.52 / 15.47 秒，prompt_tokens 911 / 911 / 947 / 914。来源：本机 2026-12-04 实测，日志 `I:\AI\logs\kv_cache_test.txt`。
+- 改动后 `/health` 返回 `kv_cache_mb=128`，服务冷启 2 秒就绪。来源：同上。
+
+**我的推论**
+
+- 「prefill 约 60 tok/s」由 911 token / 15.18 s 直接除得，但这一次请求里也含 8 token 解码，真实值略高于 60。
+- 「128 MB 够用」按每份 KV 57 MB 推算，未在长会话下压测淘汰行为。
+
+**价值判断**
+
+- 「不换也不亏」是把「唯一高价值收益已到手」作为前提的取舍。若之后 agent 真的跑起来、原生工具解析的失败率被证明有害，换引擎仍可重启评估——五处兼容差异已经写清，回滚路径也在。
+

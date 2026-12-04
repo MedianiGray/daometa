@@ -30,11 +30,12 @@ from urllib.parse import urlparse
 os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
 
 try:
-    from llama_cpp import Llama
+    from llama_cpp import Llama, LlamaRAMCache
 except ImportError as exc:  # 没编译好就别猜
     raise SystemExit(f"llama_cpp 未安装：{exc}")
 
-STATE: dict = {"llm": None, "model_path": "", "model_name": "local-gguf", "ctx": 0}
+STATE: dict = {"llm": None, "model_path": "", "model_name": "local-gguf", "ctx": 0,
+               "cache_mb": 0}
 GPU_LOCK = threading.Lock()
 
 
@@ -57,9 +58,22 @@ def load_model(path: str, ctx: int, threads: int, gpu_layers: int) -> None:
     STATE["model_path"] = path
     STATE["model_name"] = os.path.splitext(os.path.basename(path))[0]
     STATE["ctx"] = ctx
+
+    # 前缀缓存：多轮对话每次重发全部历史，前缀 90% 重复。llama-cpp-python 自带的
+    # LlamaRAMCache 用 longest_token_prefix 做最长公共前缀复用（不是精确匹配），
+    # 命中时直接 load_state 跳过重算 prefill。1.5B/2048ctx 一份 KV 约 57MB，
+    # 默认给 192MB 够存三份，可用内存吃紧的机器用 KV_CACHE_MB 调小即可。
+    try:
+        cache_mb = int(os.environ.get("KV_CACHE_MB", "192"))
+    except ValueError:
+        cache_mb = 192
+    if cache_mb > 0:
+        llm.set_cache(LlamaRAMCache(capacity_bytes=cache_mb * 1024 * 1024))
+    STATE["cache_mb"] = cache_mb
+
     print(f"[infer] loaded {path} in {time.time() - t0:.1f}s "
           f"(ctx={ctx}, threads={threads}, gpu_layers={gpu_layers}, "
-          f"omp_wait={os.environ.get('OMP_WAIT_POLICY')})", flush=True)
+          f"kv_cache={cache_mb}MB, omp_wait={os.environ.get('OMP_WAIT_POLICY')})", flush=True)
 
 
 def _normalize_messages(body: dict) -> list[dict]:
@@ -246,6 +260,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": STATE["llm"] is not None,
                 "model": STATE["model_name"],
                 "ctx": STATE["ctx"],
+                "kv_cache_mb": STATE.get("cache_mb", 0),
             })
             return
         if path in ("/v1/models", "/api/tags"):

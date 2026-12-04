@@ -21,7 +21,27 @@ hubrouter  127.0.0.1:8400        ← 本工具：路由 / 记账 / 降级
 |---|---|---|
 | hubrouter | 8400 | 按模型名分源、统一记账、云端失败降级到本地 |
 | tokenhub_queue | 8420 | 本地排队与优先级（`X-Priority`，1 高 9 低） |
-| infer_server | 11434 | 加载 GGUF、串行推理、工具调用兜底解析 |
+| infer_server | 11434 | 加载 GGUF、串行推理、前缀 KV 缓存、工具调用兜底解析 |
+
+## 前缀缓存（1.47.1）
+
+`infer_server` 加载模型后挂上 `LlamaRAMCache`，命中判据是**最长公共前缀**，所以多轮对话每次重发历史时只算新增部分。容量由环境变量 `KV_CACHE_MB` 控制，默认 192，设 0 关闭。
+
+```powershell
+$env:KV_CACHE_MB = '128'   # 8GB 机器建议 128，可用内存充裕可放宽
+I:\AI\bin\ai-serve.ps1 -Model 1.5b
+```
+
+实测（900 token 提示，`max_tokens=8`）：
+
+| 组 | 形态 | 耗时 | 相对首轮 |
+|---|---|---|---|
+| A | 首轮 | 15.18 s | 100% |
+| B | 完全相同 | 0.77 s | 5.0% |
+| C | 同前缀 + 一轮追加 | 1.52 s | 10.0% |
+| D | 前缀改一字 | 15.47 s | 101.9% |
+
+复核：`python kvcache_probe.py`，结果写 `I:\AI\logs\kv_cache_test.txt`。`/health` 里的 `kv_cache_mb` 非 0 即说明挂上了。
 
 ## 用法
 
@@ -82,4 +102,6 @@ curl http://127.0.0.1:8400/stats
 | `hubrouter.py` | 网关本体，零第三方依赖 |
 | `hub.json` | 路由配置（同步自 `I:\AI\config\hub.json`） |
 | `selftest.py` | 8 项端到端自检 |
-| `reference/infer_server.py` | 推理服务快照，含工具调用透传与兜底解析 |
+| `kvcache_probe.py` | 前缀缓存四组对照（同前缀／追加／破前缀），实测 15.18s → 0.77s |
+| `probe_llamaserver.py` | llama-server 到货验收：速度、前缀缓存、工具原生命中率三项 |
+| `reference/infer_server.py` | 推理服务快照，含工具调用透传、兜底解析与 `LlamaRAMCache` 前缀缓存 |
