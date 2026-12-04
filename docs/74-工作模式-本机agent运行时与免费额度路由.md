@@ -82,3 +82,21 @@
 - 免费额度换的是排队与日限，"免费"不等于"随便用"。
 - 本机 1.5B 是能干活的底线，不是能干重活的水平。指望它顶替云模型是自欺。
 - 本机档位不产生任何外部请求，代码不出本机——处理班级资料、学生信息一类内容时，这是它相对云端的实质优势。
+
+## 八、首次真实编辑验证与暴露的两个边界
+
+2026-12-04 追加。前七节记录的是"能不能接起来"，本节记录"接起来以后能不能真干活"。
+
+**验证动作**：让本机档给 `calc.py` 增加 `mul(a, b)` 函数。
+
+**成功的一半（可核）**：模型补丁正确，aider 应用到文件，自动生成 commit `8ae6d83 feat: 增加 mul(a, b) 函数，返回两数相乘`，`Sent 787 tokens, received 34 tokens`。这一幕是"agent 壳子 + 自造 token 能改真代码"的实证，不是演示。
+
+**卡住的一半（可核）**：测试源文件由 PowerShell 5.1 的 `Out-File -Encoding utf8` 生成，带 BOM。Python 报 `SyntaxError: invalid non-printable character U+FEFF`；aider 把该报错回灌给模型自纠，模型连试三轮、每轮输出同一份补丁（每轮 `received 34 tokens`），随后 `Only 3 reflections allowed, stopping`。
+
+**归因（分三档）**：
+
+- 可核事实：文件带 BOM 是我写入方式造成的，与 aider 无关；剥掉 BOM 后代码立即正常。
+- 我的推论：1.5B 无法感知文件中的 BOM 字节，因此在"有 lint 反馈的自纠环"里只能重复同一动作。这是小模型在此类回路中的真实上限，不是配置错误。
+- 价值判断：这类"机器级硬错误"（BOM、行尾、权限）应由人直接修，不该交给小模型自纠；遇到"反复改同一处不生效"，先怀疑硬错误，再考虑换档。
+
+**由此定下的工程规矩**：Windows 上写 Python / JS 源文件禁用 `Out-File -Encoding utf8`（5.1 版带 BOM），改用 `[IO.File]::WriteAllText($p, $s, (New-Object Text.UTF8Encoding $false))`。
