@@ -1,0 +1,23 @@
+name: docs-audit
+
+# 2026-12-06 加。理由：`docs_audit.py --strict` 原来只挂在本地 .git/hooks/pre-commit，
+# 而 .git/hooks 不进仓库——换台机器、换个云电脑 clone 下来，闸就不存在了，而且不会有任何提示。
+# 这条流水线让同一道闸在远端也跑一遍：编号断链、重号、M 类位置失效、外挂无归属、
+# docs/_ref 正文与 _manifest.json 哈希不符，任何一项都会让本次推送变红。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: docs 全量体检（严格模式）
+        run: python tools/audit/docs_audit.py --strict
