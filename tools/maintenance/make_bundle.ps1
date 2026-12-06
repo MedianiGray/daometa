@@ -67,6 +67,7 @@ try {
     $count = (git rev-list --count HEAD).Trim()
     $files = (git ls-files | Measure-Object -Line).Lines
     $size = [math]::Round((Get-Item $bundle).Length / 1KB, 1)
+    $sha = (Get-FileHash -Path $bundle -Algorithm SHA256).Hash
 } finally {
     Pop-Location
 }
@@ -79,12 +80,15 @@ $lines = @(
     "提交数：$count",
     "跟踪文件：$files",
     "包大小：$size KB",
+    "SHA256：$sha",
     "生成时间：$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')",
     "校验：git bundle verify 通过",
     "",
     "恢复：git clone `"$bundle`" daometa-restored",
     "     然后 cd daometa-restored 与 git remote add origin <远端>",
-    "     再重跑 tools\audit\install_hooks.ps1 与 tools\gap\install_gate.ps1"
+    "     再跑 tools\audit\install_hooks.ps1 与 tools\gap\install_gate.ps1（钩子正文已在仓库内，重装即恢复）",
+    "验收：powershell -ExecutionPolicy Bypass -File tools\maintenance\verify_bundle.ps1 -Bundle `"$bundle`"",
+    "      该脚本会克隆到临时目录、按本文件核对提交数/文件数/HEAD、跑三套体检与自测，然后清场"
 )
 $txt = [IO.Path]::ChangeExtension($bundle, ".txt")
 [IO.File]::WriteAllText($txt, ($lines -join "`r`n") + "`r`n", (New-Object Text.UTF8Encoding $true))

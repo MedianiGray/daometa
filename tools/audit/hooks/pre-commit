@@ -1,0 +1,23 @@
+#!/bin/sh
+# docs audit gate: block commit on broken refs / duplicate ids / dead ledger paths / gap ledger drift.
+# This file is versioned on purpose: after a restore, tools/audit/install_hooks.ps1 copies it into
+# .git/hooks/pre-commit. Delete .git/hooks/pre-commit to bypass; never edit that copy.
+PY=""
+for c in python python3 py; do
+  if command -v "$c" >/dev/null 2>&1 && "$c" -c "print(1)" >/dev/null 2>&1; then PY="$c"; break; fi
+done
+if [ -z "$PY" ]; then
+  echo "[pre-commit] no working python, docs audit skipped"
+  exit 0
+fi
+"$PY" tools/audit/docs_audit.py --strict
+if [ $? -ne 0 ]; then
+  echo "[pre-commit] docs audit FAILED: fix the fatal items above, or run git commit --no-verify"
+  exit 1
+fi
+"$PY" tools/audit/gap_audit.py --strict
+if [ $? -ne 0 ]; then
+  echo "[pre-commit] gap audit FAILED: docs/121 must be the single exit for every gap; fix the items above"
+  exit 1
+fi
+exit 0
