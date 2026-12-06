@@ -115,41 +115,50 @@
     {
       "id": "R-022",
       "path": "docs/_ref/R-022-硅道二元-从元架构到元合时代.md",
-      "sha256": "fb2a10e8cc02ee34d114c9845e1d57a17a475cfcf08301f2310f140c2e2ae230",
-      "chars": 87690,
-      "paragraphs": 4601,
+      "sha256": "d30f8c710b0990f6fed2fb82e176f453b09cc3ebdc2db460e2bc37054dcf85c2",
+      "chars": 83906,
+      "paragraphs": 2898,
       "origin": {
         "file": "SiliconMeta&DaoMeta project.docx",
         "sha256": "bf8f720ac4f97fc115ef7ddba96333aa6141bb47a25a0f11458327fab7d9daa2",
         "bytes": 220751,
         "cloud": "https://my.feishu.cn/file/W1tgbhyPtovUgGxQm0OcFcMpnoh"
-      }
+      },
+      "tables": 59,
+      "headings": 566,
+      "text_check": "ok"
     },
     {
       "id": "R-023",
       "path": "docs/_ref/R-023-元的基本概念与元时代概述.md",
-      "sha256": "02234e57298d6d962b919373c69256fb3b85b972452c26930d7d3dbf32859033",
-      "chars": 29709,
-      "paragraphs": 514,
+      "sha256": "b78c559b968e59930b4109bfdff999bd075b54ae178742339a66d1ea9a3e8e8f",
+      "chars": 30489,
+      "paragraphs": 493,
       "origin": {
         "file": "《元的基本概念与元时代概述》.docx",
         "sha256": "34df2cd8a4f8a80e0af94f298d7415f379fdbc777445c7bbac4211b63a47fd5a",
         "bytes": 55930,
         "cloud": "https://my.feishu.cn/file/W1tgbhyPtovUgGxQm0OcFcMpnoh"
-      }
+      },
+      "tables": 1,
+      "headings": 102,
+      "text_check": "ok"
     },
     {
       "id": "R-024",
       "path": "docs/_ref/R-024-大道元灵产品产出总纲-V1.1.md",
-      "sha256": "51754c0872d3c6c29d2bde1179fa9f9c4da86690f42c6910d1cfbe149712383b",
-      "chars": 6280,
-      "paragraphs": 268,
+      "sha256": "4320b56bbd15db723c189696abb2f5ab3aa7256781530c86ea5a95139ae83619",
+      "chars": 5477,
+      "paragraphs": 155,
       "origin": {
         "file": "C-zonggang.docx",
         "sha256": "55c3b8a52f5fd545682b9236823fe63766e1452dcc3eb3d07d53fe0162252c82",
         "bytes": 45864,
         "cloud": "https://my.feishu.cn/file/MgCfbI096omz2TxTGjIcw3WAnIb"
-      }
+      },
+      "tables": 4,
+      "headings": 45,
+      "text_check": "ok"
     }
   ]
 }
