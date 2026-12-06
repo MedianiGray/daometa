@@ -1,0 +1,571 @@
+{
+  "entries": 94,
+  "with_path": 88,
+  "with_hash": 68,
+  "detail": [
+    {
+      "title": "记录规范",
+      "line": 5,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-06 · 1.65.1 / R-009 落地：原文重发一次，白名单销一条号",
+      "line": 18,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-06 · 1.65.0 / 检讨：把\"允许外挂\"这个口子封死",
+      "line": 31,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-06 · 1.64.0 / 全量体检：把\"总索引可查\"换成实体副本",
+      "line": 45,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-06 · 1.63.0 / 道元卷 02 次第：把\"顺序\"写成判据",
+      "line": 62,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-06 · 1.62.0 / 双通道兼容：CPU 与 AMD 卡不是二选一",
+      "line": 79,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-06 · 1.61.0 / AMD R7 M440 经 OpenCL 真正跑起来",
+      "line": 95,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-06 · 1.60.0 / 触控板多指手势已恢复",
+      "line": 114,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-06 · 1.59.1 / 补全清单与索引",
+      "line": 125,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-06 · 1.59.0 / 云端免费额度入口台账",
+      "line": 135,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-06 · 1.58.1 / Vulkan 实测推翻预估：AMD 崩、Intel 比 CPU 慢 23%",
+      "line": 148,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.58.0 / 内存三段调度 + 档位落改 + 流式进度条",
+      "line": 161,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.57.1 / 补上开机自启：三服务从\"手动起\"变成\"断电自愈\"",
+      "line": 174,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.57.0 / 豆包内置模型与额度档位实测：结论由\"迁移\"改为\"换档\"",
+      "line": 188,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.56.0 / 控制台加对话页：不依赖豆包也能出字",
+      "line": 204,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.55.0 / 右下角模型切换器：自填 API、免费优先、接本地",
+      "line": 218,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.54.0 / 豆包中枢化改造：不搬数据，让豆包自己长出对外接口",
+      "line": 233,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.53.0 / 多源降级与数据搬迁：豆包断了，别家接着干",
+      "line": 248,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.52.0 / 额度断供运行手册：把\"怎么办\"做成能跑的方案",
+      "line": 267,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.51.0 / 7B 极限复测与双额度联动：把\"再试试\"跑成死结，把\"省额度\"讲成架构",
+      "line": 283,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.50.0 / 本机算力极限实测：KV 量化全线亏，多 slot 慢 52%",
+      "line": 302,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.49.0 / 能力边界与运行韧性：把\"还没讲透的\"和\"还没做的\"分开列清",
+      "line": 323,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-05 · 1.48.0 / 多客户端与本地入口：把\"客户端\"降级成显示器",
+      "line": 340,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.47.1 / 前缀缓存不换引擎就到手：900 token 从 15 秒降到 0.77 秒",
+      "line": 356,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.47.0 / 官方 llama-server 替换评估：只值一件事",
+      "line": 372,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.46.0 / Agent 落位与本地 API 自接自：自闭环跑通",
+      "line": 388,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.45.0 / 设备驱动适配：显卡与触控板台账落地",
+      "line": 405,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.44.0 / 升级改造方案：七层工程，从实测反推",
+      "line": 423,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.43.0 / 算力的根本与全部路子：35 条穷举清单",
+      "line": 438,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.42.0 / 本地算力调用详解：七层栈、七种来源、MCP 直连、五档改造",
+      "line": 455,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.41.0 / 本地算力怎么被调用：一个除法、五段链、三个入口",
+      "line": 471,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.40.0 / 约束是变量：节点池与能力路由",
+      "line": 484,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.39.0 / 本地算力池：云端额度不足时把活转给本机（文件队列）",
+      "line": 498,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.38.1 / 补记博鳌王树国表态：AI 是基础设施不是独立学科（观点层留痕）",
+      "line": 513,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.38.0 / AI 全景六层扫描：标准战已终、Agentic 入考纲、拟人化入立法",
+      "line": 524,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.37.0 / 3+1 的知识地图：三门课教什么、缺什么、本周能装置化哪一条",
+      "line": 540,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.36.1 / 24 GB 口径对齐：实测物理 7.43（2×4 GB），16 G=现行提交上限，24 G=S1",
+      "line": 556,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.36.0 / AI 条目取证台账：认证树复核出 11 行、纠三处实错、留下可点来源",
+      "line": 572,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.35.0 / 三条上限的提法与融合吸收落点台账；PC04 归位为他人设备",
+      "line": 590,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.34.1 / 补正：7B 是「能跑但冷启动 5.6 分钟」，模型迁 SSD 后 3B 冷启动 26 秒",
+      "line": 607,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.34.0 / 本机带宽实测 14 GB/s：推翻「小模型卡算力」，并给 24 GB 定唯一路径",
+      "line": 620,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-04 · 1.33.0 / 横向迁移补上「迁到哪」：四个场 + 12 月最新落点",
+      "line": 634,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-04 · 1.32.0 / 学习范围钉进总纲；24 GB 按两台实测拆开；副本拓扑入档",
+      "line": 644,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-04 · 1.31.0 / 三门课的资料实况：推断的正文被标成推断",
+      "line": 656,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-04 · 1.30.0 / 资料清账 + 动向补编 + 六阶段蓝图升级",
+      "line": 668,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-04 · 1.29.0 / AI 能力吸收的四条通道 + 算力认知按实测修正",
+      "line": 677,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-04 · 1.28.0 / 个人算力全档位梳理 + 教材入口查实",
+      "line": 687,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-04 · 1.25.0 / 学习地图与算力账号准备 + 服务脱离启动与自检",
+      "line": 726,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.24.4 / 账本实证：aider 真实负载的性能落点",
+      "line": 741,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.24.3 / 首次真实编辑验证与 BOM 边界",
+      "line": 753,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.24.2 / 工作模式建立：agent 壳子 + 额度路由",
+      "line": 764,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.24.1 / 本地 token 生产线实测收口",
+      "line": 777,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-04 · 1.24.0 / 本机推理环境落地 + AI 动向简报归档",
+      "line": 789,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-03 · 1.23.0 / 丛书层建立：总纲台账 + 道元卷第一册初稿",
+      "line": 800,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-03 · 1.22.1 / 新增里程碑核心文件登记册与自动 Git 登记规则",
+      "line": 814,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-03 · 1.22.2 / 储备位追加 R-006 智能体技能仓库调研",
+      "line": 826,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-03 · 1.22.3 / 储备位追加 R-007 本地模型与 Agent 部署调研",
+      "line": 832,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-02 · 1.22.0 / 状态矩阵：状态编码进队列描述字",
+      "line": 838,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-02 · 1.21.0 / 就绪位图分片、加权均衡与跨核移交",
+      "line": 856,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-02 · 1.20.0 / 任务表跨核安全与就绪任务迁移",
+      "line": 870,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-02 · 1.19.0 / 跨核唤醒：核间中断与从核常驻",
+      "line": 874,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-01 · 1.18.0 / 从核参与调度：任务按核分区",
+      "line": 878,
+      "has_path": false,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-01 · 1.17.0 / SMP 双核地基：hart 启动与跨核自旋锁",
+      "line": 903,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-01 · 1.16.0 / 按任务权重分配 CPU",
+      "line": 921,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-01 · 1.15.0 / 自动补贴（判据与竞争门）",
+      "line": 937,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-01 · 1.14.0 / 唤醒补贴（醒后首片减半）",
+      "line": 953,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.13.0 / 阻塞时长统计与任务类型判定",
+      "line": 973,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.12.0 / 自适应时间片（同级补差）",
+      "line": 993,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.11.0 / 按任务 CPU 时间统计与采样窗口",
+      "line": 1013,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.10.0 / 可配置时间片与调度统计",
+      "line": 1033,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.9.0 / 读写锁与屏障",
+      "line": 1053,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.8.0 / 运行期死锁检测与非阻塞尝试",
+      "line": 1074,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.7.0 / 显式等待队列与锁交接",
+      "line": 1094,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.6.1 / 开发环境补强与调试设施",
+      "line": 1116,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.6.0 / P1-11 条件变量与递归锁",
+      "line": 1137,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-01 · 1.5.0 / P1-10 优先级天花板与链式继承",
+      "line": 1153,
+      "has_path": false,
+      "has_hash": false
+    },
+    {
+      "title": "2026-12-01 · 1.4.0 / P1-9 超时等待",
+      "line": 1169,
+      "has_path": false,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.3.0 / P1-8 优先级调度",
+      "line": 1188,
+      "has_path": false,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.2.0 / P1-7 同步原语",
+      "line": 1206,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.1.0 / P1-6 抢占式调度",
+      "line": 1224,
+      "has_path": false,
+      "has_hash": true
+    },
+    {
+      "title": "2026-12-01 · 1.0.0 / P1-5 调度内核强化",
+      "line": 1243,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-11-30 · 0.9.0 / P1-4 元监控器",
+      "line": 1261,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-11-30 · 0.8.0 / P1-3 平台总线框架",
+      "line": 1279,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-11-30 · 0.7.0 / P1-2 基础驱动集（CLINT + RAM 回环）",
+      "line": 1296,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-11-30 · 0.6.0 / P1-1 统一驱动接口（阶段 1 启动）",
+      "line": 1313,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-11-30 · 0.5.3 / 阶段 0 全量编译复验通过 + 链接脚本段权限加固",
+      "line": 1331,
+      "has_path": true,
+      "has_hash": true
+    },
+    {
+      "title": "2026-11-29 · 文档 0.5.2 / 三份 DeepSeek 附属材料归档",
+      "line": 1351,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-11-29 · 文档 0.5.1 / GitHub Pages 展示站",
+      "line": 1369,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-11-29 · 固件 0.5.0 / P0-5 设备注册表（阶段 0 收口）",
+      "line": 1385,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-11-29 · 固件 0.4.0 / P0-4 调度与 IPC",
+      "line": 1402,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-11-29 · 固件 0.3.0 / P0-3 能力模型",
+      "line": 1420,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-11-29 · 固件 0.2.0 / P0-2 物理内存管理",
+      "line": 1436,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-11-29 · 固件 0.1.0 / 项目书第四代",
+      "line": 1453,
+      "has_path": true,
+      "has_hash": false
+    },
+    {
+      "title": "2026-03 · 第一至第三代（历史汇总，细节缺失）",
+      "line": 1470,
+      "has_path": false,
+      "has_hash": false
+    }
+  ]
+}
