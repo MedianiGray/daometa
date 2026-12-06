@@ -21,6 +21,11 @@ if [ ! -f "$DATA/std.cfg" ] && [ -d "$PORTABLE/usr/lib/x86_64-linux-gnu/cppcheck
     sudo -n cp -r "$PORTABLE/usr/lib/x86_64-linux-gnu/cppcheck/cfg/." "$DATA/" 2>/dev/null || true
 fi
 
+# 道元闸门（D-CHECK）：文件行数、模块可逆入口、禁止动态分配、断言账
+PY=python3
+command -v python3 >/dev/null 2>&1 || PY=python
+"$PY" tools/dao/daocheck.py || exit 1
+
 exec "$BIN" --enable=warning,performance,portability --error-exitcode=1 -q \
     --std=c11 --suppressions-list=scripts/cppcheck.supp \
     -I firmware/hal -I firmware/mm -I firmware/cap -I firmware/task \

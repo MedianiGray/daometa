@@ -2,6 +2,7 @@
 # 目标平台：QEMU virt (RV64GC, M 模式)
 
 CROSS   ?= riscv64-unknown-elf-
+PYTHON  ?= python3
 CC      := $(CROSS)gcc
 OBJCOPY := $(CROSS)objcopy
 OBJDUMP := $(CROSS)objdump
@@ -71,8 +72,15 @@ QEMU := qemu-system-riscv64 -M virt -smp $(SMP) -m 128M -bios none -nographic -k
 run: $(ELF)
 	$(QEMU)
 
+# 道元闸门（D-CHECK）：文件行数、模块可逆入口、禁止动态分配、断言账
+# 依据 A 书 1770–1784 与 docs/125 §五-1；豁免写在 tools/dao/daocheck.allow
+dao-check:
+	@$(PYTHON) tools/dao/daocheck.py \
+	  && echo "[PASS] dao check" || { echo "[FAIL] dao check"; exit 1; }
+
 # 静态分析：与编译告警互补的第二道网（抓越界、空指针、未用变量等）
-static-check:
+# 先跑道元闸门（纯 Python，跨平台可复现），再跑 cppcheck
+static-check: dao-check
 	@scripts/static_check.sh \
 	  && echo "[PASS] static analysis clean" || { echo "[FAIL] static analysis"; exit 1; }
 

@@ -1,0 +1,30 @@
+name: firmware-ci
+
+# 2026-12-06 加。理由：`static-check` 原来只挂在本机（还得自己敲），
+# 远端 CI 只有 docs-audit 一条线——代码侧的闸门等于没有。
+# 这条流水线干两件事：① 道元闸门 D-CHECK（纯 Python，任何机器都能复现）；
+# ② cppcheck 静态分析。两条都失败即红。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  dao-and-static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 装 cppcheck
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cppcheck
+          cppcheck --version
+      - name: 道元闸门（D-CHECK）
+        run: python tools/dao/daocheck.py
+      - name: 静态分析（cppcheck）
+        run: make static-check
