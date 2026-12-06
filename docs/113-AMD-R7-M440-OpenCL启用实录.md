@@ -76,6 +76,7 @@ llama-server.exe -m qwen2.5-1.5b-instruct-q4_k_m.gguf -ngl 99 -c 2048 -b 512 -ub
 - 端点坑：`llama-server` 在模型加载完成前对 `/health` 返回 **503**，此时经网关转发也是 503。1.5B 从 I 盘冷读约 30 秒，脚本里要等 `health=200` 再发请求。
 - 自愈：`tools/resilience/watchdog.json` 已加第四项 `gpu`（端口 8430、`startup_grace` 90、带 `GGML_OPENCL_PLATFORM/AMD_GCN` 环境变量）。实测杀掉进程后 `watchdog.py --once` 2 秒内拉起、`状态：infer=ok queue=ok hub=ok gpu=restarted`，随后经 8400 请求正常出字。开机自启沿用既有计划任务 `daometa-watchdog`，无需另建。
 - 并发坑：服务与 `llama-bench` 同时跑会互相抢 CU，基准数直接腰斩（53 → 34）。测性能先停服务，`Stop-Process` 掉 8430 的监听进程再跑。
+- 重复实例坑（2026-12-06 补）：手工起过一次后没清干净，残留的第二个 `llama-server` 仍占着约 1 GiB 显存与 6 个 CU，端口由另一个实例持有，于是"服务在跑、速率却只有 1/3"（prefill 48.7 → 14.7、decode 7.4 → 2.75）。`run_amd_ocl.cmd` 已加单实例守卫（`netstat` 发现 8430 已监听就直接退出），复用同一个端口前先确认 `llama-server` 进程只有一个。
 
 ## 六点五、诊断补丁的收尾
 
@@ -83,9 +84,9 @@ llama-server.exe -m qwen2.5-1.5b-instruct-q4_k_m.gguf -ngl 99 -c 2048 -b 512 -ub
 
 ## 七、边界与不做的事
 
-- **decode 不上算**：7.68 t/s < CPU 12.84。它的价值在 prefill——长 prompt 一次性编码快 72%，适合"短问长文"与批量抽取。
+- **单条速率不如 CPU**（2026-12-06 独占复测）：1.5B 上 `pp64 55.25 / tg32 7.38`，CPU `pp64 76.98 / tg32 11.27`。两条都慢于 CPU，所以它的价值不在"替掉 CPU"，而在"多一条并行通道"——见 `docs/114`。
 - **只到 1.5B**：2 GB 显存，Q4_K_M 的 1.5B（1.04 GiB）刚好全量 offload；3B（约 1.9 GiB）已贴边，7B 不可能。
-- **server 侧 FA 会被自动关**：`llama-server` 在 `resolve_fused_ops` 里判定"Flash Attention over K/V rows 不支持"，自动禁用；`llama-cli` / `llama-bench` 显式带 FA 可跑。要 server 也开，需修 `supports_op` 的判定条件，本轮未做。
+- **server 侧 FA 其实是开着的**（2026-12-06 复核，纠正本节早前表述）：早前"被自动禁用"的判断是误读——`-lv 3` 只放行 `WARN` 及以上，`LLAMA_LOG_INFO`（"Flash Attention enabled"那行）被过滤掉了；用 `-fa auto` 显式启动对照，行为完全一致。`resolve_fused_ops` 关掉的只是 `kv_rows` 融合：OpenCL 后端在 `ggml-opencl.cpp` 的 `FLASH_ATTN_EXT` 分支明确拒收 `src[5]`（K/V 行索引）与 bias，单序列下退化为普通 dense mask 的 FA，结果等价、代价≈0。另：FA 不能按层或按形状混用——mask 类型（F16/F32）与 V 是否转置都在构图期随 `cparams.flash_attn` 一次性定死。
 - **不装新 Adrenalin**：GCN 1.0 已移出主线驱动，现有 `27.20.1034.6` 是能用的最后一版，OpenCL 组件完整，不动它。
 
 ## 八、复现清单

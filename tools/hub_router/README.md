@@ -8,16 +8,19 @@
 客户端 (dsh / aider / 脚本)
         │  base_url = http://127.0.0.1:8400/v1
         ▼
-hubrouter  127.0.0.1:8400        ← 本工具：路由 / 记账 / 降级
+hubrouter  127.0.0.1:8400        ← 本工具：路由 / 记账 / 降级 / 分流
         ├── local/*  或裸模型名 → 127.0.0.1:8420  tokenhub_queue（优先级队列 + 记账）
         │                              └── 127.0.0.1:11434  infer_server（GGUF 推理）
-        ├── ark/*    或 doubao/* → ark.cn-beijing.volces.com/api/v3（豆包）
         ├── gpu/*    或 amd/*    → 127.0.0.1:8430  llama-server（AMD R7 M440 / OpenCL，见 docs/113）
+        ├── both/*   或 pool/*   → 通道池：local 优先、gpu 溢出（见 docs/114）
+        ├── ark/*    或 doubao/* → ark.cn-beijing.volces.com/api/v3（豆包）
         └── ds/*     或 deepseek/*→ api.deepseek.com（DeepSeek）
 ```
 
-`gpu` 路由是本地第二条出口：走 AMD 卡（OpenCL）而非 CPU，prefill 快、decode 慢，适合长 prompt 一次性编码。
-启动脚本 `I:\AI\work\run_amd_ocl.cmd`，需 `GGML_OPENCL_PLATFORM=AMD` 与 `GGML_OPENCL_AMD_GCN=1`。
+`gpu` 路由是本地第二条出口：走 AMD 卡（OpenCL）而非 CPU。**单条速率 CPU 更快**（1.5B：CPU 77/11.3 对卡 55/7.4），所以它的价值在"同时多干一条活"，不在替代 CPU。
+启动脚本 `I:\AI\work\run_amd_ocl.cmd`（含单实例守卫），需 `GGML_OPENCL_PLATFORM=AMD` 与 `GGML_OPENCL_AMD_GCN=1`。
+
+`both` 是通道池：同一条模型名，网关按在途请求数决定落 CPU 还是落卡。空载单发永远走 CPU（最快的先上），并发超出一条才把溢出交给卡；两条互为兜底（`local ↔ gpu`）。配置里 `capacity` 是各通道的并发闸门——实测 CPU 通道并发会自伤，故锁 1 条。
 
 三个位置各自管一件事，互不越权：
 
@@ -67,12 +70,38 @@ python selftest.py                          # 8 项，需前三个服务已启�
 
 | 写法 | 去哪 |
 |---|---|
-| `local/qwen2.5-1.5b-instruct-q4_k_m` | 本地 |
-| `qwen2.5-1.5b-instruct-q4_k_m`（无前缀） | 默认路由 = 本地 |
+| `local/qwen2.5-1.5b-instruct-q4_k_m` | 本地 CPU |
+| `qwen2.5-1.5b-instruct-q4_k_m`（无前缀） | 默认路由 = 本地 CPU |
+| `gpu/qwen2.5-1.5b-instruct-q4_k_m` | 本地 AMD 卡（强制走卡） |
+| `both/qwen2.5-1.5b-instruct-q4_k_m` | 通道池（CPU 优先、卡溢出） |
 | `ark/ep-2026xxxx` / `doubao/doubao-seed-1-6` | 火山 |
 | `ds/deepseek-chat` | DeepSeek |
 
-强制指定：请求头 `X-Hub-Route: local|ark|ds`。
+强制指定：请求头 `X-Hub-Route: local|gpu|both|ark|ds`。
+
+响应头能看出这次落在哪：`x-hub-lane: local|gpu`（池化路由才有），`x-hub-fallback: gpu->local`（发生降级时）。`GET /healthz` 的 `lanes` 给出各通道在途数与累计服务数。
+
+## 通道池的实现（1.62.0）
+
+`kind: pool` 的路由没有自己的 `base`，靠 `members` 指向别的路由：
+
+```json
+{
+  "name": "both",
+  "prefix": ["both/", "pool/", "auto/"],
+  "kind": "pool",
+  "members": ["local", "gpu"],
+  "strategy": "spill",
+  "spill_after": 1,
+  "capacity": { "local": 1, "gpu": 3 },
+  "model": "qwen2.5-1.5b-instruct-q4_k_m"
+}
+```
+
+- `strategy: spill`：按 `members` 顺序找第一条 `在途 < capacity` 的通道；都满了退化为"最闲的"。
+- `strategy: rr`：纯轮询，用于两条通道能力等价、只想要吞吐的场景。
+- 在途计数在 `do_POST` 里 `_lane_enter/_lane_leave`（`try/finally`），因此看的是真实并发而不是历史均值。
+- 池化不影响记账：账本里记的是**实际服务的那个成员路由名**。
 
 ## key 从哪来
 

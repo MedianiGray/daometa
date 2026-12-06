@@ -4,6 +4,8 @@
 一个入口，按 model 名前缀把请求分给不同后端：
 
     local/* 或裸模型名   -> 本机 infer_server  http://127.0.0.1:11434
+    gpu/*   或 amd/*     -> 本机 llama-server   http://127.0.0.1:8430（AMD OpenCL）
+    both/*  或 pool/*    -> 通道池：CPU 优先、GPU 溢出（见 resolve_pool）
     ark/*   或 doubao/*  -> 火山引擎方舟       https://ark.cn-beijing.volces.com/api/v3
     ds/*    或 deepseek/*-> DeepSeek 官方      https://api.deepseek.com
 
@@ -355,6 +357,86 @@ def _pick_fallback(name: str, tried: list):
     return None
 
 
+# ----------------------------------------------------------------------------
+# 通道池（pool）：一个模型名，多个后端，按在途请求数分流
+# ----------------------------------------------------------------------------
+# 为什么要有这个：
+#   同一台机器上两条算力通道（CPU 的 infer_server、GPU 的 llama-server）跑同一个模型，
+#   单条延迟 CPU 更快、总吞吐两条加起来更高。"二选一"要么浪费第二条通道，
+#   要么把每个单请求都塞给更慢的那条。池化后由网关按"谁闲着"动态决定，
+#   调用方仍然只写一个模型名。
+#
+# strategy:
+#   spill（默认）—— 按 members 顺序找第一个"在途数 < spill_after"的通道，都满了挑最闲的。
+#                   成员按"单条更快"排前面，就得到"快的优先、慢的溢出"。
+#   rr          —— 纯轮询，用于两条通道能力完全等价、只想要吞吐的场景。
+_POOL_LOCK = threading.Lock()
+_POOL_INFLIGHT: dict[str, int] = {}
+_POOL_RR: dict[str, int] = {}
+_POOL_SERVED: dict[str, int] = {}
+
+
+def _lane_enter(name: str) -> None:
+    with _POOL_LOCK:
+        _POOL_INFLIGHT[name] = _POOL_INFLIGHT.get(name, 0) + 1
+        _POOL_SERVED[name] = _POOL_SERVED.get(name, 0) + 1
+
+
+def _lane_leave(name: str) -> None:
+    with _POOL_LOCK:
+        _POOL_INFLIGHT[name] = max(0, _POOL_INFLIGHT.get(name, 1) - 1)
+
+
+def _lane_busy(name: str) -> int:
+    with _POOL_LOCK:
+        return _POOL_INFLIGHT.get(name, 0)
+
+
+def pool_snapshot() -> dict:
+    """给控制台/健康检查看的分流快照。"""
+    with _POOL_LOCK:
+        return {k: {"inflight": _POOL_INFLIGHT.get(k, 0),
+                    "served": _POOL_SERVED.get(k, 0)} for k in _POOL_SERVED}
+
+
+def resolve_pool(route: dict) -> tuple[dict, str | None]:
+    """把一个 kind=pool 的路由解析成具体成员。返回 (成员路由, 成员名)。
+
+    成员不存在时原样返回入参，让后续逻辑照常报上游不可达，而不是静默换模型。
+    """
+    names = [str(m) for m in (route.get("members") or [])]
+    members = [r for r in (route_by_name(n) for n in names) if r]
+    if not members:
+        return route, None
+
+    strategy = str(route.get("strategy") or "spill").lower()
+    if strategy == "rr":
+        with _POOL_LOCK:
+            idx = _POOL_RR.get(route["name"], 0) % len(members)
+            _POOL_RR[route["name"]] = idx + 1
+        pick = members[idx]
+    else:
+        # 容量闸门：按 members 顺序，前面那条没满就不动后面那条。
+        # 实测 CPU 通道并发会自伤（3 并发比串行还慢），所以它通常只给 1；
+        # GPU 通道自己有队列，可以吃下更多溢出。
+        caps = route.get("capacity") or {}
+        default_first = int(route.get("spill_after") or 1)
+
+        def cap_of(m: dict, idx: int) -> int:
+            if m["name"] in caps:
+                return int(caps[m["name"]])
+            return default_first if idx == 0 else 10 ** 6
+
+        pick = None
+        for idx, m in enumerate(members):
+            if _lane_busy(m["name"]) < cap_of(m, idx):
+                pick = m
+                break
+        if pick is None:                        # 全满：退化为最闲的
+            pick = min(members, key=lambda m: _lane_busy(m["name"]))
+    return pick, pick["name"]
+
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     server_version = "hubrouter/1.0"
@@ -469,7 +551,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/healthz", "/health"):
             self._json(200, {
                 "ok": True,
-                "routes": [{"name": r["name"], "base": r["base"], "kind": r.get("kind")} for r in CFG["routes"]],
+                "routes": [{"name": r["name"], "base": r.get("base", ""), "kind": r.get("kind")} for r in CFG["routes"]],
+                "lanes": pool_snapshot(),
                 "config": CFG.get("_config_path", "(defaults)"),
             })
             return
@@ -565,7 +648,9 @@ class Handler(BaseHTTPRequestHandler):
         out = []
         seen = set()
         for r in CFG["routes"]:
-            base = r["base"]
+            base = r.get("base")
+            if not base:                     # 池化路由没有自己的上游，成员各自会被扫到
+                continue
             try:
                 scheme, host, port, https, full = build_target(base, "/v1/models")
                 conn = (http.client.HTTPSConnection if https else http.client.HTTPConnection)(host, port, timeout=8)
@@ -624,10 +709,21 @@ class Handler(BaseHTTPRequestHandler):
         forced = self.headers.get("X-Hub-Route")
 
         route, upstream_model = match_route(model, forced)
-        body["model"] = upstream_model
+        # 池化路由：先落到具体通道，再交给统一的转发/降级逻辑
+        lane = None
+        if route.get("kind") == "pool":
+            route, lane = resolve_pool(route)
+        body["model"] = route.get("model") or upstream_model
         out = json.dumps(body, ensure_ascii=False).encode("utf-8")
 
-        self._forward(route, path, out, model, stream, client)
+        if lane:
+            _lane_enter(lane)
+            self._lane = lane
+        try:
+            self._forward(route, path, out, model, stream, client)
+        finally:
+            if lane:
+                _lane_leave(lane)
 
     # ---- 控制台 API ----
     def _route_order(self) -> list:
@@ -884,6 +980,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(payload)))
             if len(tried) > 1:
                 self.send_header("x-hub-fallback", "->".join(tried))
+            lane = getattr(self, "_lane", None)
+            if lane:
+                self.send_header("x-hub-lane", lane)
             self.end_headers()
             self.wfile.write(payload)
             try:
@@ -920,6 +1019,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Transfer-Encoding", "chunked")
         if len(tried) > 1:
             self.send_header("x-hub-fallback", "->".join(tried))
+        lane = getattr(self, "_lane", None)
+        if lane:
+            self.send_header("x-hub-lane", lane)
         self.end_headers()
 
         pt = ct = 0
@@ -1061,7 +1163,12 @@ def main() -> None:
     for r in CFG["routes"]:
         key = os.environ.get(r.get("key_env") or "", "") if r.get("key_env") else ""
         state = "key-ok" if key else ("no-key" if r.get("key_env") else "no-auth")
-        print(f"[hub] route {r['name']:<6} {r['base']:<46} {state}", flush=True)
+        if r.get("kind") == "pool":
+            desc = "pool(" + ",".join(r.get("members") or []) + ")"
+            state = str(r.get("strategy") or "spill")
+        else:
+            desc = r.get("base", "")
+        print(f"[hub] route {r['name']:<6} {desc:<46} {state}", flush=True)
 
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.daemon_threads = True
