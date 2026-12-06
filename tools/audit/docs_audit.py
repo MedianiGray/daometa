@@ -13,6 +13,7 @@
   3. 正文过短的文档一律可疑，不许用"占位"冒充成稿。
 """
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -25,6 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 LEDGER70 = DOCS / "70-里程碑核心文件登记册.md"
 ALLOW_FILE = ROOT / "tools" / "audit" / "external_allow.txt"
+REF_MANIFEST = DOCS / "_ref" / "_manifest.json"
 
 # (?!\d) 挡住 docs/82379 这类 URL 里的长数字
 REF_FULL = re.compile(r"docs[/\\](\d{2,3})(?!\d)(?:-([^\s`)\]|，。、;；]+))?")
@@ -151,6 +153,60 @@ def load_allow():
     return out
 
 
+def file_sha256(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def check_ref_manifest(ledger):
+    """docs/_ref 底本正文的指纹闸（2026-12-06 加）。
+
+    管的是"正文曾经存在、后来变短/被换/被删"这一类——字数统计看不出来，哈希看得出来。
+    双向：清单里的文件必须原样在（缺→错，哈希不符→错）；
+    台账里指向 docs/_ref/ 的条目必须在清单里（新塞进来没登记的→错）。
+    返回 (条目数, 问题列表)。
+    """
+    if not REF_MANIFEST.exists():
+        return 0, [{"kind": "清单缺失", "id": "-", "detail": str(REF_MANIFEST)}]
+    try:
+        man = json.loads(REF_MANIFEST.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        return 0, [{"kind": "清单损坏", "id": "-", "detail": str(e)}]
+
+    entries = man.get("entries") or []
+    problems, known = [], set()
+    for e in entries:
+        ident, rel = e.get("id", "?"), e.get("path", "")
+        known.add(rel.replace("\\", "/"))
+        p = ROOT / rel
+        if not p.exists():
+            problems.append({"kind": "正文缺失", "id": ident, "detail": rel})
+            continue
+        real = file_sha256(p)
+        if real != e.get("sha256"):
+            problems.append({
+                "kind": "正文被改动", "id": ident,
+                "detail": f"{rel} 清单={e.get('sha256','')[:12]} 实际={real[:12]}",
+            })
+
+    # 反向：台账位置里出现 docs/_ref/ 下的文件，必须在清单里
+    for kind in ("M", "R"):
+        for row in ledger[kind]:
+            for rel in re.findall(r"`([^`]+)`", row["loc"]):
+                rel = rel.strip().replace("\\", "/")
+                if rel == "docs/_ref/_manifest.json":
+                    continue        # 清单自身不是底本
+                if rel.startswith("docs/_ref/") and rel not in known:
+                    problems.append({
+                        "kind": "底本未入清单", "id": row["id"],
+                        "detail": f"{rel}（不在 _manifest.json）",
+                    })
+    return len(entries), problems
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json")
@@ -178,6 +234,9 @@ def main():
             if row["state"] in ("仅对话留存", "飞书云盘", "本地路径失效", "未填", "无路径", "未取得"):
                 row["allowed"] = allow.get(row["id"], "")
                 ext[kind].append(row)
+
+    # 底本正文指纹闸：清单里的必须原样在，指向 _ref 的必须在清单里
+    n_man, man_problems = check_ref_manifest(ledger)
 
     # 孤儿：全仓库（含台账）都没引用过的文档；台账自引用不算
     refd = set()
@@ -217,15 +276,20 @@ def main():
     print(f"- 无任何引用的孤儿：{len(orphans)}")
     for o in orphans[:15]:
         print(f"    ? {o}")
+    print(f"- 底本指纹清单：{n_man} 条，异常 {len(man_problems)}")
+    for pr in man_problems[:20]:
+        print(f"    ! [{pr['kind']}] {pr['id']}  {pr['detail']}")
 
-    # 致命项：断链、重号、M 类位置失效、以及"外挂但没有归属"的条目。
-    # 最后一条是 2026-12-06 检讨后加的：允许存在外挂，等于给丢失留了合法出口。
+    # 致命项：断链、重号、M 类位置失效、"外挂但没有归属"、底本指纹异常。
+    # 后两条是 2026-12-06 检讨后加的：允许存在外挂，等于给丢失留了合法出口；
+    # 正文只在云盘/内存里，等于把"还在不在"交给记性。
     unowned = [r for k in ("M", "R") for r in ext[k] if not r.get("allowed")]
     fatal = len(dangling) + len(dup) \
         + sum(1 for r in ext["M"] if r["state"] == "本地路径失效") \
-        + len(unowned)
+        + len(unowned) + len(man_problems)
     print(f"\n致命项合计：{fatal}"
-          + (f"（其中外挂无归属 {len(unowned)} 条）" if unowned else ""))
+          + (f"（其中外挂无归属 {len(unowned)} 条、底本指纹异常 {len(man_problems)} 条）"
+             if unowned or man_problems else ""))
 
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)

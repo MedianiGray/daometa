@@ -1,0 +1,155 @@
+{
+  "generated": "2026-12-06",
+  "note": "docs/_ref 下外部底本的正文指纹；文件被截断/替换/删除，docs_audit --strict 会失败。README.md 与 _manifest.json 自身不入清单（可正常编辑）。",
+  "entries": [
+    {
+      "id": "M-004",
+      "path": "docs/_ref/M-004-项目启动书.md",
+      "sha256": "ac4a706a2871c0dfae8f153c1373a525aac9d84394aef12a6040b327e35be8fe",
+      "chars": 2842,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "M-005",
+      "path": "docs/_ref/M-005-产物总盘.md",
+      "sha256": "d8d7ed7a01b240e6d4f7df809b3255397106a6e3648e746b5f7d861a4242026c",
+      "chars": 11611,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "M-006",
+      "path": "docs/_ref/M-006-原始资料总账.md",
+      "sha256": "14406117caae757517e03bab257cbfa20138ceaf3cc4fbee4c8061477cb9d8ba",
+      "chars": 4408,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "M-007",
+      "path": "docs/_ref/M-007-系列产物设计方案.md",
+      "sha256": "4de9cc30b5c86c56ee8504d322e0cbb891187633719e48864be249244e1f3bfb",
+      "chars": 6498,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "M-008",
+      "path": "docs/_ref/M-008-文件与产物互通管理方案.md",
+      "sha256": "ddc20f723e50d0946f5c632b6d8d9957f05d943dbe92ed54392f24e964311a0a",
+      "chars": 4374,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "R-003",
+      "path": "docs/_ref/R-003-Windows-MCP 储备调研.md",
+      "sha256": "103c95f4d358b4d2f6ef02b14f72021c81f961a16e9eaea1e4810ce308d328ee",
+      "chars": 4953,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "R-004",
+      "path": "docs/_ref/R-004-搞机工具箱 Web 版储备调研.md",
+      "sha256": "3b2a3a2d8f12476af97170f6adba01f6ffabbb1216637ace12767b60fbd38dce",
+      "chars": 4132,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "R-005",
+      "path": "docs/_ref/R-005-马兆远讲座思想参照整理.md",
+      "sha256": "acb4b989b80b6ac973602eb49ca3ca0c2ccdf1296054333100aaa1ba2234bb42",
+      "chars": 2414,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "R-006",
+      "path": "docs/_ref/R-006-智能体技能仓库储备调研.md",
+      "sha256": "d571d997fff32382823e675d8e16dd55996b45ad89d6b24fcea3c73ab7d89d94",
+      "chars": 4904,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "R-007",
+      "path": "docs/_ref/R-007-本地模型与 Agent 部署储备调研.md",
+      "sha256": "87e7c0d2a67a2de6584ecacf0d7b50d1fb8c7ebba3ecf00999c1217635fb822c",
+      "chars": 5586,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "R-009",
+      "path": "docs/_ref/R-009-AgenticOS产业路线调研.md",
+      "sha256": "ceef0d32447834df642ea58e6f528f5a15f745236f05cb4f2bb622b58617d979",
+      "chars": 2305,
+      "paragraphs": null,
+      "origin": {
+        "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
+      }
+    },
+    {
+      "id": "R-022",
+      "path": "docs/_ref/R-022-硅道二元-从元架构到元合时代.md",
+      "sha256": "fb2a10e8cc02ee34d114c9845e1d57a17a475cfcf08301f2310f140c2e2ae230",
+      "chars": 87690,
+      "paragraphs": 4601,
+      "origin": {
+        "file": "SiliconMeta&DaoMeta project.docx",
+        "sha256": "bf8f720ac4f97fc115ef7ddba96333aa6141bb47a25a0f11458327fab7d9daa2",
+        "bytes": 220751,
+        "cloud": "https://my.feishu.cn/file/W1tgbhyPtovUgGxQm0OcFcMpnoh"
+      }
+    },
+    {
+      "id": "R-023",
+      "path": "docs/_ref/R-023-元的基本概念与元时代概述.md",
+      "sha256": "02234e57298d6d962b919373c69256fb3b85b972452c26930d7d3dbf32859033",
+      "chars": 29709,
+      "paragraphs": 514,
+      "origin": {
+        "file": "《元的基本概念与元时代概述》.docx",
+        "sha256": "34df2cd8a4f8a80e0af94f298d7415f379fdbc777445c7bbac4211b63a47fd5a",
+        "bytes": 55930,
+        "cloud": "https://my.feishu.cn/file/W1tgbhyPtovUgGxQm0OcFcMpnoh"
+      }
+    },
+    {
+      "id": "R-024",
+      "path": "docs/_ref/R-024-大道元灵产品产出总纲-V1.1.md",
+      "sha256": "51754c0872d3c6c29d2bde1179fa9f9c4da86690f42c6910d1cfbe149712383b",
+      "chars": 6280,
+      "paragraphs": 268,
+      "origin": {
+        "file": "C-zonggang.docx",
+        "sha256": "55c3b8a52f5fd545682b9236823fe63766e1452dcc3eb3d07d53fe0162252c82",
+        "bytes": 45864,
+        "cloud": "https://my.feishu.cn/file/MgCfbI096omz2TxTGjIcw3WAnIb"
+      }
+    }
+  ]
+}
