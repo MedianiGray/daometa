@@ -74,6 +74,7 @@ llama-server.exe -m qwen2.5-1.5b-instruct-q4_k_m.gguf -ngl 99 -c 2048 -b 512 -ub
 - 实测：`POST http://127.0.0.1:8400/v1/chat/completions`，`model=gpu/qwen2.5-1.5b-instruct-q4_k_m` → 200，回答"显存是计算机显卡中用于存储图像数据的内存。"，usage `35 -> 15`。
 - 编码坑：PowerShell `Invoke-RestMethod` 默认按 Latin-1 发中文，必须 `[Text.Encoding]::UTF8.GetBytes($json)` + `charset=utf-8`，否则模型收到空 prompt 回"I don't see any text"。
 - 端点坑：`llama-server` 在模型加载完成前对 `/health` 返回 **503**，此时经网关转发也是 503。1.5B 从 I 盘冷读约 30 秒，脚本里要等 `health=200` 再发请求。
+- 自愈：`tools/resilience/watchdog.json` 已加第四项 `gpu`（端口 8430、`startup_grace` 90、带 `GGML_OPENCL_PLATFORM/AMD_GCN` 环境变量）。实测杀掉进程后 `watchdog.py --once` 2 秒内拉起、`状态：infer=ok queue=ok hub=ok gpu=restarted`，随后经 8400 请求正常出字。开机自启沿用既有计划任务 `daometa-watchdog`，无需另建。
 - 并发坑：服务与 `llama-bench` 同时跑会互相抢 CU，基准数直接腰斩（53 → 34）。测性能先停服务，`Stop-Process` 掉 8430 的监听进程再跑。
 
 ## 六点五、诊断补丁的收尾

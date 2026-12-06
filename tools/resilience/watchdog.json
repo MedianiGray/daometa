@@ -50,6 +50,28 @@
         "{PY}",
         "I:\\AI\\tokenhub\\hubrouter.py"
       ]
+    },
+    {
+      "name": "gpu",
+      "host": "127.0.0.1",
+      "port": 8430,
+      "startup_grace": 90,
+      "cwd": "I:\\AI\\work\\llama.cpp\\build-opencl\\bin",
+      "env": { "GGML_OPENCL_PLATFORM": "AMD", "GGML_OPENCL_AMD_GCN": "1" },
+      "stdout": "I:\\AI\\logs\\gpu.out.log",
+      "stderr": "I:\\AI\\logs\\gpu.err.log",
+      "cmd": [
+        "I:\\AI\\work\\llama.cpp\\build-opencl\\bin\\llama-server.exe",
+        "-m", "C:\\AI\\models\\qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        "-ngl", "99",
+        "-c", "2048",
+        "-b", "512",
+        "-ub", "512",
+        "--host", "127.0.0.1",
+        "--port", "8430",
+        "--no-warmup",
+        "--jinja"
+      ]
     }
   ]
 }
