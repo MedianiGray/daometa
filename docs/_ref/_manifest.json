@@ -103,6 +103,17 @@
       }
     },
     {
+      "id": "R-008",
+      "path": "docs/_ref/R-008-原神解读-归档摘要.md",
+      "sha256": "e42df73fe65d6410405ddd4932e1c9eae4dc59f11af06eb748220c3457127df6",
+      "chars": 1572,
+      "paragraphs": null,
+      "origin": {
+        "note": "对话归档摘要：2026-12-03 回复原文，2026-12-06 用户复制提供；原文从未成文，本件非原文，见 docs/116 第五节"
+      },
+      "text_check": "abstract-only"
+    },
+    {
       "id": "R-009",
       "path": "docs/_ref/R-009-AgenticOS产业路线调研.md",
       "sha256": "ceef0d32447834df642ea58e6f528f5a15f745236f05cb4f2bb622b58617d979",
