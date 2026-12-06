@@ -14,7 +14,7 @@ if (-not (Test-Path $hooks)) {
 $hook = Join-Path $hooks 'pre-commit'
 $lines = @(
     '#!/bin/sh',
-    '# docs audit gate: block commit on broken refs / duplicate ids / dead ledger paths.',
+    '# docs audit gate: block commit on broken refs / duplicate ids / dead ledger paths / gap ledger drift.',
     '# Installed by tools/audit/install_hooks.ps1. Delete this file to bypass.',
     'PY=""',
     'for c in python python3 py; do',
@@ -27,6 +27,11 @@ $lines = @(
     '"$PY" tools/audit/docs_audit.py --strict',
     'if [ $? -ne 0 ]; then',
     '  echo "[pre-commit] docs audit FAILED: fix the fatal items above, or run git commit --no-verify"',
+    '  exit 1',
+    'fi',
+    '"$PY" tools/audit/gap_audit.py --strict',
+    'if [ $? -ne 0 ]; then',
+    '  echo "[pre-commit] gap audit FAILED: docs/121 must be the single exit for every gap; fix the items above"',
     '  exit 1',
     'fi',
     'exit 0'

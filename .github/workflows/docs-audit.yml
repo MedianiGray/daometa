@@ -21,3 +21,7 @@ jobs:
           python-version: "3.12"
       - name: docs 全量体检（严格模式）
         run: python tools/audit/docs_audit.py --strict
+      - name: 缺口台账闸门（严格模式）
+        # 2026-12-06 加。全仓只允许一个缺口出口 docs/121：台账开放行与 external_allow.txt
+        # 双向一致、真缺口字段非空、别处不得裸写“未取得”、R-008 已闭合内容不得回退。
+        run: python tools/audit/gap_audit.py --strict
