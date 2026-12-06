@@ -1,0 +1,39 @@
+{
+  "_说明": "所有路径都相对于本配置文件所在目录；填相对路径即可。",
+  "_用法": "python gap_audit.py --config gap.config.json --strict",
+
+  "ledger": "gap_ledger.md",
+  "allowlist": "gap_allow.txt",
+
+  "registry": {
+    "_说明": "可选。填了才做第 3 项检查：登记册里标了“未取得”的编号，必须在台账第一节有行。留空字符串表示不做。",
+    "path": "",
+    "marker": "未取得",
+    "id_pattern": "[A-Z]+-\\d{3}",
+    "_skip_words": "一行里出现这些词，视为“已不成立”的旧话，不再要求进台账。",
+    "skip_words": ["摘掉", "已不再", "已落地", "已闭合", "已结案"]
+  },
+
+  "scan": {
+    "_说明": "散落检查的扫描范围。roots 是要查的目录，globs 是文件类型，exempt 是不查的文件（台账自己、说明文件等）。登记册若已配置，会自动豁免。",
+    "roots": ["docs"],
+    "globs": ["**/*.md"],
+    "exempt": ["gap_ledger.md", "README.md"],
+    "_words": "命中这些词的行，必须同句出现 pointer，否则判为散落表述。若项目把「缺口」本身当结论词，加进 words 即可（但会很吵）。",
+    "words": ["未取得", "未补写", "未获", "取不回", "已丢失", "缺失", "待补", "没有原文", "从未成文", "未落地"],
+    "pointer": "gap_ledger.md",
+    "_skip_line_patterns": "命中这些正则的行不查（标题、引用块通常是元讨论，不是结论）。",
+    "skip_line_patterns": ["^\\s*#", "^\\s*>"]
+  },
+
+  "ledger_format": {
+    "_说明": "第一节必须是 6 列表格；表头按“包含”匹配，允许列名带注明。",
+    "required_headers": ["编号", "缺口内容", "类型", "证据", "取法", "复查日期"],
+    "min_columns": 6,
+    "id_pattern": "[A-Z]+-\\d{3}",
+    "open_types": ["真缺口"],
+    "all_types": ["真缺口", "已闭合", "假边界已撤"]
+  },
+
+  "closure_checks": []
+}
