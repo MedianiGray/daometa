@@ -142,6 +142,30 @@
     font:13px/1.5 "Microsoft YaHei",sans-serif;padding:7px 9px;resize:none;outline:none;max-height:96px}
   #inp:focus{border-color:var(--ac)}
   #chatMsg{padding:0 12px 6px;font-size:11px;color:var(--tx3);min-height:14px;flex:0 0 auto}
+
+  /* ---------- 任务（投递—取回） ---------- */
+  #tasks{display:none;flex:1 1 auto;flex-direction:column;overflow:hidden;min-height:0}
+  #tasks.on{display:flex}
+  #tkInp{width:100%;background:#1b1e22;border:1px solid var(--line);border-radius:8px;color:var(--tx);
+    font:13px/1.5 "Microsoft YaHei",sans-serif;padding:7px 9px;resize:vertical;outline:none;min-height:52px;max-height:140px}
+  #tkInp:focus{border-color:var(--ac)}
+  #tkBar{padding:9px 12px 6px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line);flex:0 0 auto}
+  #tkBar .r1{display:flex;gap:7px;align-items:center}
+  #tkPick{flex:1;background:#1b1e22;border:1px solid var(--line);border-radius:7px;color:var(--tx);
+    font:12px/1.4 Consolas,monospace;padding:5px 8px;outline:none}
+  #tkMsg{font-size:10px;color:var(--tx3);min-height:13px}
+  #tkList{flex:1 1 auto;overflow-y:auto;padding:10px 12px;min-height:0}
+  .tk{background:var(--card2);border-radius:10px;padding:9px 11px;margin-bottom:8px;border:1px solid transparent}
+  .tk.run{border-color:rgba(245,158,11,.45)}
+  .tk.err{border-color:rgba(239,68,68,.45)}
+  .tk1{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--tx3);font-family:Consolas,monospace}
+  .chip{font-size:10px;padding:1px 6px;border-radius:4px;background:#33383f;color:var(--tx2)}
+  .chip.run{background:rgba(245,158,11,.16);color:#f0be5e}
+  .chip.done{background:rgba(34,197,94,.16);color:#5ee08a}
+  .chip.err{background:rgba(239,68,68,.16);color:#ff9b9b}
+  .tkq{font-size:11px;color:var(--tx3);margin:5px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tkb{font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word;cursor:pointer}
+  .tkb.empty{color:var(--tx3);font-size:11px}
 </style>
 </head>
 <body>
@@ -151,6 +175,7 @@
     <div class="tabs">
       <button class="tab on" data-tab="routes">路由</button>
       <button class="tab" data-tab="chat">对话</button>
+      <button class="tab" data-tab="tasks">任务</button>
     </div>
     <label class="switch" id="autoSw" title="按可用性自动切换">
       <span class="track"></span><span>自动</span>
@@ -167,6 +192,18 @@
     <div class="mhint" id="mhint"></div>
   </div>
   <div id="list"></div>
+  <div id="tasks">
+    <div id="tkBar">
+      <div class="r1">
+        <select id="tkPick"></select>
+        <button class="pri" id="tkSend">投递</button>
+        <button class="ghost" id="tkReload">刷新</button>
+      </div>
+      <textarea id="tkInp" rows="2" placeholder="投进去就去干别的，回来取结果。Ctrl+Enter 投递"></textarea>
+      <div id="tkMsg">长活交给本机算力，不占对话</div>
+    </div>
+    <div id="tkList"></div>
+  </div>
   <div id="chat">
     <div class="crow">
       <span style="font-size:10px;color:var(--tx3)">走</span>
@@ -271,7 +308,9 @@ function setTab(name){
   document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
   $("#list").style.display = name === "routes" ? "" : "none";
   $("#chat").classList.toggle("on", name === "chat");
+  $("#tasks").classList.toggle("on", name === "tasks");
   document.querySelector("footer").style.display = name === "routes" ? "" : "none";
+  if (name === "tasks") loadTasks();
 }
 
 function fillPick(){
@@ -281,6 +320,12 @@ function fillPick(){
     `<option value="${esc(r.name)}">${esc(r.name)}${r.model ? " · " + esc(r.model) : ""}${r.kind === "local" ? "（本机）" : ""}${r.hasKey ? "" : "（无key）"}</option>`
   ).join("");
   if (keep && ROUTES.some(r => r.name === keep)) sel.value = keep;
+  const tk = $("#tkPick");
+  if (tk){
+    const keep2 = tk.value;
+    tk.innerHTML = sel.innerHTML;
+    if (keep2 && ROUTES.some(r => r.name === keep2)) tk.value = keep2;
+  }
 }
 
 function push(cls, who, text){
@@ -462,6 +507,73 @@ document.addEventListener("click", async (ev) => {
   }
 });
 
+/* ---- 任务：投递—取回 ---- */
+let TASKS = [];
+
+function tkChip(st){
+  if (st === "done") return "done";
+  if (st === "error") return "err";
+  return "run";
+}
+
+function renderTasks(){
+  const wrap = $("#tkList");
+  if (!TASKS.length){ wrap.innerHTML = '<div class="tkb empty">还没有任务。投一条试试，最长可以挂 30 分钟。</div>'; return; }
+  wrap.innerHTML = TASKS.map(t => `
+    <div class="tk ${t.status === "done" ? "" : (t.status === "error" ? "err" : "run")}">
+      <div class="tk1">
+        <span class="chip ${tkChip(t.status)}">${esc(t.status)}</span>
+        <span>${esc(t.model || "")}</span>
+        <span>${esc(t.id)}</span>
+        <span>${t.elapsed_s != null ? t.elapsed_s + "s" : ""}</span>
+        <span>${t.chars ? t.chars + "字" : ""}</span>
+      </div>
+      <div class="tkq" title="${esc(t.label || "")}">${esc((t.prompt || "").slice(0, 90))}</div>
+      <div class="tkb ${t.text ? "" : "empty"}" data-copy="1" title="点一下复制">${esc(t.text || (t.error ? "失败：" + t.error : (t.status === "queued" ? "排队中…" : "生成中…")))}</div>
+    </div>`).join("");
+}
+
+async function loadTasks(){
+  try{
+    const d = await jget("/api/tasks?limit=12");
+    TASKS = d.tasks || [];
+    renderTasks();
+  }catch(e){}
+}
+
+async function feed(){
+  const t = $("#tkInp").value.trim();
+  if (!t){ $("#tkMsg").textContent = "先写内容"; return; }
+  const name = $("#tkPick").value || CURRENT || "local";
+  const r = ROUTES.find(x => x.name === name) || {};
+  const mdl = r.model ? name + "/" + r.model : name;
+  $("#tkMsg").textContent = "投递中…";
+  const d = await jpost("/api/task", {prompt: t, model: mdl, label: "console"});
+  if (d.ok){
+    $("#tkInp").value = "";
+    $("#tkMsg").textContent = "已投递 " + d.id + " —— 可以关页面，回来还在";
+    loadTasks();
+  } else {
+    $("#tkMsg").textContent = "失败：" + (d.error || "未知");
+  }
+}
+
+$("#tkSend").addEventListener("click", feed);
+$("#tkReload").addEventListener("click", loadTasks);
+$("#tkInp").addEventListener("keydown", e => {
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)){ e.preventDefault(); feed(); }
+});
+$("#tkList").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-copy]");
+  if (!b || !b.textContent) return;
+  navigator.clipboard.writeText(b.textContent).then(() => {
+    $("#tkMsg").textContent = "已复制";
+  }).catch(() => {});
+});
+setInterval(() => {
+  if ($("#panel").classList.contains("open") && $("#tasks").classList.contains("on")) loadTasks();
+}, 3000);
+
 async function addCustom(){
   const name = prompt("路由名（英文，如 myapi）");
   if (!name) return;
@@ -482,6 +594,7 @@ $("#inp").addEventListener("keydown", e => {
 load();
 if (location.hash.startsWith("#open") || location.hash.startsWith("#chat")) { $("#panel").classList.add("open"); }
 if (location.hash.indexOf("chat") >= 0) { setTab("chat"); }
+if (location.hash.indexOf("tasks") >= 0) { $("#panel").classList.add("open"); setTab("tasks"); }
 const _auto = location.hash.match(/auto=([^&]+)/);
 if (_auto){
   setTimeout(() => {

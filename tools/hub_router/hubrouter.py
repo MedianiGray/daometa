@@ -37,7 +37,7 @@ import time
 import traceback
 from datetime import date, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_CONFIG = os.path.join(HERE, "..", "config", "hub.json")
@@ -134,6 +134,98 @@ def reload_cfg() -> dict:
     global CFG, LEDGER, DAILY_QUOTA
     CFG = load_config(CFG.get("_config_path"))
     LEDGER = CFG["ledger"]
+
+# ---- 异步任务总线（1.66.0）TASK_BUS_MARK -----------------------------------
+# 为什么要它：/v1/chat/completions 是同步的，一次长活会把调用方一直挂住。
+# 客服端（豆包里的技能、壳内页面）真正需要的是"投进去、稍后来取"。
+# 只新增端点，不碰既有转发路径：worker 通过回环再打一次本进程，
+# 因此路由、降级、记账、通道池全部沿用原逻辑，没有第二套实现。
+TASKS = {}
+TASK_LOCK = threading.Lock()
+TASK_KEEP = 200
+
+
+def _task_dir() -> str:
+    """任务结果落盘目录：跟账本同级（LEDGER 在模块后段才赋值，故延迟求值）。"""
+    ledger = globals().get("LEDGER") or ""
+    return os.path.join(os.path.dirname(ledger) or ".", "tasks")
+
+
+def _task_save(t: dict) -> None:
+    try:
+        d = _task_dir()
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, t["id"] + ".json"), "w", encoding="utf-8") as fh:
+            json.dump(t, fh, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def _task_view(t: dict) -> dict:
+    return {k: t.get(k) for k in ("id", "status", "model", "label", "created", "started",
+                                  "finished", "elapsed_s", "chars", "route", "error")} | {"text": t.get("text")}
+
+
+def _task_worker(tid: str) -> None:
+    with TASK_LOCK:
+        t = TASKS.get(tid) or {}
+        t["status"] = "running"
+        t["started"] = time.time()
+        TASKS[tid] = t
+        prompt, model, system = t.get("prompt", ""), t.get("model") or "local/qwen", t.get("system")
+    msgs = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
+    payload = json.dumps({"model": model, "messages": msgs, "stream": False}, ensure_ascii=False).encode("utf-8")
+    err, text, route = None, "", ""
+    try:
+        port = int(CFG["listen_port"])
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=1800)
+        conn.request("POST", "/v1/chat/completions", body=payload,
+                     headers={"Content-Type": "application/json", "X-Tokenhub-Client": "hub-task"})
+        resp = conn.getresponse()
+        raw = resp.read()
+        if resp.status != 200:
+            err = "http %d: %s" % (resp.status, raw[:300].decode("utf-8", "replace"))
+        else:
+            j = json.loads(raw.decode("utf-8"))
+            text = j["choices"][0]["message"]["content"]
+            route = j.get("route") or j.get("_route") or ""
+    except Exception as exc:  # noqa: BLE001 - 任务失败要落盘，不吞
+        err = "%s: %s" % (type(exc).__name__, exc)
+    with TASK_LOCK:
+        t = TASKS.get(tid) or {}
+        t.update({"status": "error" if err else "done", "text": text, "error": err,
+                  "route": route, "finished": time.time()})
+        if t.get("started"):
+            t["elapsed_s"] = round(t["finished"] - t["started"], 2)
+        t["chars"] = len(text or "")
+        TASKS[tid] = t
+        if len(TASKS) > TASK_KEEP:
+            for old in sorted(TASKS, key=lambda k: TASKS[k].get("created", 0))[:len(TASKS) - TASK_KEEP]:
+                TASKS.pop(old, None)
+    _task_save(t)
+    print("[task] %s %s %ss %d chars %s" % (tid, "done" if not err else "error",
+                                            t.get("elapsed_s"), t.get("chars", 0), err or ""), flush=True)
+
+
+def task_new(prompt: str, model: str = "", system: str = "", label: str = "") -> dict:
+    tid = datetime.now().strftime("%H%M%S") + "-" + str(int(time.time() * 1000) % 1000).zfill(3)
+    t = {"id": tid, "status": "queued", "prompt": prompt, "model": model or "local/qwen",
+         "system": system, "label": label, "created": time.time(), "text": ""}
+    with TASK_LOCK:
+        TASKS[tid] = t
+    threading.Thread(target=_task_worker, args=(tid,), daemon=True).start()
+    return t
+
+
+def task_get(tid: str):
+    with TASK_LOCK:
+        return TASKS.get(tid)
+
+
+def task_list(limit: int = 20) -> list:
+    with TASK_LOCK:
+        items = sorted(TASKS.values(), key=lambda t: t.get("created", 0), reverse=True)[:limit]
+        return [_task_view(t) for t in items]
     DAILY_QUOTA = int(CFG.get("daily_quota") or 0)
     return CFG
 
@@ -559,6 +651,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/stats":
             self._json(200, self._stats())
             return
+        if path == "/api/tasks":
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                limit = max(1, min(100, int((q.get("limit") or ["20"])[0])))
+            except ValueError:
+                limit = 20
+            self._json(200, {"ok": True, "tasks": task_list(limit)})
+            return
+        if path.startswith("/api/task/"):
+            tid = path.rsplit("/", 1)[-1]
+            t = task_get(tid)
+            if not t:
+                self._json(404, {"ok": False, "error": "no such task"})
+                return
+            self._json(200, {"ok": True, "task": _task_view(t)})
+            return
         if path in ("/v1/models", "/models"):
             self._json(200, self._models())
             return
@@ -833,6 +941,16 @@ class Handler(BaseHTTPRequestHandler):
                     except OSError:
                         pass
             self._json(200, {"ok": True, "current": picked, "results": results})
+            return
+
+        if path == "/api/task":
+            prompt = str(body.get("prompt") or "").strip()
+            if not prompt:
+                self._json(400, {"ok": False, "error": "prompt required"})
+                return
+            t = task_new(prompt, str(body.get("model") or ""), str(body.get("system") or ""),
+                         str(body.get("label") or ""))
+            self._json(200, {"ok": True, "id": t["id"], "status": t["status"], "model": t["model"]})
             return
 
         if path == "/api/probe":
