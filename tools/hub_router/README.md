@@ -12,8 +12,12 @@ hubrouter  127.0.0.1:8400        ← 本工具：路由 / 记账 / 降级
         ├── local/*  或裸模型名 → 127.0.0.1:8420  tokenhub_queue（优先级队列 + 记账）
         │                              └── 127.0.0.1:11434  infer_server（GGUF 推理）
         ├── ark/*    或 doubao/* → ark.cn-beijing.volces.com/api/v3（豆包）
+        ├── gpu/*    或 amd/*    → 127.0.0.1:8430  llama-server（AMD R7 M440 / OpenCL，见 docs/113）
         └── ds/*     或 deepseek/*→ api.deepseek.com（DeepSeek）
 ```
+
+`gpu` 路由是本地第二条出口：走 AMD 卡（OpenCL）而非 CPU，prefill 快、decode 慢，适合长 prompt 一次性编码。
+启动脚本 `I:\AI\work\run_amd_ocl.cmd`，需 `GGML_OPENCL_PLATFORM=AMD` 与 `GGML_OPENCL_AMD_GCN=1`。
 
 三个位置各自管一件事，互不越权：
 
