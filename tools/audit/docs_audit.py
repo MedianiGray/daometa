@@ -24,6 +24,7 @@ if hasattr(sys.stdout, "reconfigure"):
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 LEDGER70 = DOCS / "70-里程碑核心文件登记册.md"
+ALLOW_FILE = ROOT / "tools" / "audit" / "external_allow.txt"
 
 # (?!\d) 挡住 docs/82379 这类 URL 里的长数字
 REF_FULL = re.compile(r"docs[/\\](\d{2,3})(?!\d)(?:-([^\s`)\]|，。、;；]+))?")
@@ -133,6 +134,23 @@ def judge_loc(loc, dm):
     return "本地存在"
 
 
+def load_allow():
+    """外挂白名单。一行一条：`R-008   # 理由（必须有归属，写不进理由就是没归属）`。
+    白名单是"已判定、已交代"的清单，不是"暂时不管"的清单。"""
+    if not ALLOW_FILE.exists():
+        return {}
+    out = {}
+    for line in ALLOW_FILE.read_text(encoding="utf-8").splitlines():
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        ident, _, note = s.partition("#")
+        ident, note = ident.strip(), note.strip()
+        if ident:
+            out[ident] = note or "（未写理由）"
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json")
@@ -152,11 +170,13 @@ def main():
     ok, dangling = scan_refs(dm)
     ledger = parse_tables()
 
+    allow = load_allow()
     ext = {"M": [], "R": []}
     for kind in ("M", "R"):
         for row in ledger[kind]:
             row["state"] = judge_loc(row["loc"], dm)
             if row["state"] in ("仅对话留存", "飞书云盘", "本地路径失效", "未填", "无路径", "未取得"):
+                row["allowed"] = allow.get(row["id"], "")
                 ext[kind].append(row)
 
     # 孤儿：全仓库（含台账）都没引用过的文档；台账自引用不算
@@ -189,16 +209,23 @@ def main():
     print(f"- 重号：{len(dup)} {dup if dup else ''}")
     print(f"- 短于 {SHORT_CHARS} 字：{len(short)} {short if short else ''}")
     for kind in ("M", "R"):
-        print(f"- 落不到本地（{kind}，{len(ext[kind])} 条）：")
+        n_ext = len(ext[kind])
+        print(f"- 落不到本地（{kind}，{n_ext} 条）：")
         for r in ext[kind]:
-            print(f"    ~ {r['id']}  {r['state']:6s}  {r['name'][:44]}")
+            tag = "已归属" if r.get("allowed") else "**无归属**"
+            print(f"    ~ {r['id']}  {r['state']:6s}  {tag}  {r['name'][:44]}")
     print(f"- 无任何引用的孤儿：{len(orphans)}")
     for o in orphans[:15]:
         print(f"    ? {o}")
 
-    # 致命项：断链、重号、登记位置失效（M 类）
-    fatal = len(dangling) + len(dup) + sum(1 for r in ext["M"] if r["state"] == "本地路径失效")
-    print(f"\n致命项合计：{fatal}")
+    # 致命项：断链、重号、M 类位置失效、以及"外挂但没有归属"的条目。
+    # 最后一条是 2026-12-06 检讨后加的：允许存在外挂，等于给丢失留了合法出口。
+    unowned = [r for k in ("M", "R") for r in ext[k] if not r.get("allowed")]
+    fatal = len(dangling) + len(dup) \
+        + sum(1 for r in ext["M"] if r["state"] == "本地路径失效") \
+        + len(unowned)
+    print(f"\n致命项合计：{fatal}"
+          + (f"（其中外挂无归属 {len(unowned)} 条）" if unowned else ""))
 
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
