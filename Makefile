@@ -81,7 +81,7 @@ dao-check:
 # 静态分析：与编译告警互补的第二道网（抓越界、空指针、未用变量等）
 # 先跑道元闸门（纯 Python，跨平台可复现），再跑 cppcheck
 static-check: dao-check
-	@scripts/static_check.sh \
+	@scripts/static_check.sh --skip-dao \
 	  && echo "[PASS] static analysis clean" || { echo "[FAIL] static analysis"; exit 1; }
 
 # 一键调试：QEMU 停住等 gdb，连接后停在 main（依赖 apt 装好的 gdb-multiarch）

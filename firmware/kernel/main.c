@@ -19,6 +19,15 @@
 #define TICK_INTERVAL_MS    100U
 #define SELFTEST_PAGES      4U
 
+/*
+ * 自检里 task_create 的 arg 只是"区分标记"，从不解引用；显式经 uintptr_t 转一次，
+ * 免得静态分析把它当成跨平台指针问题（cppcheck intToPointerCast）。
+ */
+static void *arg_tag(uintptr_t tag)
+{
+    return (void *)tag;
+}
+
 static void banner(void)
 {
     hal_uart_puts("============================================\n");
@@ -560,8 +569,8 @@ static void selftest_scheduling(void)
     s_preempt_b = 0;
     s_delay_elapsed = 0;
 
-    int a = task_create(preempt_a, (void *)100, 1U, -1);
-    int b = task_create(preempt_b, (void *)200, 1U, -1);
+    int a = task_create(preempt_a, arg_tag(100), 1U, -1);
+    int b = task_create(preempt_b, arg_tag(200), 1U, -1);
     print_check("sched two tasks created: ", a >= 0 && b >= 0);
 
     task_run();
@@ -2545,8 +2554,8 @@ static void selftest_weight(void)
     task_init();
     task_adaptive_slice_set(false);
     task_boost_mode_set(TASK_BOOST_OFF);
-    int a1 = task_create(wt_probe, (void *)0, 2U, -1);
-    int b1 = task_create(wt_probe, (void *)1, 2U, -1);
+    int a1 = task_create(wt_probe, NULL, 2U, -1);
+    int b1 = task_create(wt_probe, arg_tag(1), 2U, -1);
     print_check("weight probe tasks created: ", a1 >= 0 && b1 >= 0);
     task_set_slice(a1, 4U);
     task_set_slice(b1, 4U);
@@ -2589,7 +2598,7 @@ static void selftest_weight(void)
 
     /* 段三：越界拒绝，边界值生效 */
     task_init();
-    int t3 = task_create(wt_probe, (void *)0, 2U, -1);
+    int t3 = task_create(wt_probe, NULL, 2U, -1);
     print_check("weight guard task created: ", t3 >= 0);
     bool ok0 = task_set_weight(t3, 0U);
     uint32_t after0 = task_weight_of(t3);
@@ -2616,8 +2625,8 @@ static void selftest_weight(void)
     /* 段五：自适应按配置片长求均值，不把权重比例拉平 */
     task_init();
     task_adaptive_slice_set(true);
-    int a5 = task_create(wt_adapt_probe, (void *)0, 2U, -1);
-    int b5 = task_create(wt_adapt_probe, (void *)1, 2U, -1);
+    int a5 = task_create(wt_adapt_probe, NULL, 2U, -1);
+    int b5 = task_create(wt_adapt_probe, arg_tag(1), 2U, -1);
     print_check("weight adapt tasks created: ", a5 >= 0 && b5 >= 0);
     task_set_slice(a5, 4U);
     task_set_slice(b5, 4U);

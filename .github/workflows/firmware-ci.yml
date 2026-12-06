@@ -4,6 +4,11 @@ name: firmware-ci
 # 远端 CI 只有 docs-audit 一条线——代码侧的闸门等于没有。
 # 这条流水线干两件事：① 道元闸门 D-CHECK（纯 Python，任何机器都能复现）；
 # ② cppcheck 静态分析。两条都失败即红。
+#
+# 固定 ubuntu-24.04 而不用 ubuntu-latest：首次运行（run 47648854380）就是被
+# 版本漂移打红的——新版 cppcheck 多出 intToPointerCast，把自检里 task_create
+# 的标记值 (void *)100 判成跨平台问题。镜像是浮动的，判据就会浮动；
+# 要换镜像/换 cppcheck 版本，应当是改这一行、看一次结果，而不是某天突然变红。
 
 on:
   push:
@@ -13,7 +18,7 @@ on:
 
 jobs:
   dao-and-static:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -24,6 +29,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq cppcheck
           cppcheck --version
+          python --version
       - name: 道元闸门（D-CHECK）
         run: python tools/dao/daocheck.py
       - name: 静态分析（cppcheck）
