@@ -1,0 +1,681 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+memsched.py - on-demand memory governor for the local LLM stack.
+
+Problem
+-------
+8 GB box. Doubao keeps ~1.8 GB of working set resident even when idle.
+infer_server needs 1.8 GB (1.5B) to 4.5 GB (7B). They fight.
+
+Idea
+----
+Windows keeps a process's recently touched pages in its working set. Pages that
+have not been touched are still in RAM (standby list) but are counted against
+the process. EmptyWorkingSet() pushes them out of the working set. Nothing is
+lost: the owner faults them back in lazily if it ever needs them again.
+
+So: before a model load, sweep the fat-but-idle processes (Doubao, browsers,
+editors) and hand their pages to the loader.
+
+Design rule: never touch anything that is (a) a critical system process,
+(b) a python process (that is our own stack), or (c) ourselves. Everything else
+is fair game, largest first, until the target is met.
+
+Commands
+--------
+  --status          one line: free / total / level / recommended model
+  --json            machine readable snapshot (for the console)
+  --plan            what can run right now, with headroom math
+  --ensure N        trim until N MB free, or nothing left to trim
+  --auto            trim once if below low watermark (cron friendly)
+  --watch SEC       loop forever, trim on low watermark
+  --trim NAME       trim every process whose image name matches NAME
+  --list            show candidates + working set, do nothing
+
+Exit codes: 0 ok, 2 target not reached (only for --ensure).
+"""
+
+import argparse
+import ctypes
+import json
+import os
+import subprocess
+import sys
+import time
+from ctypes import wintypes
+
+# ---------------------------------------------------------------- win32 shims
+
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+psapi = ctypes.WinDLL("psapi", use_last_error=True)
+
+PROCESS_QUERY_INFORMATION = 0x0400
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+PROCESS_SET_QUOTA = 0x0100
+PROCESS_VM_READ = 0x0010
+
+MB = 1024 * 1024
+
+
+class MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [
+        ("dwLength", wintypes.DWORD),
+        ("dwMemoryLoad", wintypes.DWORD),
+        ("ullTotalPhys", ctypes.c_ulonglong),
+        ("ullAvailPhys", ctypes.c_ulonglong),
+        ("ullTotalPageFile", ctypes.c_ulonglong),
+        ("ullAvailPageFile", ctypes.c_ulonglong),
+        ("ullTotalVirtual", ctypes.c_ulonglong),
+        ("ullAvailVirtual", ctypes.c_ulonglong),
+        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+    ]
+
+
+class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+    _fields_ = [
+        ("cb", wintypes.DWORD),
+        ("PageFaultCount", wintypes.DWORD),
+        ("PeakWorkingSetSize", ctypes.c_size_t),
+        ("WorkingSetSize", ctypes.c_size_t),
+        ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+        ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+        ("PagefileUsage", ctypes.c_size_t),
+        ("PeakPagefileUsage", ctypes.c_size_t),
+    ]
+
+
+def meminfo():
+    m = MEMORYSTATUSEX()
+    m.dwLength = ctypes.sizeof(m)
+    kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    return {
+        "total_mb": round(m.ullTotalPhys / MB),
+        "free_mb": round(m.ullAvailPhys / MB),
+        "load_pct": m.dwMemoryLoad,
+    }
+
+
+def enum_pids():
+    arr = (wintypes.DWORD * 8192)()
+    needed = wintypes.DWORD()
+    psapi.EnumProcesses(ctypes.byref(arr), ctypes.sizeof(arr), ctypes.byref(needed))
+    n = needed.value // ctypes.sizeof(wintypes.DWORD)
+    return [arr[i] for i in range(n)]
+
+
+def image_name(pid):
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not h:
+        return None
+    buf = ctypes.create_unicode_buffer(1024)
+    size = wintypes.DWORD(1024)
+    ok = kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size))
+    kernel32.CloseHandle(h)
+    return os.path.basename(buf.value) if ok else None
+
+
+def working_set(pid):
+    h = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, False, pid)
+    if not h:
+        return 0
+    pmc = PROCESS_MEMORY_COUNTERS()
+    pmc.cb = ctypes.sizeof(pmc)
+    ok = psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb)
+    kernel32.CloseHandle(h)
+    return pmc.WorkingSetSize if ok else 0
+
+
+def trim(pid):
+    h = kernel32.OpenProcess(PROCESS_SET_QUOTA | PROCESS_QUERY_INFORMATION, False, pid)
+    if not h:
+        return False
+    ok = psapi.EmptyWorkingSet(h)
+    kernel32.CloseHandle(h)
+    return bool(ok)
+
+
+# --------------------------------------------------- the part PC Manager hides
+#
+# Microsoft PC Manager's "boost" is not magic. Its Microsoft.WIC.PCManager.Utilities
+# plugin calls exactly four things, and so do we now:
+#
+#   1. EmptyWorkingSet / SetProcessWorkingSetSize   -> push working sets out
+#   2. NtSetSystemInformation(SystemMemoryListInformation, MemoryPurgeStandbyList)
+#   3. SetSystemFileCacheSize(SystemFileCacheInformation)   -> shrink file cache
+#   4. SetProcessInformation(ProcessMemoryPriority)  -> demote idle processes
+#
+# (1) alone is what this script used to do, and it bounces back: the owner faults
+# its pages in again within seconds. (4) is what stops the bounce -- the kernel
+# now knows those pages are the first to go. (2) is what actually returns physical
+# RAM to the free list, because standby pages are clean but still resident.
+#
+# (3) needs SeIncreaseQuotaPrivilege and resizes a global; it fights the OS file
+# cache and is left out on purpose. (2) needs SeProfileSingleProcessPrivilege,
+# which a normal user token does not hold -- so a scheduled task running as SYSTEM
+# is the right host for the deep pass.
+
+ntdll = ctypes.WinDLL("ntdll", use_last_error=True)
+advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+
+PROCESS_SET_INFORMATION = 0x0200
+TOKEN_ADJUST_PRIVILEGES = 0x0020
+TOKEN_QUERY = 0x0008
+SE_PRIVILEGE_ENABLED = 0x00000002
+
+SE_PROFILE_SINGLE_PROCESS = "SeProfileSingleProcessPrivilege"
+SE_INCREASE_QUOTA = "SeIncreaseQuotaPrivilege"
+
+SystemMemoryListInformation = 80
+MemoryEmptyWorkingSets = 2
+MemoryFlushModifiedList = 3
+MemoryPurgeStandbyList = 4
+MemoryPurgeLowPriorityStandbyList = 5
+
+ProcessMemoryPriority = 0
+MEMORY_PRIORITY_VERY_LOW = 1
+MEMORY_PRIORITY_LOW = 2
+MEMORY_PRIORITY_MEDIUM = 3
+MEMORY_PRIORITY_NORMAL = 5
+
+ntdll.NtSetSystemInformation.restype = ctypes.c_long
+ntdll.NtSetSystemInformation.argtypes = [wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG]
+
+
+class LUID(ctypes.Structure):
+    _fields_ = [("LowPart", wintypes.DWORD), ("HighPart", wintypes.LONG)]
+
+
+class LUID_AND_ATTRIBUTES(ctypes.Structure):
+    _fields_ = [("Luid", LUID), ("Attributes", wintypes.DWORD)]
+
+
+class TOKEN_PRIVILEGES(ctypes.Structure):
+    _fields_ = [("PrivilegeCount", wintypes.DWORD),
+                ("Privileges", LUID_AND_ATTRIBUTES * 1)]
+
+
+class MEMORY_PRIORITY_INFORMATION(ctypes.Structure):
+    _fields_ = [("MemoryPriority", wintypes.ULONG)]
+
+
+def enable_privilege(name):
+    """Turn a token privilege on. Returns True only if it actually took effect."""
+    h = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(),
+                                     TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+                                     ctypes.byref(h)):
+        return False
+    try:
+        luid = LUID()
+        if not advapi32.LookupPrivilegeValueW(None, name, ctypes.byref(luid)):
+            return False
+        tp = TOKEN_PRIVILEGES()
+        tp.PrivilegeCount = 1
+        tp.Privileges[0].Luid = luid
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED
+        if not advapi32.AdjustTokenPrivileges(h, False, ctypes.byref(tp), 0, None, None):
+            return False
+        # AdjustTokenPrivileges reports success even when nothing changed,
+        # so the only honest check is the last error.
+        return ctypes.get_last_error() == 0
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def purge_standby(mode=MemoryPurgeStandbyList):
+    """Push the standby list back to the free list.
+
+    Returns 0 on success, -1 if the privilege is missing, else the raw NTSTATUS.
+    """
+    if not enable_privilege(SE_PROFILE_SINGLE_PROCESS):
+        return -1
+    cmd = ctypes.c_int(mode)
+    st = ntdll.NtSetSystemInformation(SystemMemoryListInformation,
+                                      ctypes.byref(cmd), ctypes.sizeof(cmd))
+    st &= 0xFFFFFFFF
+    return 0 if st == 0 else st
+
+
+def set_mem_priority(pid, priority=MEMORY_PRIORITY_VERY_LOW):
+    """Tell the kernel this process's pages are the first it should evict."""
+    h = kernel32.OpenProcess(PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION,
+                             False, pid)
+    if not h:
+        return False
+    try:
+        mpi = MEMORY_PRIORITY_INFORMATION(priority)
+        return bool(kernel32.SetProcessInformation(h, ProcessMemoryPriority,
+                                                   ctypes.byref(mpi), ctypes.sizeof(mpi)))
+    finally:
+        kernel32.CloseHandle(h)
+
+
+# ---------------------------------------------------------------- policy
+
+# Never trim: touching these causes hangs, flicker or self-injury.
+SYSTEM_SAFE = {
+    "system", "registry", "memory compression", "smss.exe", "csrss.exe",
+    "wininit.exe", "winlogon.exe", "services.exe", "lsass.exe", "dwm.exe",
+    "explorer.exe", "svchost.exe", "audiodg.exe", "fontdrvhost.exe",
+    "ctfmon.exe", "sihost.exe", "taskhostw.exe", "searchhost.exe",
+    "startmenuexperiencehost.exe", "shellexperiencehost.exe", "runtimebroker.exe",
+    "securityhealthservice.exe", "spoolsv.exe", "msmpeng.exe",
+}
+
+# Our own stack -- trimming these throws away the model weights we just loaded.
+OWN_STACK = {"infer_server", "hubrouter", "tokenhub_queue"}
+
+# Fat but idle. Big win, low cost.
+TRIM_TARGETS = {
+    "doubao.exe", "doubao", "msedge.exe", "chrome.exe", "firefox.exe",
+    "code.exe", "devenv.exe", "winword.exe", "excel.exe", "powerpnt.exe",
+    "wps.exe", "et.exe", "wpp.exe", "typora.exe", "obsidian.exe",
+    "wechat.exe", "weixin.exe", "qq.exe", "dingtalk.exe", "feishu.exe",
+    "lark.exe", "potplayermini64.exe", "vlc.exe", "spotify.exe",
+    "360se.exe", "qqbrowser.exe", "sogouexplorer.exe",
+    "photoshop.exe", "illustrator.exe", "premiere pro.exe",
+    "jupyter-notebook.exe", "node.exe", "java.exe",
+}
+
+# Memory needed by each model, weights + KV at ctx 2048 + slack.
+MODEL_NEED = {
+    "1.5B-q4": 2100,
+    "3B-q4": 3400,
+    "7B-q3": 4100,
+    "7B-q4": 5000,
+}
+
+
+def level_of(free_mb):
+    if free_mb >= 4200:
+        return "L0", "7B-q4 可试"
+    if free_mb >= 2600:
+        return "L1", "3B 舒适 / 7B-q3 可试"
+    if free_mb >= 1600:
+        return "L2", "3B 贴边 / 1.5B 舒适"
+    return "L3", "只能 1.5B"
+
+
+def trim_ok(name):
+    if not name:
+        return False
+    low = name.lower()
+    if low in SYSTEM_SAFE:
+        return False
+    if low in TRIM_TARGETS:
+        return True
+    # python/node are our stack or someone's notebook -- leave alone
+    if low.startswith("python"):
+        return False
+    return False
+
+
+def scan():
+    me = os.getpid()
+    out = []
+    for pid in enum_pids():
+        if pid == me or pid in (0, 4):
+            continue
+        name = image_name(pid)
+        if not name:
+            continue
+        ws = working_set(pid)
+        if ws < 8 * MB:
+            continue
+        out.append({"pid": pid, "name": name, "ws_mb": round(ws / MB, 1),
+                    "trim": trim_ok(name)})
+    out.sort(key=lambda x: -x["ws_mb"])
+    return out
+
+
+def do_sweep(verbose=False):
+    before = meminfo()["free_mb"]
+    hit = []
+    for p in scan():
+        if not p["trim"]:
+            continue
+        if trim(p["pid"]):
+            hit.append(p["name"])
+            if verbose:
+                print("  trim %-28s pid=%-6d ws=%6.1f MB" % (p["name"], p["pid"], p["ws_mb"]))
+            time.sleep(0.02)
+    time.sleep(0.5)
+    after = meminfo()["free_mb"]
+    return before, after, hit
+
+
+def do_deep(verbose=True):
+    """Full pass, in the same order PC Manager does it.
+
+    1. demote every idle fat process to MEMORY_PRIORITY_VERY_LOW
+    2. sweep their working sets out
+    3. purge the standby list  (this is the step that returns real RAM)
+    4. sweep once more, since the purge usually exposes pages still held
+    """
+    m0 = meminfo()["free_mb"]
+
+    demoted = 0
+    for p in scan():
+        if p["trim"] and set_mem_priority(p["pid"], MEMORY_PRIORITY_VERY_LOW):
+            demoted += 1
+
+    b1, a1, hit1 = do_sweep(verbose=verbose)
+    st = purge_standby()
+    time.sleep(0.6)
+    b2, a2, hit2 = do_sweep(verbose=verbose)
+
+    after = meminfo()["free_mb"]
+    report = {
+        "free_before": m0,
+        "free_after": after,
+        "gain": after - m0,
+        "demoted": demoted,
+        "trim1_gain": a1 - b1,
+        "trim2_gain": a2 - b2,
+        "purge_status": st,
+        "procs": len(hit1) + len(hit2),
+    }
+    if verbose:
+        if st == 0:
+            pstat = "ok"
+        elif st == -1:
+            pstat = "no-privilege"
+        else:
+            pstat = hex(st)
+        print("deep: %d -> %d MB (+%d)  demoted=%d trimmed=%d purge=%s"
+              % (m0, after, report["gain"], demoted, report["procs"], pstat))
+    return report
+
+
+def ensure(target_mb, rounds=3, verbose=True, deep=True):
+    best = meminfo()["free_mb"]
+    if best >= target_mb:
+        if verbose:
+            print("already ok: free=%d MB >= target=%d MB" % (best, target_mb))
+        return True, best
+    for r in range(1, rounds + 1):
+        before = meminfo()["free_mb"]
+        if before >= target_mb:
+            return True, before
+        if verbose:
+            print("[round %d] free=%d MB, target=%d MB" % (r, before, target_mb))
+        b, a, hit = do_sweep(verbose=verbose)
+        best = a
+        if verbose:
+            print("[round %d] %d -> %d MB  (%d procs trimmed)" % (r, b, a, len(hit)))
+        if best >= target_mb:
+            return True, best
+        if a <= before + 20:
+            # Cheap trim saturated: the pages we pushed out came straight back.
+            # Escalate once to the full recipe (demote + purge standby), which
+            # changes what the kernel is allowed to keep, not just what it holds.
+            if deep and r == 1:
+                if verbose:
+                    print("[escalate] cheap trim saturated -> deep pass")
+                rep = do_deep(verbose=verbose)
+                best = rep["free_after"]
+                if best >= target_mb:
+                    return True, best
+                continue
+            if verbose:
+                print("[stop] no net gain this round, further trimming is counter-productive")
+            break
+        time.sleep(0.8)
+    return best >= target_mb, best
+
+
+# ---------------------------------------------------------------- model swap
+
+INFER_PORT = 11434
+INFER_SCRIPT = r"I:\AI\tokenhub\infer_server.py"
+INFER_LOG = r"I:\AI\logs\infer-11434.log"
+
+# tag -> (weights path, budget MB). Budget = weights + KV(ctx2048) + runtime slack.
+MODELS = {
+    "1.5b": (r"C:\AI\models\qwen2.5-1.5b-instruct-q4_k_m.gguf", 2100),
+    "3b": (r"C:\AI\models\qwen2.5-3b-instruct-q4_k_m.gguf", 3300),
+    "7b": (r"I:\AI\models\qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf", 5200),
+}
+
+
+def port_pid(port):
+    try:
+        out = subprocess.run(["netstat", "-ano", "-p", "TCP"],
+                             capture_output=True, text=True, timeout=10).stdout
+    except Exception:
+        return None
+    for line in out.splitlines():
+        if (":%d" % port) in line and "LISTEN" in line.upper():
+            parts = line.split()
+            if parts and parts[-1].isdigit():
+                return int(parts[-1])
+    return None
+
+
+def stop_pid(pid):
+    subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+    for _ in range(24):
+        time.sleep(0.25)
+        if port_pid(INFER_PORT) is None:
+            return True
+    return False
+
+
+def start_infer(model_path, threads=8, ctx=2048):
+    f = open(INFER_LOG, "ab")
+    p = subprocess.Popen(
+        [sys.executable, INFER_SCRIPT, "--model", model_path,
+         "--port", str(INFER_PORT), "--threads", str(threads), "--ctx", str(ctx)],
+        stdout=f, stderr=f, creationflags=0x00000008,
+    )
+    return p.pid
+
+
+def wait_healthy(timeout=300):
+    import urllib.request
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:%d/v1/models" % INFER_PORT, timeout=3) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(2)
+    return False
+
+
+def cmd_swap(tag):
+    if tag not in MODELS:
+        print("unknown tag; choose: " + ", ".join(MODELS))
+        return 2
+    path, need = MODELS[tag]
+    if not os.path.exists(path):
+        print("missing model file: " + path)
+        return 2
+
+    print("swap -> %s  (%s)" % (tag, os.path.basename(path)))
+    print("  step 1: unload current model on :%d" % INFER_PORT)
+    pid = port_pid(INFER_PORT)
+    if pid:
+        print("    stop pid=%d ..." % pid)
+        stop_pid(pid)
+        print("    port released: %s" % (port_pid(INFER_PORT) is None))
+    else:
+        print("    nothing listening, skip")
+
+    print("  step 2: free memory (need %d MB)" % need)
+    ok, got = ensure(need, rounds=3, verbose=True)
+    print("    free=%d MB  %s" % (got, "OK" if ok else "SHORT (will try anyway)"))
+
+    print("  step 3: load %s" % tag)
+    newpid = start_infer(path)
+    print("    pid=%d, waiting for /v1/models ..." % newpid)
+    if wait_healthy():
+        print("  RESULT OK  model=%s pid=%d" % (tag, newpid))
+        return 0
+
+    print("  RESULT FAIL  %s did not become healthy in 300s" % tag)
+    print("  rolling back to 1.5b")
+    stop_pid(newpid)
+    time.sleep(2)
+    rb = start_infer(MODELS["1.5b"][0])
+    if wait_healthy(180):
+        print("  rollback OK pid=%d" % rb)
+    else:
+        print("  rollback FAILED -- run watchdog.py --once")
+    return 2
+
+
+
+# ---------------------------------------------------------------- commands
+
+def cmd_status():
+    m = meminfo()
+    lv, hint = level_of(m["free_mb"])
+    print("free=%d MB / total=%d MB (load %d%%) level=%s -> %s"
+          % (m["free_mb"], m["total_mb"], m["load_pct"], lv, hint))
+
+
+def cmd_json():
+    m = meminfo()
+    lv, hint = level_of(m["free_mb"])
+    procs = [p for p in scan() if p["trim"]]
+    reclaim = round(sum(p["ws_mb"] for p in procs) * 0.55, 0)
+    print(json.dumps({
+        "total_mb": m["total_mb"],
+        "free_mb": m["free_mb"],
+        "load_pct": m["load_pct"],
+        "level": lv,
+        "hint": hint,
+        "reclaimable_mb": reclaim,
+        "candidates": procs[:8],
+        "models": MODEL_NEED,
+    }, ensure_ascii=False))
+
+
+def cmd_plan():
+    m = meminfo()
+    free = m["free_mb"]
+    procs = [p for p in scan() if p["trim"]]
+    reclaim = sum(p["ws_mb"] for p in procs) * 0.55
+    print("now: free=%d MB  可回收≈%d MB  合计≈%d MB" % (free, reclaim, free + reclaim))
+    print("")
+    for name, need in sorted(MODEL_NEED.items(), key=lambda x: x[1]):
+        ok_now = free >= need
+        ok_after = (free + reclaim) >= need
+        mark = "可以" if ok_now else ("腾一下可以" if ok_after else "不行")
+        print("  %-9s 需要 %5d MB   %s" % (name, need, mark))
+
+
+def cmd_list():
+    for p in scan():
+        flag = "TRIM" if p["trim"] else "keep"
+        print("  %-4s %-30s pid=%-6d %7.1f MB" % (flag, p["name"], p["pid"], p["ws_mb"]))
+
+
+def cmd_trim(name):
+    n = 0
+    for p in scan():
+        if p["name"].lower() == name.lower() or name.lower() in p["name"].lower():
+            if trim(p["pid"]):
+                print("trimmed %s pid=%d ws=%.1f MB" % (p["name"], p["pid"], p["ws_mb"]))
+                n += 1
+    print("done, %d process(es)" % n)
+
+
+def cmd_auto(low=1500):
+    m = meminfo()
+    if m["free_mb"] >= low:
+        print("skip: free=%d MB >= %d" % (m["free_mb"], low))
+        return 0
+    # Deep pass is expensive (purges file cache, costs a disk re-read later),
+    # so it only fires when we are genuinely squeezed, not merely below watermark.
+    if m["free_mb"] < low * 0.7:
+        rep = do_deep(verbose=False)
+        print("deep: %d -> %d MB (+%d) demoted=%d purge=%s"
+              % (rep["free_before"], rep["free_after"], rep["gain"],
+                 rep["demoted"], "ok" if rep["purge_status"] == 0 else rep["purge_status"]))
+        return 0
+    b, a, hit = do_sweep(verbose=False)
+    print("trim: %d -> %d MB (+%d) over %d procs" % (b, a, a - b, len(hit)))
+    return 0
+
+
+def cmd_watch(sec, low=1500):
+    print("watching every %ds, low watermark %d MB" % (sec, low))
+    while True:
+        try:
+            m = meminfo()
+            if m["free_mb"] < low:
+                b, a, hit = do_sweep()
+                print("[%s] %d -> %d MB (+%d)" % (time.strftime("%H:%M:%S"), b, a, a - b))
+            time.sleep(sec)
+        except KeyboardInterrupt:
+            return 0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--status", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--plan", action="store_true")
+    ap.add_argument("--list", action="store_true")
+    ap.add_argument("--ensure", type=int, metavar="MB")
+    ap.add_argument("--auto", action="store_true")
+    ap.add_argument("--watch", type=int, metavar="SEC")
+    ap.add_argument("--trim", metavar="NAME")
+    ap.add_argument("--swap", metavar="TAG", help="1.5b | 3b | 7b")
+    ap.add_argument("--purge", action="store_true", help="purge standby list only")
+    ap.add_argument("--prio", action="store_true", help="demote idle processes' memory priority")
+    ap.add_argument("--deep", action="store_true", help="prio + trim + purge standby")
+    ap.add_argument("--low", type=int, default=1500)
+    a = ap.parse_args()
+
+    if a.swap:
+        return cmd_swap(a.swap.lower())
+    if a.status:
+        cmd_status()
+    elif a.json:
+        cmd_json()
+    elif a.plan:
+        cmd_plan()
+    elif a.list:
+        cmd_list()
+    elif a.purge:
+        st = purge_standby()
+        m = meminfo()
+        if st == 0:
+            print("purge=ok free=%d MB" % m["free_mb"])
+        elif st == -1:
+            print("purge=no-privilege (needs SeProfileSingleProcessPrivilege, run as SYSTEM)")
+        else:
+            print("purge=fail status=0x%X free=%d MB" % (st, m["free_mb"]))
+    elif a.prio:
+        n = 0
+        for p in scan():
+            if p["trim"] and set_mem_priority(p["pid"], MEMORY_PRIORITY_VERY_LOW):
+                n += 1
+        print("demoted %d process(es) to MEMORY_PRIORITY_VERY_LOW" % n)
+    elif a.deep:
+        do_deep(verbose=True)
+    elif a.ensure is not None:
+        ok, got = ensure(a.ensure)
+        print("RESULT %s free=%d" % ("OK" if ok else "SHORT", got))
+        return 0 if ok else 2
+    elif a.auto:
+        return cmd_auto(a.low)
+    elif a.watch is not None:
+        return cmd_watch(a.watch, a.low)
+    elif a.trim:
+        cmd_trim(a.trim)
+    else:
+        ap.print_help()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

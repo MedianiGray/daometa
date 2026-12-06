@@ -108,6 +108,22 @@
 
   /* ---------- 对话 ---------- */
   #chat{display:none;flex:1 1 auto;flex-direction:column;overflow:hidden;min-height:0}
+  #mem{padding:8px 13px 9px;border-bottom:1px solid var(--ln);flex:0 0 auto}
+  #mem .mrow{display:flex;align-items:center;gap:8px}
+  #mem .mlabel{font-size:10px;color:var(--tx3);flex:0 0 auto}
+  #mem .mbar{flex:1 1 auto;height:5px;border-radius:3px;background:#2a2e34;overflow:hidden}
+  #mem .mbar>i{display:block;height:100%;width:0;border-radius:3px;
+    background:linear-gradient(90deg,#3f9a6a,#b9a13a,#c0503f);transition:width .35s}
+  #mem .mval{font-size:10px;color:var(--tx3);flex:0 0 auto;font-family:Consolas,monospace}
+  #mem .mini{font-size:10px;padding:2px 8px;border:1px solid var(--ln);background:transparent;
+    color:var(--tx2);border-radius:5px;cursor:pointer;flex:0 0 auto}
+  #mem .mini:hover{border-color:var(--pri);color:var(--tx)}
+  #mem .mhint{font-size:10px;color:var(--tx3);margin-top:5px;line-height:1.45}
+  .pbar{height:3px;background:rgba(128,128,128,.22);border-radius:2px;overflow:hidden;margin:6px 0 2px}
+  .pbar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#22c55e,#eab308,#ef4444);transition:width .25s}
+  .pbar.indet i{width:35%;animation:pslide 1.1s ease-in-out infinite}
+  @keyframes pslide{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
+  .pinfo{font-size:10px;color:var(--tx3);line-height:1.4}
   #chat.on{display:flex}
   .crow{padding:6px 12px;border-bottom:1px solid var(--line);display:flex;gap:7px;align-items:center;flex:0 0 auto}
   .crow select{
@@ -141,6 +157,15 @@
     </label>
     <span class="sub" id="sub">8400</span>
   </header>
+  <div id="mem">
+    <div class="mrow">
+      <span class="mlabel">内存</span>
+      <div class="mbar"><i id="mfill"></i></div>
+      <span class="mval" id="mval">—</span>
+      <button class="mini" id="mfree" title="把闲置进程的工作集推回备用列表">腾</button>
+    </div>
+    <div class="mhint" id="mhint"></div>
+  </div>
   <div id="list"></div>
   <div id="chat">
     <div class="crow">
@@ -275,26 +300,88 @@ async function send(){
   push("me", "我", t);
   $("#inp").value = "";
   $("#chatMsg").className = "msg info";
-  $("#chatMsg").textContent = "生成中… " + mdl;
+  $("#chatMsg").textContent = "连接中… " + mdl;
   const t0 = Date.now();
+  const MAXT = 400;
+
+  // One bubble that fills as tokens arrive. Before the first token we can only
+  // show an indeterminate sweep -- llama.cpp does not expose its prefill cursor
+  // over the OpenAI-compatible endpoint, and inventing a fake percentage would
+  // be lying to you about what the machine is doing.
+  const d = document.createElement("div");
+  d.className = "mrow ai";
+  d.innerHTML = '<div class="who">' + esc(mdl) + '</div>'
+    + '<div class="bd"></div>'
+    + '<div class="pbar indet"><i></i></div>'
+    + '<div class="pinfo">理解中…</div>';
+  $("#msgs").appendChild(d);
+  const bd = d.querySelector(".bd");
+  const bar = d.querySelector(".pbar");
+  const fill = d.querySelector(".pbar i");
+  const info = d.querySelector(".pinfo");
+  let text = "", n = 0;
+
   try{
     const res = await fetch(API + "/v1/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: mdl, messages: [{ role: "user", content: t }], max_tokens: 400, stream: false })
+      body: JSON.stringify({ model: mdl, messages: [{ role: "user", content: t }], max_tokens: MAXT, stream: true })
     });
-    const raw = await res.text();
-    let d = {}; try { d = JSON.parse(raw); } catch(e){}
-    if (!res.ok || !d.choices){
-      push("err", (d.model || mdl) + " · HTTP " + res.status, d.error ? JSON.stringify(d.error).slice(0, 300) : raw.slice(0, 300));
-      $("#chatMsg").className = "msg err";
-    } else {
-      push("ai", d.model || mdl, d.choices[0].message.content);
-      const fb = res.headers.get("x-hub-fallback");
-      $("#chatMsg").className = "msg ok";
-      $("#chatMsg").textContent = (Date.now() - t0) + "ms" + (fb ? " · 降级 " + fb : " · 直连");
+    if (!res.ok){
+      const raw = await res.text();
+      bd.textContent = "HTTP " + res.status + "  " + raw.slice(0, 240);
+      d.className = "mrow err";
+      info.textContent = "失败";
+      return;
     }
+    const ct = res.headers.get("content-type") || "";
+    if (!ct.includes("event-stream")){
+      const j = await res.json().catch(() => ({}));
+      text = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "";
+      bd.textContent = text;
+      bar.remove();
+      info.textContent = "完成（非流式）";
+      return;
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    while (true){
+      const step = await reader.read();
+      if (step.done) break;
+      buf += dec.decode(step.value, { stream: true });
+      let idx;
+      while ((idx = buf.indexOf("\n")) >= 0){
+        const line = buf.slice(0, idx).trim();
+        buf = buf.slice(idx + 1);
+        if (!line.startsWith("data:")) continue;
+        const frag = line.slice(5).trim();
+        if (!frag || frag === "[DONE]") continue;
+        let j; try { j = JSON.parse(frag); } catch(e){ continue; }
+        const delta = (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || "";
+        if (!delta) continue;
+        if (n === 0) bar.classList.remove("indet");
+        text += delta; n++;
+        bd.textContent = text;
+        $("#msgs").scrollTop = $("#msgs").scrollHeight;
+        fill.style.width = Math.min(99, Math.round(n / MAXT * 100)) + "%";
+        const el = (Date.now() - t0) / 1000;
+        info.textContent = n + " tok · " + (n / Math.max(el, .01)).toFixed(1) + " tok/s · " + el.toFixed(1) + "s";
+      }
+    }
+    const el = (Date.now() - t0) / 1000;
+    if (n === 0){
+      bar.remove();
+      info.textContent = "空回复 · " + el.toFixed(1) + "s";
+    } else {
+      fill.style.width = "100%";
+      info.textContent = n + " tok · " + (n / Math.max(el, .01)).toFixed(1) + " tok/s · 共 " + el.toFixed(1) + "s";
+    }
+    $("#chatMsg").className = "msg ok";
+    $("#chatMsg").textContent = Math.round(el * 1000) + "ms · 流式";
   }catch(e){
-    push("err", "网络", e.message);
+    if (!bd.textContent) bd.textContent = e.message;
+    d.className = "mrow err";
+    info.textContent = "中断";
     $("#chatMsg").className = "msg err";
     $("#chatMsg").textContent = "失败";
   }
@@ -405,6 +492,34 @@ if (_auto){
   }, 900);
 }
 setInterval(() => { if ($("#panel").classList.contains("open")) load(); }, 8000);
+
+/* ---- memory strip ---- */
+async function loadMem(){
+  try{
+    const r = await fetch("/api/mem");
+    const d = await r.json();
+    if (d.error){ $("#mhint").textContent = "读不到内存：" + d.error; return; }
+    const usedPct = Math.round((d.total_mb - d.free_mb) / d.total_mb * 100);
+    $("#mfill").style.width = usedPct + "%";
+    $("#mval").textContent = d.free_mb + " / " + d.total_mb;
+    let t = d.level + " · " + d.hint;
+    if (d.reclaimable_mb) t += " · 可回收≈" + Math.round(d.reclaimable_mb) + "MB";
+    $("#mhint").textContent = t;
+  }catch(e){}
+}
+$("#mfree").onclick = async () => {
+  const b = $("#mfree"); b.disabled = true; b.textContent = "…";
+  try{
+    const r = await fetch("/api/mem/trim");
+    const d = await r.json();
+    if (d.ok) b.textContent = d.free_mb ? ("剩" + d.free_mb) : "已腾";
+    else b.textContent = "失败";
+  }catch(e){ b.textContent = "失败"; }
+  await loadMem();
+  setTimeout(() => { b.disabled = false; b.textContent = "腾"; }, 1800);
+};
+loadMem();
+setInterval(loadMem, 15000);
 </script>
 </body>
 </html>

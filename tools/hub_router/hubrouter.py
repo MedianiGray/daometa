@@ -28,6 +28,7 @@ import http.client
 import json
 import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -393,6 +394,56 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _mem_view(self) -> dict:
+        """Live memory snapshot. Policy stays in memsched.py so there is one source of truth."""
+        script = r"I:\AI\tokenhub\memsched.py"
+        try:
+            out = subprocess.run([sys.executable, script, "--json"],
+                                 capture_output=True, text=True, timeout=25)
+            if out.returncode == 0 and out.stdout.strip():
+                return json.loads(out.stdout)
+            return {"error": (out.stderr or ("memsched exit %d" % out.returncode))[:300]}
+        except Exception as exc:
+            return {"error": repr(exc)[:300]}
+
+    def _mem_trim(self) -> dict:
+        """One-shot emergency trim, capped so a stuck sweep cannot hang the console."""
+        script = r"I:\AI\tokenhub\memsched.py"
+        try:
+            before = self._quick_free()
+            out = subprocess.run([sys.executable, script, "--ensure", "2400"],
+                                 capture_output=True, text=True, timeout=150)
+            free = None
+            for line in (out.stdout or "").splitlines():
+                if line.startswith("RESULT") and "free=" in line:
+                    try:
+                        free = int(line.rsplit("free=", 1)[1])
+                    except ValueError:
+                        pass
+            return {"ok": out.returncode == 0, "free_mb": free, "before_mb": before,
+                    "gained": (free - before) if (free is not None and before) else None}
+        except Exception as exc:
+            return {"ok": False, "error": repr(exc)[:200]}
+
+    @staticmethod
+    def _quick_free() -> int:
+        try:
+            import ctypes
+
+            class _M(ctypes.Structure):
+                _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                            ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                            ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                            ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                            ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+            m = _M()
+            m.dwLength = ctypes.sizeof(m)
+            ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+            return round(m.ullAvailPhys / 1048576)
+        except Exception:
+            return 0
+
     def _read_body(self) -> bytes:
         try:
             n = int(self.headers.get("Content-Length", "0") or 0)
@@ -408,6 +459,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/routes":
             self._json(200, self._routes_view())
+            return
+        if path == "/api/mem":
+            self._json(200, self._mem_view())
+            return
+        if path == "/api/mem/trim":
+            self._json(200, self._mem_trim())
             return
         if path in ("/healthz", "/health"):
             self._json(200, {
