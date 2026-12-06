@@ -5,8 +5,8 @@
     {
       "id": "M-004",
       "path": "docs/_ref/M-004-项目启动书.md",
-      "sha256": "ac4a706a2871c0dfae8f153c1373a525aac9d84394aef12a6040b327e35be8fe",
-      "chars": 2842,
+      "sha256": "b9ddf352eb4242cd5887ce8e3da8fa862ed3a7b514f4f2410b574ba5ee7aa074",
+      "chars": 3330,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
@@ -15,8 +15,8 @@
     {
       "id": "M-005",
       "path": "docs/_ref/M-005-产物总盘.md",
-      "sha256": "d8d7ed7a01b240e6d4f7df809b3255397106a6e3648e746b5f7d861a4242026c",
-      "chars": 11611,
+      "sha256": "3f8f2a640e28938715aea1e0c41beb8d3dff1e6faa5429a77d1d5519c11ef770",
+      "chars": 12208,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
@@ -25,8 +25,8 @@
     {
       "id": "M-006",
       "path": "docs/_ref/M-006-原始资料总账.md",
-      "sha256": "14406117caae757517e03bab257cbfa20138ceaf3cc4fbee4c8061477cb9d8ba",
-      "chars": 4408,
+      "sha256": "302806239a090deda92546ed998a7c10b858c05f5c7fc9b53ac0d92f3e0864e8",
+      "chars": 4893,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
@@ -35,8 +35,8 @@
     {
       "id": "M-007",
       "path": "docs/_ref/M-007-系列产物设计方案.md",
-      "sha256": "4de9cc30b5c86c56ee8504d322e0cbb891187633719e48864be249244e1f3bfb",
-      "chars": 6498,
+      "sha256": "9442427d65f84ac1fb9ab17af7b807c7ad3663dbee193a8f422a5525902cd1ae",
+      "chars": 6991,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
@@ -45,8 +45,8 @@
     {
       "id": "M-008",
       "path": "docs/_ref/M-008-文件与产物互通管理方案.md",
-      "sha256": "ddc20f723e50d0946f5c632b6d8d9957f05d943dbe92ed54392f24e964311a0a",
-      "chars": 4374,
+      "sha256": "a121c4d6644d9d5e39dafe7cb49509d26e95197cb3d6eed7eac55b2542fab81c",
+      "chars": 4927,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
@@ -55,8 +55,8 @@
     {
       "id": "R-003",
       "path": "docs/_ref/R-003-Windows-MCP 储备调研.md",
-      "sha256": "103c95f4d358b4d2f6ef02b14f72021c81f961a16e9eaea1e4810ce308d328ee",
-      "chars": 4953,
+      "sha256": "bc4c74bb09f7c0c9af19de1bc7546f8d73ad06e4c4dddb16752b95e43c00c07f",
+      "chars": 5453,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
@@ -65,8 +65,8 @@
     {
       "id": "R-004",
       "path": "docs/_ref/R-004-搞机工具箱 Web 版储备调研.md",
-      "sha256": "3b2a3a2d8f12476af97170f6adba01f6ffabbb1216637ace12767b60fbd38dce",
-      "chars": 4132,
+      "sha256": "1f8dddcd90f4d2581bd8f0a06de1df7ea36ed1effe22f5c8d0833527a9cc0023",
+      "chars": 4630,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
@@ -75,8 +75,8 @@
     {
       "id": "R-005",
       "path": "docs/_ref/R-005-马兆远讲座思想参照整理.md",
-      "sha256": "acb4b989b80b6ac973602eb49ca3ca0c2ccdf1296054333100aaa1ba2234bb42",
-      "chars": 2414,
+      "sha256": "d9577c5db9fc3622bbca6af27a20fb915f496ac83d70ba840114d2c295801e3f",
+      "chars": 2859,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
@@ -85,8 +85,8 @@
     {
       "id": "R-006",
       "path": "docs/_ref/R-006-智能体技能仓库储备调研.md",
-      "sha256": "d571d997fff32382823e675d8e16dd55996b45ad89d6b24fcea3c73ab7d89d94",
-      "chars": 4904,
+      "sha256": "3dfd7d1213d4e20033a53aa1fd1844292185a908897687ba373ced5176bbd7bf",
+      "chars": 5390,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"
@@ -95,8 +95,8 @@
     {
       "id": "R-007",
       "path": "docs/_ref/R-007-本地模型与 Agent 部署储备调研.md",
-      "sha256": "87e7c0d2a67a2de6584ecacf0d7b50d1fb8c7ebba3ecf00999c1217635fb822c",
-      "chars": 5586,
+      "sha256": "300373331a9aef1d6482d8fc972d1a7ce7af1c3152133b53e060796416cf3a18",
+      "chars": 6098,
       "paragraphs": null,
       "origin": {
         "note": "存量文件，2026-12-06 首次纳入指纹；其是否为全文未在本次核对"

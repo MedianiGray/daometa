@@ -1,0 +1,15 @@
+{
+  "note": "docs/_ref 下 10 份飞书 docx 镜像的源。R-009 不在其中：它不是飞书文档，正文由用户重发原话落盘，无 XML 可取。",
+  "entries": [
+    { "id": "M-004", "name": "项目启动书", "token": "M2FId2RrLoSs1hxXl6mcdqemnis", "file": "docs/_ref/M-004-项目启动书.md" },
+    { "id": "M-005", "name": "产物总盘", "token": "YmMNdwBLYo5aGHxBiVLcsMOdn5b", "file": "docs/_ref/M-005-产物总盘.md" },
+    { "id": "M-006", "name": "原始资料总账", "token": "X5LXd7Yy0ofK65xWfylcCgZynue", "file": "docs/_ref/M-006-原始资料总账.md" },
+    { "id": "M-007", "name": "系列产物设计方案", "token": "YgPLdojeWoJ3P4xCYoRch26VnIc", "file": "docs/_ref/M-007-系列产物设计方案.md" },
+    { "id": "M-008", "name": "文件与产物互通管理方案", "token": "AfEtdTvP9o89t1xuES0cISLAnOc", "file": "docs/_ref/M-008-文件与产物互通管理方案.md" },
+    { "id": "R-003", "name": "Windows-MCP 储备调研", "token": "Qgt2dCea5okuNOxLFoqczi4vnLe", "file": "docs/_ref/R-003-Windows-MCP 储备调研.md" },
+    { "id": "R-004", "name": "搞机工具箱 Web 版储备调研", "token": "HwPFdnOo8oIH8hxTB5fc5SLgnTc", "file": "docs/_ref/R-004-搞机工具箱 Web 版储备调研.md" },
+    { "id": "R-005", "name": "马兆远讲座思想参照整理", "token": "AoGcdkjNuoitScxkrQWcoOO3n0e", "file": "docs/_ref/R-005-马兆远讲座思想参照整理.md" },
+    { "id": "R-006", "name": "智能体技能仓库储备调研", "token": "IWf4doGawogwHaxwFtecmdiknih", "file": "docs/_ref/R-006-智能体技能仓库储备调研.md" },
+    { "id": "R-007", "name": "本地模型与 Agent 部署储备调研", "token": "Eh2GdDbJYouMb2xo1lKcjxYancb", "file": "docs/_ref/R-007-本地模型与 Agent 部署储备调研.md" }
+  ]
+}

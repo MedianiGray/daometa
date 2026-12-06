@@ -12,6 +12,7 @@
 5. **抓不回来的，就地判死**。云盘也没有、只活在对话里的，不许留着"以后再补"的模糊状态；在 `docs/70` 标清"正文已丢失"，并在 `docs/116` 里给出替代依据或作废结论。
 6. **每一份正文都要进指纹清单**。本目录下任何 `.md`（`README.md` 与 `_manifest.json` 除外）都必须有一条 `_manifest.json` 记录（sha256 + 字数 + 原件来源）。`docs_audit.py` 双向查：清单里的必须原样在，台账指向本目录的必须在清单里，任一不满足即致命、提交被拦（远端 GitHub Actions 同跑一遍，本地 `--strict` 之外的第二层）。改正文就得同时改清单里的哈希——**改不是禁止，不申报才是禁止**。
 7. **结构要还原，不许只留文字流**。从 docx 抽正文时，标题按 Word 样式还原层级、表格按 `w:tr`/`w:tc` 还原 md 表、`mc:Fallback` 副本要剥、Word 自动目录不收（它是标题索引不是原文）。抽完做两道校验：段落级逐字比对 + 全文 `w:t` 总量比对（绕开段落切分，防"整类段落被丢"）。做法与实测见 `docs/120` 第七节。
+8. **在线 docx 走 XML，不走 markdown 导出**。`lark-cli docs +fetch --doc-format xml` 才有 `<h*>`/`<table>` 的层级与表体；`drive +export --file-extension markdown` 会把标题压成一级、分隔写成 `|-|-|-|`、正文残留 `<title>`/`</callout>` 字面量；`--file-extension docx` 解出来的段落样式只剩一种（实测 M-004：31 块仅 7 块 `style=1`），层级在导出那步就丢了。还原器 `tools/audit/ref_restore.py`，批量入口 `tools/audit/ref_refresh.py`，校验口径见 `docs/124` 第四节。
 
 ## 当前副本（2026-12-06：首次抓取 + 旧底本入仓）
 
@@ -34,7 +35,7 @@
 
 （R-012 与 R-005 指同一份正文，清单里按路径只记一条。）
 
-导出方式两种：在线 docx 走 `lark-cli drive +export --file-extension markdown`，正文完整、版式丢失（表格转 md 表、图片不带二进制）；**文件型 docx / 压缩包**走 `drive +download` 后用 `zipfile` 解 `word/document.xml`——第一版按 `</w:p>` 切段（表格拍平、标题丢失，已废弃），第二版用 ElementTree 按 `w:p`/`w:tbl` 走并还原标题与表格，见规矩 7。需要原版式时按上表 token 回源开原件。
+导出方式按源分三种：**飞书在线 docx** 走 `lark-cli docs +fetch --doc-format xml` + `tools/audit/ref_refresh.py` 还原（2026-12-06 已把 M-004～M-008、R-003～R-007 共 10 份全部重抽一遍，标题层级与表格骨架都保住了）；**文件型 docx / 压缩包**走 `drive +download` 后用 `zipfile` 解 `word/document.xml`——第一版按 `</w:p>` 切段（表格拍平、标题丢失，已废弃），第二版用 ElementTree 按 `w:p`/`w:tbl` 走并还原标题与表格，见规矩 7；**对话原文**（R-009）由用户重发落盘，没有 XML 可取。需要原版式时按上表 token 回源开原件。
 
 ## 复跑
 
