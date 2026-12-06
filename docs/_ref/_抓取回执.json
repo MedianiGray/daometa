@@ -1,0 +1,232 @@
+[
+  {
+    "id": "M-004",
+    "name": "项目启动书",
+    "query": "大道元灵 项目启动书",
+    "candidates": [
+      {
+        "title": "大道元灵 · 项目启动书",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/M2FId2RrLoSs1hxXl6mcdqemnis"
+      }
+    ],
+    "picked": {
+      "title": "大道元灵 · 项目启动书",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/M2FId2RrLoSs1hxXl6mcdqemnis"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": "er\",\n  \"data\": {\n    \"doc_type\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"M-004-项目启动书.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\M-004-项目启动书.md\",\n    \"size_bytes\": 6683,\n    \"token\": \"M2FId2RrLoSs1hxXl6mcdqemnis\"\n  }\n}\n",
+      "err": ""
+    }
+  },
+  {
+    "id": "M-005",
+    "name": "产物总盘",
+    "query": "产物总盘",
+    "candidates": [
+      {
+        "title": "大道元灵 · 产物总盘 v2",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/YmMNdwBLYo5aGHxBiVLcsMOdn5b"
+      }
+    ],
+    "picked": {
+      "title": "大道元灵 · 产物总盘 v2",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/YmMNdwBLYo5aGHxBiVLcsMOdn5b"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": "ser\",\n  \"data\": {\n    \"doc_type\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"M-005-产物总盘.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\M-005-产物总盘.md\",\n    \"size_bytes\": 24671,\n    \"token\": \"YmMNdwBLYo5aGHxBiVLcsMOdn5b\"\n  }\n}\n",
+      "err": ""
+    }
+  },
+  {
+    "id": "M-006",
+    "name": "原始资料总账",
+    "query": "原始资料总账",
+    "candidates": [
+      {
+        "title": "大道元灵 · 原始资料总账",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/X5LXd7Yy0ofK65xWfylcCgZynue"
+      }
+    ],
+    "picked": {
+      "title": "大道元灵 · 原始资料总账",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/X5LXd7Yy0ofK65xWfylcCgZynue"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": "\",\n  \"data\": {\n    \"doc_type\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"M-006-原始资料总账.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\M-006-原始资料总账.md\",\n    \"size_bytes\": 9104,\n    \"token\": \"X5LXd7Yy0ofK65xWfylcCgZynue\"\n  }\n}\n",
+      "err": ""
+    }
+  },
+  {
+    "id": "M-007",
+    "name": "系列产物设计方案",
+    "query": "系列产物设计方案",
+    "candidates": [
+      {
+        "title": "大道元灵 · 系列产物设计方案（三线分类与归位）· 2026-12-02",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/YgPLdojeWoJ3P4xCYoRch26VnIc"
+      }
+    ],
+    "picked": {
+      "title": "大道元灵 · 系列产物设计方案（三线分类与归位）· 2026-12-02",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/YgPLdojeWoJ3P4xCYoRch26VnIc"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": "\"data\": {\n    \"doc_type\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"M-007-系列产物设计方案.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\M-007-系列产物设计方案.md\",\n    \"size_bytes\": 13034,\n    \"token\": \"YgPLdojeWoJ3P4xCYoRch26VnIc\"\n  }\n}\n",
+      "err": ""
+    }
+  },
+  {
+    "id": "M-008",
+    "name": "文件与产物互通管理方案",
+    "query": "文件与产物互通管理方案",
+    "candidates": [
+      {
+        "title": "大道元灵 · 文件与产物互通管理方案（本地 / 云端 / 对话模式 + 里程碑核心文件）· 2026-12-02",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/AfEtdTvP9o89t1xuES0cISLAnOc"
+      }
+    ],
+    "picked": {
+      "title": "大道元灵 · 文件与产物互通管理方案（本地 / 云端 / 对话模式 + 里程碑核心文件）· 2026-12-02",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/AfEtdTvP9o89t1xuES0cISLAnOc"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": ": {\n    \"doc_type\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"M-008-文件与产物互通管理方案.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\M-008-文件与产物互通管理方案.md\",\n    \"size_bytes\": 10133,\n    \"token\": \"AfEtdTvP9o89t1xuES0cISLAnOc\"\n  }\n}\n",
+      "err": ""
+    }
+  },
+  {
+    "id": "R-003",
+    "name": "Windows-MCP 储备调研",
+    "query": "Windows-MCP",
+    "candidates": [
+      {
+        "title": "Windows-MCP 储备调研 · 2026-12-02（硅元线参照）",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/Qgt2dCea5okuNOxLFoqczi4vnLe"
+      }
+    ],
+    "picked": {
+      "title": "Windows-MCP 储备调研 · 2026-12-02（硅元线参照）",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/Qgt2dCea5okuNOxLFoqczi4vnLe"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": "doc_type\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"R-003-Windows-MCP 储备调研.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\R-003-Windows-MCP 储备调研.md\",\n    \"size_bytes\": 9677,\n    \"token\": \"Qgt2dCea5okuNOxLFoqczi4vnLe\"\n  }\n}\n",
+      "err": ""
+    }
+  },
+  {
+    "id": "R-004",
+    "name": "搞机工具箱 Web 版储备调研",
+    "query": "搞机工具箱",
+    "candidates": [
+      {
+        "title": "搞机工具箱 Web 版储备调研 · 2026-12-03（硅元线参照）",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/HwPFdnOo8oIH8hxTB5fc5SLgnTc"
+      }
+    ],
+    "picked": {
+      "title": "搞机工具箱 Web 版储备调研 · 2026-12-03（硅元线参照）",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/HwPFdnOo8oIH8hxTB5fc5SLgnTc"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": " \"doc_type\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"R-004-搞机工具箱 Web 版储备调研.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\R-004-搞机工具箱 Web 版储备调研.md\",\n    \"size_bytes\": 8426,\n    \"token\": \"HwPFdnOo8oIH8hxTB5fc5SLgnTc\"\n  }\n}\n",
+      "err": ""
+    }
+  },
+  {
+    "id": "R-005",
+    "name": "马兆远讲座思想参照整理",
+    "query": "马兆远",
+    "candidates": [
+      {
+        "title": "思想参照 · 马兆远讲座《人生必修课——揭秘世界的底层逻辑》整理 · 2026-12-03",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/AoGcdkjNuoitScxkrQWcoOO3n0e"
+      }
+    ],
+    "picked": {
+      "title": "思想参照 · 马兆远讲座《人生必修课——揭秘世界的底层逻辑》整理 · 2026-12-03",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/AoGcdkjNuoitScxkrQWcoOO3n0e"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": "\": {\n    \"doc_type\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"R-005-马兆远讲座思想参照整理.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\R-005-马兆远讲座思想参照整理.md\",\n    \"size_bytes\": 6186,\n    \"token\": \"AoGcdkjNuoitScxkrQWcoOO3n0e\"\n  }\n}\n",
+      "err": ""
+    }
+  },
+  {
+    "id": "R-006",
+    "name": "智能体技能仓库储备调研",
+    "query": "智能体技能仓库",
+    "candidates": [
+      {
+        "title": "智能体技能仓库储备调研 · 2026-12-03（anthropics/skills 与 agentic-awesome-skills）· 硅元线参照",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/IWf4doGawogwHaxwFtecmdiknih"
+      }
+    ],
+    "picked": {
+      "title": "智能体技能仓库储备调研 · 2026-12-03（anthropics/skills 与 agentic-awesome-skills）· 硅元线参照",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/IWf4doGawogwHaxwFtecmdiknih"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": "\": {\n    \"doc_type\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"R-006-智能体技能仓库储备调研.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\R-006-智能体技能仓库储备调研.md\",\n    \"size_bytes\": 8989,\n    \"token\": \"IWf4doGawogwHaxwFtecmdiknih\"\n  }\n}\n",
+      "err": ""
+    }
+  },
+  {
+    "id": "R-007",
+    "name": "本地模型与 Agent 部署储备调研",
+    "query": "本地模型 Agent 部署",
+    "candidates": [
+      {
+        "title": "本地模型与 Agent 部署储备调研 · 2026-12-03（CLI-Anything、Ollama、Hermes、PI、OpenJarvis、NemoClaw）· 硅元线参...",
+        "type": "DOCX",
+        "url": "https://my.feishu.cn/docx/Eh2GdDbJYouMb2xo1lKcjxYancb"
+      }
+    ],
+    "picked": {
+      "title": "本地模型与 Agent 部署储备调研 · 2026-12-03（CLI-Anything、Ollama、Hermes、PI、OpenJarvis、NemoClaw）· 硅元线参...",
+      "type": "DOCX",
+      "url": "https://my.feishu.cn/docx/Eh2GdDbJYouMb2xo1lKcjxYancb"
+    },
+    "error": "",
+    "exported": {
+      "ok": true,
+      "out": "ype\": \"docx\",\n    \"file_extension\": \"markdown\",\n    \"file_name\": \"R-007-本地模型与 Agent 部署储备调研.md\",\n    \"saved_path\": \"I:\\\\UserData\\\\35342\\\\Doubao\\\\chats\\\\2026-11-29\\\\new-chat-1\\\\daometa\\\\docs\\\\_ref\\\\R-007-本地模型与 Agent 部署储备调研.md\",\n    \"size_bytes\": 10047,\n    \"token\": \"Eh2GdDbJYouMb2xo1lKcjxYancb\"\n  }\n}\n",
+      "err": ""
+    }
+  }
+]
