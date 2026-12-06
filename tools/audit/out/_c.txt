@@ -1,0 +1,21 @@
+# docs 全量体检  120 篇 / 735,198 字
+- 引用命中：956
+- 断链与名字不符：0
+- 重号：0 
+- 短于 400 字：0 
+- 落不到本地（M，0 条）：
+- 落不到本地（R，2 条）：
+    ~ R-008  未取得     已归属  思想参照 · 原神世界观的哲学解读（大他者退场与共识秩序）
+    ~ R-020  未取得     已归属  三门微认证课的课程章节与实验手册
+- 无任何引用的孤儿：0
+
+致命项合计：0
+[main 681245b]  docs: 1.65.2 缺口收口——118 任务书总索引（孤儿24→0）+ claim_audit 凭证核验（双模式）+ 历史条目回填62条commit
+ 12 files changed, 1095 insertions(+), 47 deletions(-)
+ create mode 100644 "docs/118-\344\273\273\345\212\241\344\271\246\346\200\273\347\264\242\345\274\225.md"
+ create mode 100644 tools/audit/claim_audit.py
+ create mode 100644 tools/audit/out/claims.json
+ create mode 100644 tools/audit/out/claims.txt
+ create mode 100644 tools/audit/out/log_claims.json
+ create mode 100644 tools/audit/out/logclaims.txt
+681245b  docs: 1.65.2 缺口收口——118 任务书总索引（孤儿24→0）+ claim_audit 凭证核验（双模式）+ 历史条目回填62条commit
