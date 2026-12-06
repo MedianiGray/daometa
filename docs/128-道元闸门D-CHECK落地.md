@@ -66,7 +66,7 @@ make static-check                     # 先道元闸门，再 cppcheck
 接入点两处：
 
 1. `Makefile`：新增 `PYTHON ?= python3` 与 `dao-check` 目标；`static-check: dao-check`，即原有静态分析入口自动带上闸门。
-2. `scripts/static_check.sh`：在 `exec cppcheck` 之前插一段，`python3` 不在则回退 `python`。这样即便有人绕过 make 直接调脚本，也不会漏。
+2. `scripts/static_check.sh`：在 `exec cppcheck` 之前插一段，`python3` 不在则回退 `python`。这样即便有人绕过 make 直接调脚本，也不会漏；make 那条路径已先跑过 `dao-check`，故传 `--skip-dao`，同一份报告不打两遍（首跑时确实打了两遍，日志里可见）。
 
 ---
 
@@ -79,6 +79,26 @@ make static-check                     # 先道元闸门，再 cppcheck
 - 不装 RISC-V 工具链：`static-check` 不需要交叉编译器，装了是浪费 3 分钟
 
 这一条的价值不在"多跑一次"，在于：**换台机器 clone 下来，闸门照样在**。本机钩子会丢（`.git/hooks` 不入库），CI 不会。
+
+### 5.1 首次运行：红了，而且红得有价值
+
+`20f157c` 首次触发，`firmware-ci` **failure**，道元闸门全绿、cppcheck 那步红，四条：
+
+```
+firmware/kernel/main.c:563:36: portability: Casting non-zero decimal integer literal to pointer. [intToPointerCast]
+    int a = task_create(preempt_a, (void *)100, 1U, -1);
+firmware/kernel/main.c:564 / 2549 / 2620 同类
+```
+
+原因不是代码错，是**判据漂移**：本机（Linux 开发机）那版 cppcheck 没有 `intToPointerCast`，GitHub 的 `ubuntu-24.04` 上是 **Cppcheck 2.13.0**，多出这条 portability 检查。自检里 `task_create` 的 arg 本来就是"区分标记"（100 / 200 / 1），从不解引用，被当成跨平台指针问题属于误报。
+
+处理方式是**改代码而不是关规则**：
+
+1. `main.c` 加一个 12 行的 `arg_tag(uintptr_t)`，把"标记值转指针"这件事收成一处，并在注释里写明它不是真指针；四处 `(void *)100/200/1` 改为 `arg_tag(...)`，三处 `(void *)0` 直接写 `NULL`。
+2. CI 的 `runs-on` 从 `ubuntu-latest` 改成 **`ubuntu-24.04` 固定**。镜像浮动，判据就浮动；要换版本应当是改这一行、看一次结果，而不是某天突然变红。
+3. `cppcheck --version` 与 `python --version` 留在安装步里，下次再红，第一眼就知道是哪个版本。
+
+`0bb96b8` 重跑：`[PASS] dao check` → `[PASS] static analysis clean`，`firmware-ci` success（run 47649209266）。**本机从没跑过的这条线，第一次替我们抓到了真东西**——尽管抓的是误报，但它证明了闸门在别人机器上确实会响。
 
 ---
 
@@ -96,3 +116,4 @@ make static-check                     # 先道元闸门，再 cppcheck
 1. **R6 断言与模块对应**：现在 R5 只数总数，判不了"某个模块的断言被整条删掉"。做法是把 `[PASS]` 文本与模块名建映射表，缺一条即 FAIL。
 2. **R7 能力校验路径不可绕过**：A 书第 1434 行"内核确保验证路径不可绕过"。可机械判的形态是：所有 `dev_*` 访问入口必须以 `cap` 句柄为参数（现在的 `dev_access` 已如此），实现成"缺少 cap 参数的公开访问函数即 FAIL"。
 3. **R4 升 FAIL**：等非自检函数出现超限、且确认粗解析无误差后再升。
+4. **判据写进库**：这次栽在「工具版本」，不是「代码质量」。凡入库的闸门，都该把工具版本固定下来（镜像固定 / 版本号写进 CI），否则绿与红取决于跑在哪台机器上——那就不是闸门。
