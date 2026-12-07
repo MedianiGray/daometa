@@ -65,12 +65,14 @@ key 随便填（8400 不校验），脚本默认写 `hub-local-8400`。
 
 脚本会**合并**而不是覆盖：文件里原有的其它键保留，同名键用新值；改动前留 `.bak-<时间戳>`。
 
-## 四条要注意的
+## 五条要注意的
 
 1. **模型 id 必须带路由前缀**。`ark/doubao-seed-2-1-turbo-260628` 才是方舟那条腿；写成裸 `doubao-seed-2-1-turbo-260628` 会落到网关默认路由 `local`，由本机 1.5B 回答。
 2. **launcher 会自己装一份 dsh**（`npm i -g @deepseek-ai/dsh@0.2.1-rc.5`），跑在私有 `DSH_HOME` 里，跟桌面端 Harness（rc.3，`~/.dsh`）互不干扰；`~/.dsh/cordis.patch.yml` 对它无效，env 文件才是唯一开关。
 3. **网页端（workspace.openagents.org）的云端 agent 改不了**：Yumi 之类跑在 OpenAgents 那边，`127.0.0.1:8400` 对它没有意义。网页端能用到 8400 的前提，是同一工作空间里连上的是**本机 agent**。
 4. **网关要先起**：`powershell -File I:\AI\tokenhub\start-ai.ps1`（本机没有 `hub.ps1`）。`/v1/models` 已放行，launcher 的模型下拉能正常读。
+5. **“连上了”有两个意思，别混**。`/status` 的 `node.connected` 才是**这台电脑加入了工作空间**；`/agents` 里 `health.auth_mode=api_key` + `auth_status=ready` 只表示**这具 agent 有 key 能说话**，跟账号登录、工作空间没有任何关系。而且电脑加入工作空间后 agent 也不会自动跟着进去——`/agents` 的 `network` 字段为空、daemon 日志写 `running (local only, no workspace connected)`，这时网页端发的消息没有任何人读。补一刀：`POST /agents/connect {"name","workspace"}`。
+
 
 ## 不点 UI 也能配：客户端自带控制服务
 
@@ -102,4 +104,23 @@ powershell -NoProfile -ExecutionPolicy Bypass -File verify_openagents_8400.ps1
 - `I:\AI\logs\usage.jsonl` 新条目里 `client` 出现 `deepseek-harness/`，`route=ark`；
 - launcher 里该 agent 显示"已配置"（env 文件里有 key），发一句话能回。
 
-本目录三个脚本的分工：`apply_openagents_env.py` 是跨平台参考实现（含幂等与保留未知键，云上实跑过），`seed_openagents_8400.ps1` 是同一逻辑的 Windows 版本，`verify_openagents_8400.ps1` 负责端到端复验。真机验收记录见 `docs/151`。
+本目录四个脚本的分工：`apply_openagents_env.py` 是跨平台参考实现（含幂等与保留未知键，云上实跑过），`seed_openagents_8400.ps1` 是同一逻辑的 Windows 版本，`verify_openagents_8400.ps1` 负责“这具 agent 打得到 8400”的复验，`check_openagents_workspace.ps1` 负责“网页端发消息这具 agent 真能回”的复验。真机验收记录见 `docs/151`、`docs/153`。
+
+## 网页端闭环复验
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File check_openagents_workspace.ps1
+```
+
+四组断言：`/status` 已连工作空间 → agent 的 `network` 等于工作空间 slug（不等就先自己 `POST /agents/connect` 再判）→ 往工作空间发一条带随机 nonce 的探针并等 agent 用 `in_reply_to` 回它 → 账本新增行全部 `status=200` 且 **没有一行 `route=local`**。
+
+为什么最后一条必须是断言：网关把裸模型名降级到本地 1.5B 时照样回 200，只看状态码会把“本机小模型接话”当成“云端模型答对了”。实测通过时输出：
+
+```
+[ok]   node connected: workspace=My Workspace slug=4bc6c133
+[ok]   agent deepseek-hub joined workspace (network=4bc6c133, state=running)
+[ok]   agent replied: "pong probe-055102-812" (sender=deepseek-hub)
+[ok]   all new rows route in {ark}, status 200 (no silent local downgrade)
+RESULT: PASS (4 groups: status, agent-joined, round-trip, ledger)
+```
+
