@@ -88,6 +88,8 @@ env: DEEPSEEK_API_KEY=hub-local-8400
 - **裸模型 id**：`/v1/models` 聚合上游原始 id，UI 里若手填不带 `ark/` 前缀的裸 id，`match_route` 会落到 `default_route=local`。要用 `ark/doubao-seed-2-1-turbo-260628` 这种带前缀的。
 - **`dsh.cmd` shim 的有无**：`health.binary` 报 `…\node_modules\.bin\dsh.cmd`，但 `daemon.log` 里 launcher 实际用的是包入口 `…\@deepseek-ai\dsh\lib\bin.js`。两者都通，别被 `.cmd` 的存在误导去重复装。
 - **`computer_use` 通道**：本机 `cu` 调用偶发 `already_starting`，根因是一个残留的 `gac_runtime.runner` 进程（`python -m gac_runtime.runner <b64>`）挂着不退，杀掉即恢复。这一轮 UI 取证因此改用 `GET /screenshot`。
+- **窗口不会自己抢焦点**：`POST /window {action:"show"}` 只保证窗口可见（`windowOpen=true`），不抢前台；被 QQ 等全屏窗压住时，主窗就"看不见但在"。上位办法是先 `hide` 再 `show`，仍不抢焦点时按一次 Alt+Tab。要确认它到底在哪，用 Win32 `EnumWindows + GetWindowRect` 读矩形，比截图快。
+- **渲染层与屏幕层要分开看**：`GET /screenshot` 抓的是 renderer 的画面，被遮挡也照样是对的——这一轮界面状态就是靠它确认的（`此电脑 › 连接智能体`，`deepseek-hub` 在列、模型 `ark/doubao-seed-2-1-tur…`、认证 `API 密钥`、状态"未连接工作区"、左下角"1 个智能体运行中 v1.1.19"）。
 
 ## 七、落地物与复验
 
