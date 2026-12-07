@@ -434,9 +434,12 @@ INFER_SCRIPT = r"I:\AI\tokenhub\infer_server.py"
 INFER_LOG = r"I:\AI\logs\infer-11434.log"
 
 # tag -> (weights path, budget MB). Budget = weights + KV(ctx2048) + runtime slack.
+# 1.5b 留在 SSD（C:）：它是常驻热模型，冷启动快慢直接体现在壳里第一条回答上。
+# 3b 指 I 盘：2026-12-07 核对 SHA256 与 C 盘那份完全相同，删掉 C 盘的重复份省 2007 MB；
+# 该档要 3300 MB 才起（当前 free ≈ 2.9 GB），本来就起不来，搬去 HDD 不影响现有行为。
 MODELS = {
     "1.5b": (r"C:\AI\models\qwen2.5-1.5b-instruct-q4_k_m.gguf", 2100),
-    "3b": (r"C:\AI\models\qwen2.5-3b-instruct-q4_k_m.gguf", 3300),
+    "3b": (r"I:\AI\models\qwen2.5-3b-instruct-q4_k_m.gguf", 3300),
     "7b": (r"I:\AI\models\qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf", 5200),
 }
 
