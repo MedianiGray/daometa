@@ -99,3 +99,5 @@ pid=21472 hwnd=1574480 vis=False icon=False rect=26,26,1178,624
 - `tools/harness/start_harness.cmd`（改：启动后调用 focus）
 - `I:\AI\logs\usage.jsonl`（证据：20:33 两条 harness 记录）
 - 截图：`%TEMP%\ps_shot.jpg`（桌面端界面，含两个会话与 6.4K tok 标记）
+
+**提交凭证**：`549b9d4`（本文件与 `focus_harness.ps1`、`check_harness.ps1`、`start_harness.cmd` 改动、版本日志 1.66.24 同批入库）
