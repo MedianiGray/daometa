@@ -602,6 +602,26 @@ def _need_fallback(status: int) -> bool:
     return status in (401, 402, 403, 404, 429) or status >= 500
 
 
+def _utf8_content_type(raw: str, fallback: str = "application/json; charset=utf-8") -> str:
+    """归一化透传的 Content-Type，保证 JSON 与 SSE 都带 charset=utf-8。
+
+    为什么必须有：上游不一定给 charset。OpenRouter 的 /chat/completions 只回
+    "application/json"，PowerShell 5.1 的 Invoke-RestMethod 在缺 charset 时按
+    ISO-8859-1 解码，中文就整段变成 "ç©ç..." 的乱码；浏览器与 JS 客户端默认按 UTF-8
+    处理所以看不出来，于是这个问题只在自己的脚本里暴露，容易误判成"这家模型不支持中文"。
+    JSON 本来就只有 UTF-8 一种编码（RFC 8259 §8.1），统一补上不会改变语义。
+    """
+    ct = (raw or "").strip()
+    if not ct:
+        return fallback
+    low = ct.lower()
+    if low.startswith("application/json") or low.startswith("text/json"):
+        return "application/json; charset=utf-8"
+    if low.startswith("text/event-stream"):
+        return "text/event-stream; charset=utf-8"
+    return ct
+
+
 def _rebind_body(raw: bytes, route: dict) -> bytes:
     """降级换路由时，把请求体里的 model 换成新路由的模型名。
 
@@ -1373,7 +1393,7 @@ class Handler(BaseHTTPRequestHandler):
             record(use_model, pt, ct, latency, False, client, route["name"], status)
 
             self.send_response(status)
-            self.send_header("Content-Type", resp.getheader("Content-Type", "application/json; charset=utf-8"))
+            self.send_header("Content-Type", _utf8_content_type(resp.getheader("Content-Type"), "application/json; charset=utf-8"))
             self.send_header("Content-Length", str(len(payload)))
             if len(tried) > 1:
                 self.send_header("x-hub-fallback", "->".join(tried))
@@ -1409,14 +1429,14 @@ class Handler(BaseHTTPRequestHandler):
                     return
             record(model, 0, 0, int((time.time() - started) * 1000), True, client, route["name"], status)
             self.send_response(status)
-            self.send_header("Content-Type", resp.getheader("Content-Type", "application/json"))
+            self.send_header("Content-Type", _utf8_content_type(resp.getheader("Content-Type"), "application/json; charset=utf-8"))
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
             return
 
         self.send_response(status)
-        self.send_header("Content-Type", resp.getheader("Content-Type", "text/event-stream; charset=utf-8"))
+        self.send_header("Content-Type", _utf8_content_type(resp.getheader("Content-Type"), "text/event-stream; charset=utf-8"))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Transfer-Encoding", "chunked")
         if len(tried) > 1:
@@ -1496,7 +1516,7 @@ class Handler(BaseHTTPRequestHandler):
 
         status = resp.status
         self.send_response(status)
-        self.send_header("Content-Type", resp.getheader("Content-Type", "text/event-stream; charset=utf-8"))
+        self.send_header("Content-Type", _utf8_content_type(resp.getheader("Content-Type"), "text/event-stream; charset=utf-8"))
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Transfer-Encoding", "chunked")
         self.send_header("x-hub-fallback", "->".join(tried))
