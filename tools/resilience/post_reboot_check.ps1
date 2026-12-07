@@ -59,6 +59,42 @@ try {
     Line ("mem free/total=" + $m.free_mb + "/" + $m.total_mb + " level=" + $m.level)
 } catch { Line "mem FAILED" }
 
+Line ""
+Line "== scheduled tasks =="
+foreach ($tn in "daometa-watchdog", "daometa-memsched") {
+    $t = Get-ScheduledTask -TaskName $tn -ErrorAction SilentlyContinue
+    if ($null -eq $t) { Line ("  " + $tn + " MISSING"); continue }
+    $i = Get-ScheduledTaskInfo -TaskName $tn -ErrorAction SilentlyContinue
+    Line ("  " + $tn + " state=" + $t.State + " lastResult=" + $i.LastTaskResult + " next=" + $i.NextRunTime)
+}
+
+Line ""
+Line "== keys =="
+$kf = "I:\AI\config\keys.env"
+if (Test-Path $kf) {
+    $set = 0; $blank = 0
+    foreach ($ln in (Get-Content $kf -Encoding UTF8)) {
+        if ($ln -match "^\s*#" -or $ln.Trim() -eq "") { continue }
+        if ($ln -match "^\s*([A-Z0-9_]+)\s*=\s*(\S+)") { $set++ } else { $blank++ }
+    }
+    Line ("  keys.env set=" + $set + " blank=" + $blank)
+} else { Line "  keys.env MISSING" }
+
+Line ""
+Line "== fs roots =="
+try {
+    $f = Invoke-RestMethod "$Hub/api/fs?path=" -TimeoutSec 8
+    foreach ($x in $f.roots) { Line ("  root " + $x) }
+} catch { Line ("api/fs FAILED -> " + $_.Exception.Message) }
+
+Line ""
+Line "== backups =="
+$bd = "C:\Users\35342\Documents\daometa-backup"
+if (Test-Path $bd) {
+    $bs = @(Get-ChildItem $bd -Filter *.bundle -File -ErrorAction SilentlyContinue)
+    Line ("  bundles=" + $bs.Count + " newest=" + ($bs | Sort-Object LastWriteTime -Descending | Select-Object -First 1).Name)
+} else { Line "  backup dir MISSING" }
+
 if (-not $SkipTask) {
     Line ""
     Line "== one local task =="
