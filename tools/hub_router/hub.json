@@ -1,161 +1,297 @@
 {
-    "listen_host":  "127.0.0.1",
-    "listen_port":  8400,
-    "ledger":  "I:\\AI\\logs\\usage.jsonl",
-    "daily_quota":  0,
-    "routes":  [
-                   {
-                       "name":  "local",
-                       "prefix":  [
-                                      "local/"
-                                  ],
-                       "base":  "http://127.0.0.1:8420",
-                       "key_env":  null,
-                       "timeout":  900,
-                       "kind":  "local",
-                       "model":  "qwen2.5-1.5b-instruct-q4_k_m"
-                   },
-                   {
-                       "name":  "ark",
-                       "prefix":  [
-                                      "ark/",
-                                      "doubao/"
-                                  ],
-                       "base":  "https://ark.cn-beijing.volces.com/api/v3",
-                       "key_env":  "ARK_API_KEY",
-                       "timeout":  180,
-                       "kind":  "cloud",
-                       "model":  ""
-                   },
-                   {
-                       "name":  "ds",
-                       "prefix":  [
-                                      "ds/",
-                                      "deepseek/"
-                                  ],
-                       "base":  "https://api.deepseek.com",
-                       "key_env":  "DEEPSEEK_API_KEY",
-                       "timeout":  240,
-                       "kind":  "cloud",
-                       "model":  "deepseek-chat"
-                   },
-                   {
-                       "name":  "kimi",
-                       "prefix":  [
-                                      "kimi/",
-                                      "moonshot/"
-                                  ],
-                       "base":  "https://api.moonshot.cn/v1",
-                       "key_env":  "MOONSHOT_API_KEY",
-                       "timeout":  240,
-                       "kind":  "cloud",
-                       "model":  "moonshot-v1-8k"
-                   },
-                   {
-                       "name":  "glm",
-                       "prefix":  [
-                                      "glm/",
-                                      "zhipu/"
-                                  ],
-                       "base":  "https://open.bigmodel.cn/api/paas/v4",
-                       "key_env":  "ZHIPU_API_KEY",
-                       "timeout":  240,
-                       "kind":  "cloud",
-                       "model":  "glm-4"
-                   },
-                   {
-                       "name":  "or",
-                       "prefix":  [
-                                      "or/",
-                                      "openrouter/"
-                                  ],
-                       "base":  "https://openrouter.ai/api/v1",
-                       "key_env":  "OPENROUTER_API_KEY",
-                       "timeout":  300,
-                       "kind":  "cloud",
-                       "model":  "openrouter/auto"
-                   },
-                   {
-                       "name":  "gpu",
-                       "prefix":  [
-                                      "gpu/",
-                                      "amd/"
-                                  ],
-                       "base":  "http://127.0.0.1:8430",
-                       "key_env":  null,
-                       "timeout":  900,
-                       "kind":  "local",
-                       "model":  "qwen2.5-1.5b-instruct-q4_k_m"
-                   },
-                   {
-                       "name":  "both",
-                       "prefix":  [
-                                      "both/",
-                                      "pool/",
-                                      "auto/"
-                                  ],
-                       "key_env":  null,
-                       "timeout":  900,
-                       "kind":  "pool",
-                       "members":  [
-                                       "local",
-                                       "gpu"
-                                   ],
-                       "strategy":  "spill",
-                       "spill_after":  1,
-                       "capacity":  {
-                                        "local":  1,
-                                        "gpu":  3
-                                    },
-                       "model":  "qwen2.5-1.5b-instruct-q4_k_m"
-                   }
-               ],
-    "fallback":  {
-                     "ark":  [
-                                 "ds",
-                                 "kimi",
-                                 "glm",
-                                 "or",
-                                 "local",
-                                 "gpu"
-                             ],
-                     "ds":  [
-                                "kimi",
-                                "glm",
-                                "or",
-                                "local",
-                                "gpu"
-                            ],
-                     "kimi":  [
-                                  "glm",
-                                  "or",
-                                  "ds",
-                                  "local",
-                                  "gpu"
-                              ],
-                     "glm":  [
-                                 "or",
-                                 "kimi",
-                                 "ds",
-                                 "local",
-                                 "gpu"
-                             ],
-                     "or":  [
-                                "kimi",
-                                "glm",
-                                "local",
-                                "gpu"
-                            ],
-                     "local":  [
-                                   "gpu"
-                               ],
-                     "gpu":  [
-                                 "local"
-                             ],
-                     "both":  [
-                                  "local",
-                                  "gpu"
-                              ]
-                 },
-    "default_route":  "local"
+    "listen_host": "127.0.0.1",
+    "listen_port": 8400,
+    "ledger": "I:\\AI\\logs\\usage.jsonl",
+    "daily_quota": 0,
+    "routes": [
+        {
+            "name": "local",
+            "prefix": [
+                "local/"
+            ],
+            "base": "http://127.0.0.1:8420",
+            "key_env": null,
+            "timeout": 900,
+            "kind": "local",
+            "model": "qwen2.5-1.5b-instruct-q4_k_m"
+        },
+        {
+            "name": "ark",
+            "prefix": [
+                "ark/",
+                "doubao/"
+            ],
+            "base": "https://ark.cn-beijing.volces.com/api/v3",
+            "key_env": "ARK_API_KEY",
+            "timeout": 180,
+            "kind": "cloud",
+            "model": "doubao-seed-2-1-turbo-260628",
+            "no_think": true
+        },
+        {
+            "name": "ds",
+            "prefix": [
+                "ds/",
+                "deepseek/"
+            ],
+            "base": "https://ark.cn-beijing.volces.com/api/v3",
+            "key_env": "ARK_API_KEY",
+            "timeout": 240,
+            "kind": "cloud",
+            "model": "deepseek-v4-pro-ga-260813",
+            "note": "原生 DeepSeek 平台余额为 0，改为走方舟同款 DeepSeek-v4-pro（免费额度池）"
+        },
+        {
+            "name": "kimi",
+            "prefix": [
+                "kimi/",
+                "moonshot/"
+            ],
+            "base": "https://api.moonshot.cn/v1",
+            "key_env": "MOONSHOT_API_KEY",
+            "timeout": 240,
+            "kind": "cloud",
+            "model": "kimi-k3",
+            "no_think": true
+        },
+        {
+            "name": "glm",
+            "prefix": [
+                "glm/",
+                "zhipu/"
+            ],
+            "base": "https://open.bigmodel.cn/api/paas/v4",
+            "key_env": "ZHIPU_API_KEY",
+            "timeout": 240,
+            "kind": "cloud",
+            "model": "glm-4-flash"
+        },
+        {
+            "name": "or",
+            "prefix": [
+                "or/",
+                "openrouter/"
+            ],
+            "base": "https://openrouter.ai/api/v1",
+            "key_env": "OPENROUTER_API_KEY",
+            "timeout": 300,
+            "kind": "cloud",
+            "model": "nvidia/nemotron-3-ultra-550b-a55b:free"
+        },
+        {
+            "name": "gpu",
+            "prefix": [
+                "gpu/",
+                "amd/"
+            ],
+            "base": "http://127.0.0.1:8430",
+            "key_env": null,
+            "timeout": 900,
+            "kind": "local",
+            "model": "qwen2.5-1.5b-instruct-q4_k_m"
+        },
+        {
+            "name": "both",
+            "prefix": [
+                "both/",
+                "pool/",
+                "auto/"
+            ],
+            "key_env": null,
+            "timeout": 900,
+            "kind": "pool",
+            "members": [
+                "local",
+                "gpu"
+            ],
+            "strategy": "spill",
+            "spill_after": 1,
+            "capacity": {
+                "local": 1,
+                "gpu": 3
+            },
+            "model": "qwen2.5-1.5b-instruct-q4_k_m"
+        },
+        {
+            "name": "arkpro",
+            "prefix": [
+                "pro/"
+            ],
+            "base": "https://ark.cn-beijing.volces.com/api/v3",
+            "key_env": "ARK_API_KEY",
+            "timeout": 180,
+            "kind": "cloud",
+            "model": "doubao-seed-2-1-pro-260915",
+            "no_think": true
+        },
+        {
+            "name": "arklite",
+            "prefix": [
+                "lite/"
+            ],
+            "base": "https://ark.cn-beijing.volces.com/api/v3",
+            "key_env": "ARK_API_KEY",
+            "timeout": 180,
+            "kind": "cloud",
+            "model": "doubao-seed-2-1-lite-260915",
+            "no_think": true
+        },
+        {
+            "name": "arkds",
+            "prefix": [
+                "dspro/"
+            ],
+            "base": "https://ark.cn-beijing.volces.com/api/v3",
+            "key_env": "ARK_API_KEY",
+            "timeout": 180,
+            "kind": "cloud",
+            "model": "deepseek-v4-pro-ga-260813"
+        },
+        {
+            "name": "arkglm",
+            "prefix": [
+                "glm5/"
+            ],
+            "base": "https://ark.cn-beijing.volces.com/api/v3",
+            "key_env": "ARK_API_KEY",
+            "timeout": 180,
+            "kind": "cloud",
+            "model": "glm-5-4-261123",
+            "no_think": true
+        },
+        {
+            "name": "arkkimi",
+            "prefix": [
+                "kimik/"
+            ],
+            "base": "https://ark.cn-beijing.volces.com/api/v3",
+            "key_env": "ARK_API_KEY",
+            "timeout": 180,
+            "kind": "cloud",
+            "model": "kimi-k3-1-pro-261024"
+        },
+        {
+            "name": "arkmini",
+            "prefix": [
+                "mini/"
+            ],
+            "base": "https://ark.cn-beijing.volces.com/api/v3",
+            "key_env": "ARK_API_KEY",
+            "timeout": 180,
+            "kind": "cloud",
+            "model": "doubao-seed-2-0-mini-260428",
+            "no_think": true
+        },
+        {
+            "name": "arkdsf",
+            "prefix": [
+                "dsflash/"
+            ],
+            "base": "https://ark.cn-beijing.volces.com/api/v3",
+            "key_env": "ARK_API_KEY",
+            "timeout": 180,
+            "kind": "cloud",
+            "model": "deepseek-v4-1-flash-economy-261017"
+        }
+    ],
+    "fallback": {
+        "ark": [
+            "arkpro",
+            "arklite",
+            "arkds",
+            "arkglm",
+            "arkkimi",
+            "arkmini",
+            "arkdsf",
+            "local",
+            "gpu"
+        ],
+        "ds": [
+            "kimi",
+            "glm",
+            "or",
+            "local",
+            "gpu"
+        ],
+        "kimi": [
+            "glm",
+            "or",
+            "ds",
+            "local",
+            "gpu"
+        ],
+        "glm": [
+            "or",
+            "kimi",
+            "ds",
+            "local",
+            "gpu"
+        ],
+        "or": [
+            "kimi",
+            "glm",
+            "local",
+            "gpu"
+        ],
+        "local": [
+            "gpu"
+        ],
+        "gpu": [
+            "local"
+        ],
+        "both": [
+            "local",
+            "gpu"
+        ],
+        "arkpro": [
+            "arklite",
+            "arkds",
+            "arkglm",
+            "arkkimi",
+            "arkmini",
+            "arkdsf",
+            "local",
+            "gpu"
+        ],
+        "arklite": [
+            "arkds",
+            "arkglm",
+            "arkkimi",
+            "arkmini",
+            "arkdsf",
+            "local",
+            "gpu"
+        ],
+        "arkds": [
+            "arkglm",
+            "arkkimi",
+            "arkmini",
+            "arkdsf",
+            "local",
+            "gpu"
+        ],
+        "arkglm": [
+            "arkkimi",
+            "arkmini",
+            "arkdsf",
+            "local",
+            "gpu"
+        ],
+        "arkkimi": [
+            "arkmini",
+            "arkdsf",
+            "local",
+            "gpu"
+        ],
+        "arkmini": [
+            "arkdsf",
+            "local",
+            "gpu"
+        ],
+        "arkdsf": [
+            "local",
+            "gpu"
+        ]
+    },
+    "default_route": "local"
 }

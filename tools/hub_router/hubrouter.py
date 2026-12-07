@@ -506,6 +506,34 @@ def route_by_name(name: str) -> dict | None:
     return None
 
 
+def route_ready(r: dict | None) -> bool:
+    """这条路由现在能不能真出字。
+
+    判据只有一条：它自己声明了 key_env，却拿不到环境变量值 —— 那一发必然 401/403。
+    没有 key_env 的路由（本机、无需鉴权的自建服务）以及 pool，一律算就绪。
+    为什么值得单独判：2026-12-07 实测，选 `ds/` 会依次撞 `ds→kimi→glm→or` 四家，
+    白白花 3~7 秒在外网上换来四次 401，最后落本机 1.5B，客户端看到的却是 **HTTP 200**。
+    """
+    if not r:
+        return False
+    if r.get("kind") == "pool":
+        return True
+    env = r.get("key_env")
+    if not env:
+        return True
+    return bool(os.environ.get(env, "").strip())
+
+
+def first_ready_cloud(exclude: str | None = None) -> dict | None:
+    """按配置顺序挑第一条"有钥的云"。配置里 `ark` 排在 `ds/kimi/glm/or` 之前，
+    所以无钥路由的兜底会落到方舟那条接力腿上，而不是掉到本机 1.5B。
+    """
+    for r in CFG["routes"]:
+        if r.get("kind") == "cloud" and r["name"] != exclude and route_ready(r):
+            return r
+    return None
+
+
 def match_route(model: str, forced: str | None = None) -> tuple[dict, str]:
     """返回 (路由配置, 剥离前缀后的上游模型名)。"""
     if forced:
@@ -615,7 +643,7 @@ def _pick_fallback(name: str, tried: list):
         return None
     cands = fb if isinstance(fb, list) else [fb]
     for c in cands:
-        if c not in tried:
+        if c not in tried and route_ready(route_by_name(c)):
             return c
     return None
 
@@ -887,6 +915,7 @@ class Handler(BaseHTTPRequestHandler):
                 "keyEnv": kenv or "",
                 "hasKey": (bool(key) or not kenv),
                 "keyMasked": masked,
+                "ready": route_ready(r),
                 "lastStatus": lp.get("status"),
                 "lastOk": lp.get("ok"),
             })
@@ -999,6 +1028,24 @@ class Handler(BaseHTTPRequestHandler):
         forced = self.headers.get("X-Hub-Route")
 
         route, upstream_model = match_route(model, forced)
+        # 无钥路由不再假装能用：直接改派到有钥的云（方舟那条接力腿），并留痕。
+        # 不这么做的话，`ds/` 会一路 401 撞到 local，回一个"200 + 本机 1.5B"。
+        self._no_key_pivot = None
+        self._pre_tried = []
+        if not route_ready(route):
+            pivot = route["name"]
+            alt = first_ready_cloud(exclude=pivot)
+            if alt is not None:
+                self._no_key_pivot = pivot
+                self._pre_tried = [pivot]
+                route = alt
+                upstream_model = route.get("model") or upstream_model
+            else:
+                self._json(400, {"error": "route_no_key", "route": pivot,
+                                 "key_env": route.get("key_env"),
+                                 "hint": "该路由没配 key，且全网没有可代答的有钥云路由；"
+                                         "在 I:\\AI\\config\\keys.env 填 " + str(route.get("key_env")) + " 后重试"})
+                return
         # 池化路由：先落到具体通道，再交给统一的转发/降级逻辑
         lane = None
         if route.get("kind") == "pool":
@@ -1047,7 +1094,9 @@ class Handler(BaseHTTPRequestHandler):
                 seen.add(r["name"])
         if "local" not in seen:
             seq.append("local")
-        return seq
+        # 没配 key 的路由放最后：自动模式不该花时间去撞必败的 401
+        return [n for n in seq if route_ready(route_by_name(n))] + \
+               [n for n in seq if not route_ready(route_by_name(n))]
 
     def _probe_one(self, name: str) -> dict:
         r = route_by_name(name)
@@ -1207,7 +1256,7 @@ class Handler(BaseHTTPRequestHandler):
     # ---- 转发 ----
     def _forward(self, route: dict, path: str, body: bytes, model: str,
                  stream: bool, client: str, tried_in: list | None = None) -> None:
-        tried = list(tried_in) if tried_in else [route["name"]]
+        tried = list(tried_in) if tried_in else ([*(getattr(self, "_pre_tried", None) or []), route["name"]])
         resp = None
         conn = None
         started = time.time()
@@ -1293,6 +1342,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("x-hub-fallback", "->".join(tried))
             self.send_header("x-hub-route", route["name"])
             self.send_header("x-hub-model", str(use_model))
+            if getattr(self, "_no_key_pivot", None):
+                self.send_header("x-hub-no-key", self._no_key_pivot)
             lane = getattr(self, "_lane", None)
             if lane:
                 self.send_header("x-hub-lane", lane)
@@ -1335,6 +1386,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("x-hub-fallback", "->".join(tried))
         self.send_header("x-hub-route", route["name"])
         self.send_header("x-hub-model", str(model))
+        if getattr(self, "_no_key_pivot", None):
+            self.send_header("x-hub-no-key", self._no_key_pivot)
         lane = getattr(self, "_lane", None)
         if lane:
             self.send_header("x-hub-lane", lane)
@@ -1412,6 +1465,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("x-hub-fallback", "->".join(tried))
         self.send_header("x-hub-route", route["name"])
         self.send_header("x-hub-model", str(model))
+        if getattr(self, "_no_key_pivot", None):
+            self.send_header("x-hub-no-key", self._no_key_pivot)
         self.end_headers()
 
         pt = ct = 0
@@ -1490,10 +1545,27 @@ def main() -> None:
 
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.daemon_threads = True
+
+    # 短入口：壳内浏览器地址栏只敲 127.0.0.1（或 localhost）就能到这个驾驶舱。
+    # 8 个字符 vs 22 个字符，天天要用的时候差别很大。绑不上（端口被占/无权限）就安静跳过，
+    # 主端口 8400 不受影响。
+    short = None
+    try:
+        short = ThreadingHTTPServer((host, 80), Handler)
+        short.daemon_threads = True
+        import threading as _th
+        _th.Thread(target=short.serve_forever, daemon=True).start()
+        print(f"[hub] short entry http://{host}/  (port 80)", flush=True)
+    except Exception as exc:
+        short = None
+        print(f"[hub] short entry skipped: {exc}", flush=True)
+
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         srv.shutdown()
+        if short:
+            short.shutdown()
 
 
 if __name__ == "__main__":
