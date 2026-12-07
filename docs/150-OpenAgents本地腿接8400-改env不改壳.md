@@ -99,4 +99,4 @@ return /\/v\d+$/.test(p) ? 'openai' : 'anthropic';
 
 ## 提交凭证
 
-待回填。
+`1c26498`（本文件与 `tools/openagents/` 三件、版本日志 1.66.25 同批入库）
