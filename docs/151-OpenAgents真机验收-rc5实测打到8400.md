@@ -103,4 +103,4 @@ powershell -File daometa\tools\openagents\verify_openagents_8400.ps1
 
 ## 提交凭证
 
-`pending`
+`1fabf2a`（本文件与 `tools/openagents/verify_openagents_8400.ps1`、README 控制服务一节、版本日志 1.66.26 同批入库）
