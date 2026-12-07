@@ -389,7 +389,9 @@ def load_config(path: str | None = None) -> dict:
     }
     if os.path.exists(p):
         try:
-            with open(p, "r", encoding="utf-8") as fh:
+            # utf-8-sig：PowerShell 的 Out-File -Encoding UTF8 会写 BOM，
+            # 带 BOM 的 hub.json 用 utf-8 读会在首字符炸掉、整个网关起不来（踩过）。
+            with open(p, "r", encoding="utf-8-sig") as fh:
                 user = json.load(fh)
             for k, v in user.items():
                 if k == "routes" and isinstance(v, list) and v:
@@ -971,6 +973,10 @@ class Handler(BaseHTTPRequestHandler):
         if route.get("kind") == "pool":
             route, lane = resolve_pool(route)
         body["model"] = route.get("model") or upstream_model
+        # 出字场景不要思考链：方舟 turbo 默认 auto，思考 token 能吃掉正文十几倍
+        # （实测 4,384 ct 里正文明明只有 249 字）。路由标 no_think 且客户端没显式要求时才关。
+        if route.get("no_think") and "thinking" not in body:
+            body["thinking"] = {"type": "disabled"}
         out = json.dumps(body, ensure_ascii=False).encode("utf-8")
 
         if lane:
