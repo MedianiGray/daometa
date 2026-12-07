@@ -25,4 +25,9 @@ netstat -ano | findstr /C:"127.0.0.1:8400" | findstr /C:"LISTENING" >nul
 if errorlevel 1 echo [warn] hub 8400 not listening - run I:\AI\tokenhub\hub.ps1 up
 
 start "" "%DSH_EXE%"
+
+rem The shell creates its window minimized, so a bare launch looks dead.
+rem Wait for the window and pull it to the front.
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0focus_harness.ps1" -TimeoutSec 60
+
 exit /b 0
