@@ -1233,6 +1233,15 @@ class Handler(BaseHTTPRequestHandler):
                 r["kind"] = body["kind"]
             if body.get("free") is not None:
                 r["free"] = bool(body.get("free"))
+            # key_env：允许改"取哪一把钥匙"，不动 keys.env 内容。
+            # 换上游平台（方舟 <-> 原生 DeepSeek）必须同时换 key_env，否则拿旧 key 打新域只会 401。
+            if body.get("key_env") is not None:
+                ke = str(body.get("key_env")).strip()
+                if ke and not (ke.replace("_", "").replace("-", "").isalnum()):
+                    self._json(400, {"ok": False, "error": "key_env must be alnum/_/-"})
+                    return
+                if ke:
+                    r["key_env"] = ke
             key = body.get("key")
             if isinstance(key, str) and key.strip():
                 kenv = r.get("key_env") or (name.upper() + "_API_KEY")

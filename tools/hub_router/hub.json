@@ -84,11 +84,12 @@
         "gpu/",
         "amd/"
       ],
-      "base": "http://127.0.0.1:8430",
+      "base": "http://127.0.0.1:8420",
       "key_env": null,
       "timeout": 900,
       "kind": "local",
-      "model": "qwen2.5-1.5b-instruct-q4_k_m"
+      "model": "qwen2.5-1.5b-instruct-q4_k_m",
+      "note": "原 8430 的 AMD OpenCL 腿实测更慢（同题 359pt：CPU 7.77s / GPU 9.02s，tg 6.8 vs ~15 t/s）且白占 1.75GB 提交内存，2026-12-07 退役为同一 CPU 实例的别名；要复活就跑 I:\\AI\\work\\run_amd_ocl.cmd 并把 base 改回 127.0.0.1:8430"
     },
     {
       "name": "both",

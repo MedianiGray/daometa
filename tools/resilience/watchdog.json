@@ -8,16 +8,22 @@
       "port": 11434,
       "startup_grace": 120,
       "cwd": "I:\\AI\\tokenhub",
-      "env": { "KV_CACHE_MB": "128" },
+      "env": {
+        "KV_CACHE_MB": "128"
+      },
       "stdout": "I:\\AI\\logs\\infer.out.log",
       "stderr": "I:\\AI\\logs\\infer.err.log",
       "cmd": [
         "{PY}",
         "I:\\AI\\tokenhub\\infer_server.py",
-        "--model", "C:\\AI\\models\\qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        "--port", "11434",
-        "--threads", "8",
-        "--ctx", "2048"
+        "--model",
+        "C:\\AI\\models\\qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        "--port",
+        "11434",
+        "--threads",
+        "8",
+        "--ctx",
+        "2048"
       ]
     },
     {
@@ -31,11 +37,16 @@
       "cmd": [
         "{PY}",
         "I:\\AI\\tokenhub\\tokenhub_queue.py",
-        "--port", "8420",
-        "--upstream-port", "11434",
-        "--capacity", "8",
-        "--job-timeout", "180",
-        "--log", "I:\\AI\\logs\\usage_queue.jsonl"
+        "--port",
+        "8420",
+        "--upstream-port",
+        "11434",
+        "--capacity",
+        "8",
+        "--job-timeout",
+        "180",
+        "--log",
+        "I:\\AI\\logs\\usage_queue.jsonl"
       ]
     },
     {
@@ -44,35 +55,16 @@
       "port": 8400,
       "startup_grace": 15,
       "cwd": "I:\\AI\\tokenhub",
-      "env": { "HUB_FS_ROOTS": "I:\\AI;I:\\UserData\\35342\\Doubao\\chats\\2026-11-29\\new-chat-1\\daometa" },
+      "env": {
+        "HUB_FS_ROOTS": "I:\\AI;I:\\UserData\\35342\\Doubao\\chats\\2026-11-29\\new-chat-1\\daometa"
+      },
       "stdout": "I:\\AI\\logs\\hub.out.log",
       "stderr": "I:\\AI\\logs\\hub.err.log",
       "cmd": [
         "{PY}",
         "I:\\AI\\tokenhub\\hubrouter.py"
       ]
-    },
-    {
-      "name": "gpu",
-      "host": "127.0.0.1",
-      "port": 8430,
-      "startup_grace": 90,
-      "cwd": "I:\\AI\\work\\llama.cpp\\build-opencl\\bin",
-      "env": { "GGML_OPENCL_PLATFORM": "AMD", "GGML_OPENCL_AMD_GCN": "1" },
-      "stdout": "I:\\AI\\logs\\gpu.out.log",
-      "stderr": "I:\\AI\\logs\\gpu.err.log",
-      "cmd": [
-        "I:\\AI\\work\\llama.cpp\\build-opencl\\bin\\llama-server.exe",
-        "-m", "C:\\AI\\models\\qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        "-ngl", "99",
-        "-c", "2048",
-        "-b", "512",
-        "-ub", "512",
-        "--host", "127.0.0.1",
-        "--port", "8430",
-        "--no-warmup",
-        "--jinja"
-      ]
     }
-  ]
+  ],
+  "_note_gpu": "gpu(8430, AMD R7 M440 OpenCL) 于 2026-12-07 退役：同题实测 CPU 7.77s / GPU 9.02s（359pt+8tok），tg 6.8 vs ~15 t/s，且占 1.75GB 提交内存。恢复方式：把这条服务加回 services，并在 hub.json 把 gpu.base 改回 http://127.0.0.1:8430。"
 }
