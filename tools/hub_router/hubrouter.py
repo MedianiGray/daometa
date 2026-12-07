@@ -574,6 +574,37 @@ def _need_fallback(status: int) -> bool:
     return status in (401, 402, 403, 404, 429) or status >= 500
 
 
+def _rebind_body(raw: bytes, route: dict) -> bytes:
+    """降级换路由时，把请求体里的 model 换成新路由的模型名。
+
+    为什么必须有：body["model"] 在进入 _forward 之前只按"起始路由"改写过一次，
+    之后降级只是换 base/key，body 原样重发。跨云降级时下一家会收到上一家的模型名，
+    于是 404，一路降到底部 local —— 表面上"降级链生效了"，实际每一档云都没用上。
+    顺带按新路由的 no_think 重置 thinking 字段：带思考标记去要求不思考的接口会 400。
+    """
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return raw
+    if not isinstance(data, dict):
+        return raw
+    changed = False
+    want = route.get("model")
+    if want and data.get("model") != want:
+        data["model"] = want
+        changed = True
+    if route.get("no_think"):
+        if not isinstance(data.get("thinking"), dict) or data["thinking"].get("type") != "disabled":
+            data["thinking"] = {"type": "disabled"}
+            changed = True
+    elif isinstance(data.get("thinking"), dict) and data["thinking"].get("type") == "disabled":
+        data.pop("thinking", None)
+        changed = True
+    if not changed:
+        return raw
+    return json.dumps(data, ensure_ascii=False).encode("utf-8")
+
+
 def _pick_fallback(name: str, tried: list):
     """按 fallback 链挑下一个未尝试的路由。配置支持字符串或列表。
 
@@ -1200,12 +1231,13 @@ class Handler(BaseHTTPRequestHandler):
                 resp = conn.getresponse()
             except Exception as exc:
                 # 连不上：还没写响应，可以降级重试
-                fb = (CFG.get("fallback") or {}).get(route["name"])
-                if fb and fb not in tried:
+                fb = _pick_fallback(route["name"], tried)
+                if fb:
                     fr = route_by_name(fb)
                     if fr:
                         tried.append(fb)
                         route = fr
+                        body = _rebind_body(body, fr)
                         if conn:
                             try:
                                 conn.close()
@@ -1239,6 +1271,7 @@ class Handler(BaseHTTPRequestHandler):
                             pass
                         record(model, 0, 0, int((time.time() - started) * 1000),
                                True, client, route["name"], status)
+                        body = _rebind_body(body, fr)
                         self._forward(fr, path, body, model, stream, client, tried_in=tried)
                         return
             payload = resp.read()
@@ -1281,6 +1314,7 @@ class Handler(BaseHTTPRequestHandler):
                         conn.close()
                     except Exception:
                         pass
+                    body = _rebind_body(body, fr)
                     self._forward_retry(fr, path, body, model, client, tried, started)
                     return
             record(model, 0, 0, int((time.time() - started) * 1000), True, client, route["name"], status)
