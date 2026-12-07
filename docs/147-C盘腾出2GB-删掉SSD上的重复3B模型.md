@@ -75,24 +75,41 @@ C:\AI\models 现在只剩 qwen2.5-1.5b-instruct-q4_k_m.gguf  1066 MB
 
 ---
 
-## 五、提权这条卡在哪，怎么补
+## 五、提权这条：跑了、也拿到了权限，但结论和预想相反
 
-两次都试了从本会话 `Start-Process -Verb RunAs` 拉提权：第一次 UAC 弹了约 2 分钟，`consent.exe` 在、随后消失，报 `The operation was canceled by the user`（实为**弹窗超时自动取消**，不是点了"否"）；第二次同样挂着等确认。本会话是 Medium 完整性（Administrators 组"仅用于拒绝"），绕不过这道。
+| 尝试 | 结果 |
+|---|---|
+| 第 1 次 `Start-Process -Verb RunAs` | UAC 弹了约 2 分钟无人确认，`consent.exe` 消失，报 `The operation was canceled by the user`——**是超时自动取消**，不是点了"否" |
+| 第 2 次 | 同样挂着等确认，超时 |
+| 第 3 次（已确认生效） | `isAdmin=True`，脚本跑完，但 `--purge` 仍报 `no-privilege`；`schtasks /create /xml` 报**任务 XML 格式错误（一个根元素）**；DISM 清理无回收 |
+| 第 4 次（改主体那套） | 被取消，任务主体保持原样（`Interactive only`，`Ready`，下一次 17:41） |
 
-所以把动作固化成一个**双击/右键即可**的入口：
+三个以前不知道的事实：
+
+1. **管理员令牌里根本没有 `SeProfileSingleProcessPrivilege`**。`whoami /priv` 里没有这一项，所以 `enable_privilege()` 恒返回 False —— 不是"忘了提权"，是**提了也拿不到**。`memsched` 的注释早就写了"SYSTEM 才是 deep pass 该待的地方"，这次被实测证实：**必须把任务主体改成 S-1-5-18**，admin 不够。
+2. **`Register-ScheduledTask -Force` 与 `schtasks /create /xml` 都有坑**。前者实测"报成功但查不到"（建 `daometa-dsleg` 时踩过，改用 `schtasks /create` 才落地）；后者在手工改过的 XML 上直接报"格式错误：一个根元素"（`Get-Content -Raw -Encoding Unicode` 读进来再带 BOM 写回，BOM 成了多余字符）。正确姿势是 **`Set-ScheduledTask -TaskName ... -Principal (New-ScheduledTaskPrincipal -UserId SYSTEM -LogonType ServiceAccount)`**，不碰 XML 文本。
+3. **WinSxS 这条线可以结案了**。DISM 原文：
+
+   ```
+   组件存储的实际大小 : 5.52 GB
+       已与 Windows 共享 : 3.50 GB
+       备份和已禁用的功能 : 2.01 GB
+       缓存和临时数据 : 0 bytes
+   上次清理的日期 : 2026-11-30 15:10:26
+   可回收的程序包数 : 0
+   推荐使用组件存储清理 : 否
+   ```
+
+   `StartComponentCleanup` 跑完 `C:` 变动 **-3.3 MB**（噪声级）。之前记的"WinSxS 8.4 GB 有量"要修正为：**5.52 GB 里 3.50 GB 是硬链接共享、2.01 GB 是备份/禁用功能，可回收为 0**——这台机器 11-30 刚清理过，没有第二遍可吃的。
+
+所以"待提权"清单实际砍到只剩一件：**把 `daometa-memsched` 主体换成 SYSTEM**（换完 `--purge` 才可能真生效，预期多清几百 MB 待机页）。已固化成右键即用的入口：
 
 ```
-I:\AI\tokenhub\elev_once.cmd
+I:\AI\tokenhub\elev_once.cmd          （双击自带 UAC；内部调用 elev_system.ps1）
+I:\AI\tokenhub\elev_system.ps1        （set 主体 -> 建 SYSTEM 的一次性 daometa-purge 任务并跑 -> 回读两次日志）
 ```
 
-它做的事（脚本正文 `C:\Users\35342\AppData\Local\Temp\elev_a.ps1`）：
-
-1. 把 `daometa-memsched` 的主体从 `35342`（Limited）改成 **S-1-5-18（SYSTEM）**：`LogonType` `InteractiveToken → ServiceAccount`，用 `schtasks /create /xml` 重注册（`Register-ScheduledTask -Force` 那条实测"报成功但查不到"，不落地）；
-2. 立刻以 SYSTEM 跑一次 `memsched.py --purge`，把 `purge=-1` 验成真值；
-3. `DISM /AnalyzeComponentStore` 报告可回收量 → `StartComponentCleanup` 清理 → 前后 `C:` 可用空间对比；
-4. 全程写 `C:\Users\35342\AppData\Local\Temp\elev_a.log`，DISM 原文另存 `dism_out.txt`。
-
-跑完把 `elev_a.log` 给我，我据此补一条 1.66.23（含 DISM 实际回收量、purge 是否真生效）。
+跑完把 `C:\Users\35342\AppData\Local\Temp\elev_b.log` 给我，我据此补 1.66.23（`purge=ok` 与否、实际多清多少 MB）。
 
 ---
 
