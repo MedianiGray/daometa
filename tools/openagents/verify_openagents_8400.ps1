@@ -13,16 +13,46 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $oa = Join-Path $env:USERPROFILE '.openagents'
-$node = Join-Path $oa 'nodejs\node.exe'
 $bin = Join-Path $oa 'runtimes\deepseek\node_modules\@deepseek-ai\dsh\lib\bin.js'
 $work = Join-Path $oa 'dshprobe'
 $homeDir = Join-Path $work 'home'
 $patch = Join-Path $work 'hub8400.patch.yml'
 $tmpJs = Join-Path $env:TEMP 'oa_verify_patchgen.js'
 
-foreach ($p in @($node, $bin)) {
-    if (-not (Test-Path $p)) { throw ('missing: ' + $p) }
+# node.exe is not always present inside ~/.openagents (the launcher itself may run on a
+# bundled runtime), so resolve a usable node instead of assuming one path. Selection is by
+# capability, not by path: too old a node makes dsh exit 0 silently with no output at all.
+# Observed: node 22.12.0 -> silent no-op; node 22.23.2 -> works.
+$candidates = @(
+    'I:\AI\runtimes\node\node.exe',
+    (Join-Path $oa 'nodejs\node.exe'),
+    'I:\ProgramFiles\Nodejs\node.exe',
+    'I:\ProgramFiles\_Tools\nodejs\node.exe'
+)
+$node = $null
+foreach ($c in $candidates) {
+    if ($node) { continue }
+    if (-not (Test-Path $c)) { continue }
+    $probe = (& $c $bin '--version' 2>&1 | Out-String).Trim()
+    if ($probe -match '^0\.') { $node = $c }
 }
+if (-not $node) {
+    $w = & cmd /c 'where node 2>nul'
+    if ($LASTEXITCODE -eq 0 -and $w) {
+        foreach ($c in $w) {
+            $c = $c.Trim()
+            if (-not (Test-Path $c)) { continue }
+            $probe = (& $c $bin '--version' 2>&1 | Out-String).Trim()
+            if ($probe -match '^0\.') { $node = $c; break }
+        }
+    }
+}
+if (-not $node) { throw 'no working node found (every candidate fails to run dsh --version; node too old?)' }
+
+if (-not (Test-Path $bin)) { throw ('missing: ' + $bin) }
+$nodeVer = (& $node '--version' 2>&1 | Out-String).Trim()
+$dshVer = (& $node $bin '--version' 2>&1 | Out-String).Trim()
+Write-Output ('[env]  node=' + $node + ' (' + $nodeVer + ') dsh=' + $dshVer)
 
 # hub must answer before anything else matters
 try {

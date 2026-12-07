@@ -964,12 +964,37 @@ class Handler(BaseHTTPRequestHandler):
         return agg
 
     def _models(self) -> dict:
+        """模型清单必须只发"能路由的 id"。
+
+        教训：上游 /v1/models 给的是裸名（glm-5.3、kimi-k3 …），而 match_route 只认
+        带前缀的名字。客户端从这份清单里挑一个裸名发过来，会静默落到 default_route
+        （本机 1.5B），而且照样 200 —— 看起来成功，其实是换了个脑子回答。所以：
+        1) 先按 CFG 的每条路由生成"前缀 + model"的规范 id（这是客户端该发的名字）；
+        2) 再探测上游做补充，探测到的裸名一律补上该路由的前缀，保持可路由；
+        3) 方舟这类没有 /models 端点的上游也不会因此从清单里消失。
+        """
         out = []
         seen = set()
+
+        def add(mid: str, route: str, origin: str):
+            if not mid or mid in seen:
+                return
+            seen.add(mid)
+            out.append({"id": mid, "object": "model", "owned_by": route, "origin": origin})
+
+        for r in CFG["routes"]:
+            model = r.get("model")
+            prefixes = r.get("prefix") or []
+            if not model or not prefixes:
+                continue                     # 池化路由没有自己的上游，成员各自会被扫到
+            add(prefixes[0] + model, r["name"], "config")
+
         for r in CFG["routes"]:
             base = r.get("base")
-            if not base:                     # 池化路由没有自己的上游，成员各自会被扫到
+            prefixes = r.get("prefix") or []
+            if not base or not prefixes:
                 continue
+            pfx = prefixes[0]
             try:
                 scheme, host, port, https, full = build_target(base, "/v1/models")
                 conn = (http.client.HTTPSConnection if https else http.client.HTTPConnection)(host, port, timeout=8)
@@ -984,15 +1009,18 @@ class Handler(BaseHTTPRequestHandler):
                     data = json.loads(payload.decode("utf-8"))
                     for m in (data.get("data") or data.get("models") or []):
                         mid = m.get("id") or m.get("name")
-                        if not mid or mid in seen:
+                        if not mid:
                             continue
-                        seen.add(mid)
-                        out.append({"id": mid, "object": "model", "owned_by": r["name"]})
+                        if not mid.startswith(tuple(prefixes)):
+                            mid = pfx + mid   # 裸名补前缀，避免发出不可路由的 id
+                        if mid.split("/")[-1] == "local":
+                            continue          # 上游把"local"当占位名吐出来，不是真模型
+                        add(mid, r["name"], "upstream")
                 conn.close()
             except Exception:
                 continue
         if not out:
-            out = [{"id": "local/qwen", "object": "model", "owned_by": "local"}]
+            out = [{"id": "local/qwen", "object": "model", "owned_by": "local", "origin": "fallback"}]
         return {"object": "list", "data": out}
 
     # ---- POST ----
