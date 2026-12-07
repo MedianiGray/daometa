@@ -44,6 +44,7 @@
       "port": 8400,
       "startup_grace": 15,
       "cwd": "I:\\AI\\tokenhub",
+      "env": { "HUB_FS_ROOTS": "I:\\AI;I:\\UserData\\35342\\Doubao\\chats\\2026-11-29\\new-chat-1\\daometa" },
       "stdout": "I:\\AI\\logs\\hub.out.log",
       "stderr": "I:\\AI\\logs\\hub.err.log",
       "cmd": [

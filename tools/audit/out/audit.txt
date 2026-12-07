@@ -1,23 +1,9 @@
-﻿powershell : Exception calling "WriteAllText" with "3" argument(s): "The process cannot access the file 'C:\Users\35342
-\Doubao\chats
-所在位置 行:1 字符: 238
-+ ... e.Trim() }; powershell -ExecutionPolicy Bypass -File tools\audit\run_ ...
-+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (Exception calli...42\Doubao\chats:String) [], RemoteException
-    + FullyQualifiedErrorId : NativeCommandError
- 
-\2026-11-29\new-chat-1\daometa\tools\audit\out\audit.txt' because it is being used by another process."
-At C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\tools\audit\run_audits.ps1:28 char:1
-+ [IO.File]::WriteAllText($outPath, $report, (New-Object Text.UTF8Encod ...
-+ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-    + CategoryInfo          : NotSpecified: (:) [], MethodInvocationException
-    + FullyQualifiedErrorId : IOException
- 
---- docs_audit ---
-- 引用命中：1253
+===== docs_audit --strict (exit=0) =====
+# docs 全量体检  137 篇 / 866,121 字
+- 引用命中：1256
 - 断链与名字不符：0
-- 重号：0
-- 短于 400 字：0
+- 重号：0 
+- 短于 400 字：0 
 - 落不到本地（M，0 条）：
 - 落不到本地（R，1 条）：
     ~ R-020  未取得     已归属  三门微认证课的课程章节与实验手册
@@ -26,20 +12,27 @@ At C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\tools\audit\run_aud
 
 致命项合计：0
 
---- gap_audit ---
+===== gap_audit --strict (exit=0) =====
 # 缺口闸门
 - 台账开放缺口：1 条（R-020）
 - 白名单外挂：1 条（R-020）
 - 问题：0
 
---- claim_audit ---
-- 写了 commit 短号：115
+===== claim_audit --log (exit=0) =====
+# 演进日志条目凭证覆盖
+- 条目数：118
+- 写了产物路径：113
+- 写了 commit 短号：116
 - 两样都没有：0
     ? docs/01-版本演进日志.md:5 | 记录规范
-    ? docs/01-版本演进日志.md:1832 | 2026-03 · 第一至第三代（历史汇总，细节缺失）
+    ? docs/01-版本演进日志.md:1847 | 2026-03 · 第一至第三代（历史汇总，细节缺失）
 
---- selftest ---
+===== gap selftest (exit=0) =====
+PASS  干净状态应放行  (exit=0)
+PASS  散落表述应被拦  (exit=1)
+PASS  登记册未落台账应被拦  (exit=1)
+PASS  白名单未同步应被拦  (exit=1)
+PASS  两侧一致应放行  (exit=0)
+PASS  已闭合内容回退应被拦  (exit=1)
+
 合计：6 / 6 通过
-
-report -> C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\tools\audit\out\audit.txt
-ALL PASS

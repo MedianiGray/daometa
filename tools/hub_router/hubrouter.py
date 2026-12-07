@@ -245,7 +245,11 @@ def _fs_roots() -> list:
     raw = os.environ.get("HUB_FS_ROOTS") or ""
     roots = [x.strip() for x in raw.split(os.pathsep) if x.strip()]
     if not roots:
-        roots = [r"I:\AI", os.path.dirname(os.path.dirname(HERE))]
+        roots = [r"I:\AI"]
+        up2 = os.path.dirname(os.path.dirname(HERE))
+        # 只有上两级仍带目录名时才收进来；否则会退化成盘符根（如 I:\），等于开放整盘
+        if os.path.dirname(up2) != up2:
+            roots.append(up2)
     return [os.path.realpath(r) for r in roots]
 
 
@@ -289,9 +293,10 @@ def context_view() -> dict:
 def fs_list(path: str) -> dict:
     p, err = _fs_guard(path)
     if err:
-        return {"ok": False, "error": err}
+        # 空路径最常见：把白名单根一并回给页面，前端据此自动落到第一个根
+        return {"ok": False, "error": err, "roots": _fs_roots()}
     if not os.path.isdir(p):
-        return {"ok": False, "error": "not a directory"}
+        return {"ok": False, "error": "not a directory", "roots": _fs_roots()}
     items = []
     try:
         with os.scandir(p) as it:
