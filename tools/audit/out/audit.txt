@@ -1,7 +1,7 @@
 ﻿powershell : Exception calling "WriteAllText" with "3" argument(s): "The process cannot access the file 'C:\Users\35342
 \Doubao\chats
-所在位置 行:1 字符: 63
-+ ... -1\daometa; powershell -ExecutionPolicy Bypass -File tools\audit\run_ ...
+所在位置 行:1 字符: 238
++ ... e.Trim() }; powershell -ExecutionPolicy Bypass -File tools\audit\run_ ...
 +                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (Exception calli...42\Doubao\chats:String) [], RemoteException
     + FullyQualifiedErrorId : NativeCommandError
@@ -14,7 +14,7 @@ At C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\tools\audit\run_aud
     + FullyQualifiedErrorId : IOException
  
 --- docs_audit ---
-- 引用命中：1247
+- 引用命中：1253
 - 断链与名字不符：0
 - 重号：0
 - 短于 400 字：0
@@ -33,10 +33,10 @@ At C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\tools\audit\run_aud
 - 问题：0
 
 --- claim_audit ---
+- 写了 commit 短号：115
 - 两样都没有：0
     ? docs/01-版本演进日志.md:5 | 记录规范
-    ? docs/01-版本演进日志.md:18 | 2026-12-07 · 1.66.4 / 豆包改造 L3：上下文自动注入、会话历史、受限文件面
-    ? docs/01-版本演进日志.md:1819 | 2026-03 · 第一至第三代（历史汇总，细节缺失）
+    ? docs/01-版本演进日志.md:1832 | 2026-03 · 第一至第三代（历史汇总，细节缺失）
 
 --- selftest ---
 合计：6 / 6 通过
