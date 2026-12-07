@@ -548,6 +548,12 @@ def build_target(base: str, path: str) -> tuple[str, str, int, bool, str]:
     if prefix and (path == prefix or path.startswith(prefix + "/")):
         full = path
     else:
+        # base 自带版本段（/v1、/v3 …）时，客户端仍按 OpenAI 习惯发 /v1/...：
+        # 直接把客户的版本段去掉，避免 /api/v3/v1/chat/completions 这类拼出 404。
+        # 方舟的 base 是 /api/v3，客户端发 /v1/chat/completions —— 就是这一段踩过。
+        tail = prefix.rsplit("/", 1)[-1] if prefix else ""
+        if tail[:1] == "v" and tail[1:].isdigit() and path.startswith("/v") and path.count("/") >= 3:
+            path = "/" + path.split("/", 2)[2]
         full = prefix + path
     return scheme, host, port, https, full
 
