@@ -43,8 +43,10 @@
   #panel.open{display:flex}
   /* 壳内右侧栏视口只有 ~534px 且右侧约 180px 被窗口边缘裁掉：窄屏时改成左对齐定宽 */
   @media (max-width:620px){
-    #panel{left:8px;right:auto;width:336px;bottom:64px;max-height:82vh;border-radius:14px}
-    #orb{left:14px;right:auto;bottom:14px}
+    /* 壳自带悬浮球钉在左下角且盖在 webview 之上，面板底边必须抬到它上面 */
+    #panel{left:8px;right:auto;width:336px;bottom:104px;max-height:74vh;border-radius:14px}
+    /* 面板占左边 336px，球必须挪到右边，否则正好压在输入框和发送键上 */
+    #orb{left:auto;right:10px;bottom:14px}
   }
   header{
     padding:12px 10px 8px;border-bottom:1px solid var(--line);
@@ -130,6 +132,8 @@
   .pbar.indet i{width:35%;animation:pslide 1.1s ease-in-out infinite}
   @keyframes pslide{0%{transform:translateX(-110%)}100%{transform:translateX(320%)}}
   .pinfo{font-size:10px;color:var(--tx3);line-height:1.4}
+  .fb{display:inline-block;margin-top:6px;padding:2px 7px;border-radius:6px;font-size:10px;
+      color:var(--warn);background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35)}
   #chat.on{display:flex}
   .crow{padding:6px 12px;border-bottom:1px solid var(--line);display:flex;gap:7px;align-items:center;flex:0 0 auto}
   .crow select{
@@ -364,9 +368,23 @@ function setTab(name){
   if (name === "files" && !FL_PATH) openFiles("");
 }
 
+function defaultPick(){
+  // 选「真正会出字的那个」：用户在壳里最常要的是云端首档，不是本机 1.5B。
+  // 顺序：上次手动选的 → 有 key 的 ark 类路由 → 任意有 key 的云 → 网关 current → 第一个。
+  try{
+    const saved = localStorage.getItem("hub_pick_v1");
+    if (saved && ROUTES.some(r => r.name === saved)) return saved;
+  }catch(e){}
+  const keyed = ROUTES.filter(r => r.hasKey && r.kind !== "local");
+  const ark = keyed.find(r => /^ark/.test(r.name));
+  if (ark) return ark.name;
+  if (keyed.length) return keyed[0].name;
+  return CURRENT || (ROUTES[0] && ROUTES[0].name) || "";
+}
+
 function fillPick(){
   const sel = $("#pick");
-  const keep = sel.value || CURRENT;
+  const keep = sel.value || defaultPick();
   sel.innerHTML = ROUTES.map(r =>
     `<option value="${esc(r.name)}">${esc(r.name)}${r.model ? " · " + esc(r.model) : ""}${r.kind === "local" ? "（本机）" : ""}${r.hasKey ? "" : "（无key）"}</option>`
   ).join("");
@@ -427,6 +445,10 @@ async function send(){
   const name = $("#pick").value || CURRENT;
   const r = ROUTES.find(x => x.name === name) || { name, model: "" };
   const mdl = r.model ? name + "/" + r.model : name;
+  try { localStorage.setItem("hub_pick_v1", name); } catch(e){}
+  // 一句话交代运行位置：模型不知道自己后面是什么，就会编「我在阿里云」这种东西。
+  const sys = "你在本机网关 8400 后面运行，当前路由 " + name + (r.model ? "，模型 " + r.model : "") +
+              "。不要臆造自己的部署信息（云厂商、服务器位置等）；不知道就说不知道。";
   push("me", "我", t);
   $("#inp").value = "";
   $("#chatMsg").className = "msg info";
@@ -454,8 +476,17 @@ async function send(){
   try{
     const res = await fetch(API + "/v1/chat/completions", {
       method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ model: mdl, messages: [{ role: "user", content: t }], max_tokens: MAXT, stream: true })
+      body: JSON.stringify({ model: mdl, messages: [{ role: "system", content: sys }, { role: "user", content: t }], max_tokens: MAXT, stream: true })
     });
+    const fb = res.headers.get("x-hub-fallback") || "";
+    const realModel = res.headers.get("x-hub-model") || "";
+    const realRoute = res.headers.get("x-hub-route") || "";
+    if (fb || (realRoute && realRoute !== name)){
+      const badge = document.createElement("div");
+      badge.className = "fb";
+      badge.textContent = (fb ? "降级 " + fb : "") + (realRoute ? " · 实际 " + realRoute + (realModel ? " / " + realModel : "") : "");
+      d.appendChild(badge);
+    }
     if (!res.ok){
       const raw = await res.text();
       bd.textContent = "HTTP " + res.status + "  " + raw.slice(0, 240);
@@ -505,6 +536,7 @@ async function send(){
       info.textContent = "空回复 · " + el.toFixed(1) + "s";
     } else {
       fill.style.width = "100%";
+      bar.style.display = "none";
       info.textContent = n + " tok · " + (n / Math.max(el, .01)).toFixed(1) + " tok/s · 共 " + el.toFixed(1) + "s";
       histAdd("ai", mdl, text);
     }

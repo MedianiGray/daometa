@@ -1291,6 +1291,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(payload)))
             if len(tried) > 1:
                 self.send_header("x-hub-fallback", "->".join(tried))
+            self.send_header("x-hub-route", route["name"])
+            self.send_header("x-hub-model", str(use_model))
             lane = getattr(self, "_lane", None)
             if lane:
                 self.send_header("x-hub-lane", lane)
@@ -1331,6 +1333,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Transfer-Encoding", "chunked")
         if len(tried) > 1:
             self.send_header("x-hub-fallback", "->".join(tried))
+        self.send_header("x-hub-route", route["name"])
+        self.send_header("x-hub-model", str(model))
         lane = getattr(self, "_lane", None)
         if lane:
             self.send_header("x-hub-lane", lane)
@@ -1406,6 +1410,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-cache")
         self.send_header("Transfer-Encoding", "chunked")
         self.send_header("x-hub-fallback", "->".join(tried))
+        self.send_header("x-hub-route", route["name"])
+        self.send_header("x-hub-model", str(model))
         self.end_headers()
 
         pt = ct = 0
