@@ -166,6 +166,27 @@
   .tkq{font-size:11px;color:var(--tx3);margin:5px 0 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .tkb{font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word;cursor:pointer}
   .tkb.empty{color:var(--tx3);font-size:11px}
+  #tkCtxRow{display:flex;align-items:center;gap:7px;font-size:10px;color:var(--tx3);cursor:pointer;user-select:none}
+  #tkCtxRow input{accent-color:var(--ac);width:13px;height:13px}
+
+  /* ---------- 文件（白名单内读写） ---------- */
+  #files{display:none;flex:1 1 auto;flex-direction:column;overflow:hidden;min-height:0}
+  #files.on{display:flex}
+  #flBar{padding:9px 12px 6px;display:flex;flex-direction:column;gap:6px;border-bottom:1px solid var(--line);flex:0 0 auto}
+  #flBar .r1{display:flex;gap:6px;align-items:center}
+  #flPath{flex:1;background:#1b1e22;border:1px solid var(--line);border-radius:7px;color:var(--tx);
+    font:11px/1.4 Consolas,monospace;padding:5px 8px;outline:none}
+  #flPath:focus{border-color:var(--ac)}
+  #flMsg{font-size:10px;color:var(--tx3);min-height:13px}
+  #flList{overflow-y:auto;padding:6px 12px;max-height:32vh;flex:0 1 auto;min-height:40px}
+  #flList .fi{display:flex;gap:8px;align-items:center;font-size:12px;padding:4px 6px;border-radius:6px;cursor:pointer}
+  #flList .fi:hover{background:#2a2e34}
+  #flList .fi .sz{margin-left:auto;font-size:10px;color:var(--tx3);font-family:Consolas,monospace}
+  #flList .fi.d .nm{color:#8ab6ff}
+  #flEdit{flex:1 1 auto;display:flex;flex-direction:column;padding:0 12px 10px;min-height:0;border-top:1px solid var(--line)}
+  #flText{flex:1 1 auto;width:100%;min-height:110px;margin-top:8px;background:#1b1e22;border:1px solid var(--line);
+    border-radius:8px;color:var(--tx);font:12px/1.5 Consolas,monospace;padding:8px 9px;resize:none;outline:none}
+  #flText:focus{border-color:var(--ac)}
 </style>
 </head>
 <body>
@@ -176,6 +197,7 @@
       <button class="tab on" data-tab="routes">路由</button>
       <button class="tab" data-tab="chat">对话</button>
       <button class="tab" data-tab="tasks">任务</button>
+      <button class="tab" data-tab="files">文件</button>
     </div>
     <label class="switch" id="autoSw" title="按可用性自动切换">
       <span class="track"></span><span>自动</span>
@@ -200,9 +222,30 @@
         <button class="ghost" id="tkReload">刷新</button>
       </div>
       <textarea id="tkInp" rows="2" placeholder="投进去就去干别的，回来取结果。Ctrl+Enter 投递"></textarea>
+      <label id="tkCtxRow" title="把 I:\AI\config\PROJECT_CONTEXT.md 作为 system 一起投进去">
+        <input type="checkbox" id="tkCtx" checked />带本机上下文（<span id="tkCtxN">—</span> 字）
+      </label>
       <div id="tkMsg">长活交给本机算力，不占对话</div>
     </div>
     <div id="tkList"></div>
+  </div>
+  <div id="files">
+    <div id="flBar">
+      <div class="r1">
+        <button class="ghost" id="flUp" title="上一级">↑</button>
+        <input id="flPath" placeholder="I:\AI" spellcheck="false" />
+        <button class="ghost" id="flGo">打开</button>
+      </div>
+      <div id="flMsg">只在自己的根里走：I:\AI、仓库目录。只读写文本文件。</div>
+    </div>
+    <div id="flList"></div>
+    <div id="flEdit">
+      <div class="r1" style="display:flex;gap:6px;align-items:center;margin-top:8px">
+        <span id="flName" style="font-size:10px;color:var(--tx3);font-family:Consolas,monospace;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">未选文件</span>
+        <button class="pri" id="flSave">保存</button>
+      </div>
+      <textarea id="flText" spellcheck="false" placeholder="点上面列表里的文件读进来，改完保存。"></textarea>
+    </div>
   </div>
   <div id="chat">
     <div class="crow">
@@ -309,8 +352,10 @@ function setTab(name){
   $("#list").style.display = name === "routes" ? "" : "none";
   $("#chat").classList.toggle("on", name === "chat");
   $("#tasks").classList.toggle("on", name === "tasks");
+  $("#files").classList.toggle("on", name === "files");
   document.querySelector("footer").style.display = name === "routes" ? "" : "none";
   if (name === "tasks") loadTasks();
+  if (name === "files" && !FL_PATH) openFiles("");
 }
 
 function fillPick(){
@@ -328,12 +373,46 @@ function fillPick(){
   }
 }
 
+/* ---- 会话历史：落在页面本地，关掉壳再开还在 ---- */
+const HIST_KEY = "hub_chat_v1";
+let HIST = [];
+
+function histLoad(){
+  try { HIST = JSON.parse(localStorage.getItem(HIST_KEY) || "[]") || []; } catch(e){ HIST = []; }
+  if (!Array.isArray(HIST)) HIST = [];
+}
+function histSave(){
+  // 只留最近 60 条，且总长压到 40k 字符，别把 localStorage 撑爆
+  if (HIST.length > 60) HIST = HIST.slice(-60);
+  let total = 0, out = [];
+  for (let i = HIST.length - 1; i >= 0; i--){ total += (HIST[i].t || "").length; if (total > 40000) break; out.unshift(HIST[i]); }
+  try { localStorage.setItem(HIST_KEY, JSON.stringify(out)); } catch(e){}
+}
+function histAdd(cls, who, text){
+  if (!text) return;
+  HIST.push({ c: cls, w: who, t: String(text), at: Date.now() });
+  histSave();
+}
+function histRestore(){
+  histLoad();
+  if (!HIST.length) return;
+  const day = t => new Date(t).toLocaleString("zh-CN", {month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit"});
+  HIST.forEach(m => {
+    const d = document.createElement("div");
+    d.className = "mrow " + (m.c || "");
+    d.innerHTML = `<div class="who">${esc(m.w || "")}${m.at ? " · " + esc(day(m.at)) : ""}</div><div class="bd">${esc(m.t)}</div>`;
+    $("#msgs").appendChild(d);
+  });
+  $("#msgs").scrollTop = $("#msgs").scrollHeight;
+}
+
 function push(cls, who, text){
   const d = document.createElement("div");
   d.className = "mrow " + cls;
   d.innerHTML = `<div class="who">${esc(who)}</div><div class="bd">${esc(text)}</div>`;
   $("#msgs").appendChild(d);
   $("#msgs").scrollTop = $("#msgs").scrollHeight;
+  histAdd(cls, who, text);
 }
 
 async function send(){
@@ -385,6 +464,7 @@ async function send(){
       bd.textContent = text;
       bar.remove();
       info.textContent = "完成（非流式）";
+      histAdd("ai", mdl, text);
       return;
     }
     const reader = res.body.getReader();
@@ -420,6 +500,7 @@ async function send(){
     } else {
       fill.style.width = "100%";
       info.textContent = n + " tok · " + (n / Math.max(el, .01)).toFixed(1) + " tok/s · 共 " + el.toFixed(1) + "s";
+      histAdd("ai", mdl, text);
     }
     $("#chatMsg").className = "msg ok";
     $("#chatMsg").textContent = Math.round(el * 1000) + "ms · 流式";
@@ -541,17 +622,36 @@ async function loadTasks(){
   }catch(e){}
 }
 
+let CTX_TEXT = "";
+
+async function loadCtx(){
+  try{
+    const d = await jget("/api/context");
+    if (d.ok){
+      CTX_TEXT = d.text || "";
+      $("#tkCtxN").textContent = String(d.chars || 0) + (d.truncated ? "+" : "");
+    } else {
+      CTX_TEXT = "";
+      $("#tkCtxN").textContent = "无";
+    }
+  }catch(e){ $("#tkCtxN").textContent = "取不到"; }
+}
+
 async function feed(){
   const t = $("#tkInp").value.trim();
   if (!t){ $("#tkMsg").textContent = "先写内容"; return; }
   const name = $("#tkPick").value || CURRENT || "local";
   const r = ROUTES.find(x => x.name === name) || {};
   const mdl = r.model ? name + "/" + r.model : name;
+  const useCtx = $("#tkCtx").checked;
+  if (useCtx && !CTX_TEXT) await loadCtx();
   $("#tkMsg").textContent = "投递中…";
-  const d = await jpost("/api/task", {prompt: t, model: mdl, label: "console"});
+  const body = {prompt: t, model: mdl, label: "console"};
+  if (useCtx && CTX_TEXT) body.system = CTX_TEXT;
+  const d = await jpost("/api/task", body);
   if (d.ok){
     $("#tkInp").value = "";
-    $("#tkMsg").textContent = "已投递 " + d.id + " —— 可以关页面，回来还在";
+    $("#tkMsg").textContent = "已投递 " + d.id + " —— 可以关页面，回来还在" + (useCtx && CTX_TEXT ? "（带上下文 " + CTX_TEXT.length + " 字）" : "");
     loadTasks();
   } else {
     $("#tkMsg").textContent = "失败：" + (d.error || "未知");
@@ -587,14 +687,78 @@ async function addCustom(){
   else alert("失败：" + (d.error || "未知"));
 }
 
+/* ---- 文件：白名单内读写 ---- */
+let FL_PATH = "", FL_PARENT = "", FL_FILE = "";
+
+function flMsg(t, cls){
+  const el = $("#flMsg");
+  el.className = "msg " + (cls || "info");
+  el.textContent = t;
+}
+
+function renderFiles(d){
+  const wrap = $("#flList");
+  const rows = [];
+  if (d.parent) rows.push(`<div class="fi d" data-p="${esc(d.parent)}"><span class="nm">↑ ..</span></div>`);
+  (d.items || []).forEach(it => {
+    const sz = it.dir ? "" : (it.size > 1048576 ? (it.size / 1048576).toFixed(1) + "M" : Math.max(1, Math.round(it.size / 1024)) + "K");
+    rows.push(`<div class="fi ${it.dir ? "d" : ""}" data-p="${esc(d.path + "\\" + it.name)}" data-dir="${it.dir ? 1 : 0}">
+      <span class="nm">${esc(it.name)}${it.dir ? "\\" : ""}</span>
+      <span class="sz">${esc(sz)} ${esc(it.mtime || "")}</span></div>`);
+  });
+  wrap.innerHTML = rows.join("") || '<div class="msg info" style="padding:6px 2px">空目录</div>';
+}
+
+async function openFiles(p){
+  const d = await jget("/api/fs?path=" + encodeURIComponent(p || ""));
+  if (!d.ok){
+    if (!FL_PATH && d.roots && d.roots.length){ return openFiles(d.roots[0]); }
+    flMsg("打不开：" + (d.error || "未知"), "err");
+    return;
+  }
+  FL_PATH = d.path; FL_PARENT = d.parent || "";
+  $("#flPath").value = d.path;
+  flMsg((d.items || []).length + " 项 · 根：" + (d.roots || []).join("  "));
+  renderFiles(d);
+}
+
+async function readFile(p){
+  const d = await jget("/api/file?path=" + encodeURIComponent(p));
+  if (!d.ok){ flMsg("读不了：" + (d.error || "未知"), "err"); return; }
+  FL_FILE = d.path;
+  $("#flName").textContent = d.path;
+  $("#flText").value = d.text || "";
+  flMsg("已读 " + Math.round((d.size || 0) / 1024) + " KB · 改完点保存", "ok");
+}
+
+async function saveFile(){
+  if (!FL_FILE){ flMsg("先选一个文件", "err"); return; }
+  const d = await jpost("/api/file", {path: FL_FILE, text: $("#flText").value});
+  if (d.ok) flMsg("已保存 " + (d.bytes || 0) + " 字节" + (d.created ? "（新建）" : ""), "ok");
+  else flMsg("保存失败：" + (d.error || "未知"), "err");
+}
+
+$("#flGo").addEventListener("click", () => openFiles($("#flPath").value.trim()));
+$("#flUp").addEventListener("click", () => { if (FL_PARENT) openFiles(FL_PARENT); });
+$("#flPath").addEventListener("keydown", e => { if (e.key === "Enter"){ e.preventDefault(); openFiles($("#flPath").value.trim()); } });
+$("#flSave").addEventListener("click", saveFile);
+$("#flList").addEventListener("click", ev => {
+  const b = ev.target.closest(".fi");
+  if (!b) return;
+  if (b.dataset.dir === "1") openFiles(b.dataset.p); else readFile(b.dataset.p);
+});
+
 $("#inp").addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey){ e.preventDefault(); send(); }
 });
 
 load();
+histRestore();
+loadCtx();
 if (location.hash.startsWith("#open") || location.hash.startsWith("#chat")) { $("#panel").classList.add("open"); }
 if (location.hash.indexOf("chat") >= 0) { setTab("chat"); }
 if (location.hash.indexOf("tasks") >= 0) { $("#panel").classList.add("open"); setTab("tasks"); }
+if (location.hash.indexOf("files") >= 0) { $("#panel").classList.add("open"); setTab("files"); }
 const _auto = location.hash.match(/auto=([^&]+)/);
 if (_auto){
   setTimeout(() => {

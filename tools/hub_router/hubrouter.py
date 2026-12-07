@@ -226,8 +226,135 @@ def task_list(limit: int = 20) -> list:
     with TASK_LOCK:
         items = sorted(TASKS.values(), key=lambda t: t.get("created", 0), reverse=True)[:limit]
         return [_task_view(t) for t in items]
-    DAILY_QUOTA = int(CFG.get("daily_quota") or 0)
-    return CFG
+
+
+# ----------------------------------------------------------------------------
+# 上下文与文件面（L3）
+# 额度断了以后，壳内页面光"能出字"不够：新窗口什么都不知道，也不能读写文件。
+# 这里补两样：一个上下文端点（投递时自动带 system），一组受限文件端点（只在自己的根里走）。
+# 文件端点不是通用文件管理器，白名单之外一律拒绝，且只认文本扩展名。
+# ----------------------------------------------------------------------------
+CONTEXT_MAX = 1800   # 本机 1.5B ctx 只有 2048，上下文卡在 1800 字以内，别把窗口挤没了
+FS_READ_MAX = 400 * 1024
+FS_WRITE_MAX = 1024 * 1024
+FS_TEXT_EXT = {".md", ".txt", ".json", ".py", ".ps1", ".html", ".css", ".js", ".cjs",
+               ".yaml", ".yml", ".toml", ".ini", ".cfg", ".csv", ".log", ".gitignore", ".bat", ".cmd"}
+
+
+def _fs_roots() -> list:
+    raw = os.environ.get("HUB_FS_ROOTS") or ""
+    roots = [x.strip() for x in raw.split(os.pathsep) if x.strip()]
+    if not roots:
+        roots = [r"I:\AI", os.path.dirname(os.path.dirname(HERE))]
+    return [os.path.realpath(r) for r in roots]
+
+
+def _fs_guard(path: str) -> tuple[str, str]:
+    """规范化后必须落在白名单根里。返回 (realpath, 错误)；错误为空表示通过。"""
+    if not path:
+        return "", "path required"
+    p = os.path.realpath(os.path.expanduser(path))
+    low = os.path.normcase(p)
+    for root in _fs_roots():
+        r = os.path.normcase(root)
+        if low == r or low.startswith(r + os.sep):
+            return p, ""
+    return p, "path outside allowed roots"
+
+
+def _context_path() -> str:
+    cand = [os.environ.get("HUB_CONTEXT_FILE") or "",
+            r"I:\AI\config\PROJECT_CONTEXT.md",
+            os.path.join(HERE, "PROJECT_CONTEXT.md")]
+    for c in cand:
+        if c and os.path.isfile(c):
+            return c
+    return ""
+
+
+def context_view() -> dict:
+    p = _context_path()
+    if not p:
+        return {"ok": False, "error": "PROJECT_CONTEXT.md 不存在",
+                "hint": "放到 I:\\AI\\config\\PROJECT_CONTEXT.md，或用 HUB_CONTEXT_FILE 指定"}
+    try:
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            txt = fh.read(CONTEXT_MAX + 1)
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "path": p, "chars": len(txt),
+            "truncated": len(txt) > CONTEXT_MAX, "text": txt[:CONTEXT_MAX]}
+
+
+def fs_list(path: str) -> dict:
+    p, err = _fs_guard(path)
+    if err:
+        return {"ok": False, "error": err}
+    if not os.path.isdir(p):
+        return {"ok": False, "error": "not a directory"}
+    items = []
+    try:
+        with os.scandir(p) as it:
+            for e in it:
+                try:
+                    st = e.stat()
+                except OSError:
+                    continue
+                items.append({"name": e.name, "dir": e.is_dir(),
+                              "size": 0 if e.is_dir() else st.st_size,
+                              "mtime": datetime.fromtimestamp(st.st_mtime).strftime("%m-%d %H:%M")})
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+    items.sort(key=lambda x: (not x["dir"], x["name"].lower()))
+    parent = os.path.dirname(p)
+    proot = any(os.path.normcase(parent) == os.path.normcase(r) or
+                os.path.normcase(parent).startswith(os.path.normcase(r) + os.sep)
+                for r in _fs_roots())
+    return {"ok": True, "path": p, "parent": parent if proot else "",
+            "items": items, "roots": _fs_roots()}
+
+
+def fs_read(path: str) -> dict:
+    p, err = _fs_guard(path)
+    if err:
+        return {"ok": False, "error": err}
+    if not os.path.isfile(p):
+        return {"ok": False, "error": "not a file"}
+    size = os.path.getsize(p)
+    if size > FS_READ_MAX:
+        return {"ok": False, "error": "file too large (%d KB > %d KB)" % (size // 1024, FS_READ_MAX // 1024)}
+    ext = os.path.splitext(p)[1].lower()
+    if ext and ext not in FS_TEXT_EXT:
+        return {"ok": False, "error": "unsupported ext " + ext}
+    try:
+        with open(p, encoding="utf-8", errors="replace") as fh:
+            return {"ok": True, "path": p, "text": fh.read(), "size": size}
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def fs_write(path: str, text) -> dict:
+    p, err = _fs_guard(path)
+    if err:
+        return {"ok": False, "error": err}
+    if not isinstance(text, str):
+        return {"ok": False, "error": "text required"}
+    raw = text.encode("utf-8")
+    if len(raw) > FS_WRITE_MAX:
+        return {"ok": False, "error": "text too large (%d KB)" % (len(raw) // 1024)}
+    ext = os.path.splitext(p)[1].lower()
+    if ext and ext not in FS_TEXT_EXT:
+        return {"ok": False, "error": "unsupported ext " + ext}
+    existed = os.path.exists(p)
+    try:
+        d = os.path.dirname(p)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        with open(p, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(text)
+    except OSError as exc:
+        return {"ok": False, "error": str(exc)}
+    return {"ok": True, "path": p, "bytes": len(raw), "created": not existed}
 
 DEFAULT_ROUTES = [
     {"name": "local", "prefix": ["local/"], "base": "http://127.0.0.1:11434",
@@ -670,6 +797,17 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/v1/models", "/models"):
             self._json(200, self._models())
             return
+        if path == "/api/context":
+            self._json(200, context_view())
+            return
+        if path == "/api/fs":
+            q = parse_qs(urlparse(self.path).query)
+            self._json(200, fs_list((q.get("path") or [""])[0]))
+            return
+        if path == "/api/file":
+            q = parse_qs(urlparse(self.path).query)
+            self._json(200, fs_read((q.get("path") or [""])[0]))
+            return
         self._json(404, {"error": "not found"})
 
     def _serve_console(self) -> None:
@@ -951,6 +1089,11 @@ class Handler(BaseHTTPRequestHandler):
             t = task_new(prompt, str(body.get("model") or ""), str(body.get("system") or ""),
                          str(body.get("label") or ""))
             self._json(200, {"ok": True, "id": t["id"], "status": t["status"], "model": t["model"]})
+            return
+
+        if path == "/api/file":
+            res = fs_write(str(body.get("path") or ""), body.get("text"))
+            self._json(200 if res.get("ok") else 400, res)
             return
 
         if path == "/api/probe":
