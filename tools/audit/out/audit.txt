@@ -11,10 +11,10 @@ At C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\tools\audit\run_aud
 + [IO.File]::WriteAllText($outPath, $report, (New-Object Text.UTF8Encod ...
 + ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     + CategoryInfo          : NotSpecified: (:) [], MethodInvocationException
---- docs_audit ---
     + FullyQualifiedErrorId : IOException
  
-- 引用命中：1246
+--- docs_audit ---
+- 引用命中：1247
 - 断链与名字不符：0
 - 重号：0
 - 短于 400 字：0
@@ -33,9 +33,9 @@ At C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\tools\audit\run_aud
 - 问题：0
 
 --- claim_audit ---
+- 两样都没有：0
+    ? docs/01-版本演进日志.md:5 | 记录规范
     ? docs/01-版本演进日志.md:18 | 2026-12-07 · 1.66.4 / 豆包改造 L3：上下文自动注入、会话历史、受限文件面
-    ? docs/01-版本演进日志.md:45 | 2026-12-07 · 1.66.2 / 豆包改造补验：断云端实降本机，壳内看得见出字
-    ? docs/01-版本演进日志.md:58 | 2026-12-07 · 1.66.1 / 硬件加速核查：Vulkan 修的注册表该留，GPU 推理不切
     ? docs/01-版本演进日志.md:1819 | 2026-03 · 第一至第三代（历史汇总，细节缺失）
 
 --- selftest ---
