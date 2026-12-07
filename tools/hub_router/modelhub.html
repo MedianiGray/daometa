@@ -776,6 +776,23 @@ if (_auto){
 }
 setInterval(() => { if ($("#panel").classList.contains("open")) load(); }, 8000);
 
+/* ---- 自动投递：给“壳内写路径”做无人值守取证 ----
+   #tasks&tauto=<文本>  打开任务页并自动投一条，等价于人手敲字后按 Ctrl+Enter
+   #tasks&tauto=<文本>&tctx=0  不带本机上下文 */
+const _tauto = location.hash.match(/tauto=([^&]+)/);
+if (_tauto){
+  const wantCtx = location.hash.indexOf("tctx=0") < 0;
+  setTimeout(() => {
+    try{
+      $("#panel").classList.add("open");
+      setTab("tasks");
+      const box = $("#tkCtx"); if (box) box.checked = wantCtx;
+      $("#tkInp").value = decodeURIComponent(_tauto[1]);
+      feed();
+    }catch(e){ if ($("#tkMsg")) $("#tkMsg").textContent = "自动投递失败：" + e.message; }
+  }, 1400);
+}
+
 /* ---- memory strip ---- */
 async function loadMem(){
   try{
