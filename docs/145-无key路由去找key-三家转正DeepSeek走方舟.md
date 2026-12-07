@@ -80,6 +80,8 @@
 
 `GET /api/routes` → 15 条 `ready=true`；`keys.env` 现有四把：`ARK_API_KEY`(46) / `ZHIPU_API_KEY`(49) / `OPENROUTER_API_KEY`(73) / `MOONSHOT_API_KEY`(62)。
 
+**壳内驾驶舱复验**（`http://127.0.0.1/` → 对话）：路由 tab 里 15 条只剩「云 / 本机」两种标签，**「未配钥」tag 与提示行全部消失**；选 `kimi` 发问「你这条路由是哪家公司的模型？」→ 徽标 `kimi/kimi-k3`、正文「当前路由是 **Moonshot AI（月之暗面）** 的模型」、`8 tok · 2.0 tok/s · 共 4.0 s`。另测一条：真鼠标点「发送」正常；而用 `element.click()` 这类合成点击只会清空输入框、不发请求（判断发送是否生效要看 `msgs.children` 条数或 `usage.jsonl`，不能只看输入框被清空）。
+
 ---
 
 ## 七、坑与边界
