@@ -120,3 +120,4 @@ dsh --profile headless "只回两个字：在的"     # 答完即退，答案走
 - `daometa\tools\harness\start_harness.cmd`（ASCII+CRLF；先建 `.dsh` 再启 exe，附 8400 未起时的提示）
 - 同批入库的还有上一轮遗留：`tools\resilience\{memsched.py, run_memsched.cmd, elev_once.cmd, elev_system.ps1, run_purge.cmd}` 与 `I:\AI\tokenhub\` 实跑版逐字节一致
 - 日志证据：`%APPDATA%\@deepseek-ai\dsh-desktop\logs\crash-2026-11-24T06-0{1,2}-*Z-host.log`（崩溃原件）、`I:\AI\logs\usage.jsonl`（tail 两条即本轮 Harness 的落账）
+- **提交凭证**：`926c912`
