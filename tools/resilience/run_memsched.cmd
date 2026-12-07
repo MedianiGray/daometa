@@ -1,2 +1,20 @@
 @echo off
-"C:\Users\35342\AppData\Local\Programs\Python\Python312-cc\python.exe" "I:\AI\tokenhub\memsched.py" --auto --low 1600 >> "I:\AI\logs\memsched.log" 2>&1
+rem Runs every 5 minutes as SYSTEM (task daometa-memsched).
+rem The SYSTEM principal is what makes --purge possible: a user token lacks
+rem SeProfileSingleProcessPrivilege, so NtSetSystemInformation cannot purge
+rem the standby list from an interactive session.
+rem
+rem Manual probe: create I:\AI\config\.purge_probe and the next run below does
+rem one --purge as SYSTEM and deletes the marker. Used to verify the capability
+rem without a second UAC prompt.
+set "PY=C:\Users\35342\AppData\Local\Programs\Python\Python312-cc\python.exe"
+set "LOG=I:\AI\logs\memsched.log"
+set "PLOG=I:\AI\logs\purge.log"
+
+if exist "I:\AI\config\.purge_probe" (
+  echo [%DATE% %TIME%] probe purge as SYSTEM >> "%PLOG%"
+  "%PY%" "I:\AI\tokenhub\memsched.py" --purge >> "%PLOG%" 2>&1
+  del /q "I:\AI\config\.purge_probe"
+)
+
+"%PY%" "I:\AI\tokenhub\memsched.py" --auto --low 1600 >> "%LOG%" 2>&1

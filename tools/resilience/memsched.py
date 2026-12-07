@@ -201,26 +201,50 @@ class MEMORY_PRIORITY_INFORMATION(ctypes.Structure):
     _fields_ = [("MemoryPriority", wintypes.ULONG)]
 
 
+ERROR_SUCCESS = 0
+ERROR_NOT_ALL_ASSIGNED = 1300  # token simply does not hold the privilege
+
+# Declare the signatures: without argtypes ctypes passes a Python str as
+# char*, and the BOOL returns come back as signed ints.
+advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+advapi32.OpenProcessToken.restype = wintypes.BOOL
+advapi32.LookupPrivilegeValueW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.POINTER(LUID)]
+advapi32.LookupPrivilegeValueW.restype = wintypes.BOOL
+advapi32.AdjustTokenPrivileges.argtypes = [wintypes.HANDLE, wintypes.BOOL,
+                                            ctypes.POINTER(TOKEN_PRIVILEGES), wintypes.DWORD,
+                                            ctypes.c_void_p, ctypes.c_void_p]
+advapi32.AdjustTokenPrivileges.restype = wintypes.BOOL
+
+
 def enable_privilege(name):
-    """Turn a token privilege on. Returns True only if it actually took effect."""
+    """Turn a token privilege on. Returns (ok, win32_error).
+
+    1300 means the token does not hold this privilege at all (a filtered or
+    non-admin token); 0 means it is enabled now. Anything else is a real error.
+    """
     h = wintypes.HANDLE()
     if not advapi32.OpenProcessToken(kernel32.GetCurrentProcess(),
                                      TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
                                      ctypes.byref(h)):
-        return False
+        return False, ctypes.get_last_error()
     try:
         luid = LUID()
         if not advapi32.LookupPrivilegeValueW(None, name, ctypes.byref(luid)):
-            return False
+            return False, ctypes.get_last_error()
         tp = TOKEN_PRIVILEGES()
         tp.PrivilegeCount = 1
         tp.Privileges[0].Luid = luid
         tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED
+        # AdjustTokenPrivileges does NOT clear the thread's last error when it
+        # succeeds, so reading it without resetting first just returns whatever
+        # the previous call left behind -- that stale code used to be reported
+        # as "no privilege" even for a SYSTEM token. Reset, then ask.
+        kernel32.SetLastError(ERROR_SUCCESS)
         if not advapi32.AdjustTokenPrivileges(h, False, ctypes.byref(tp), 0, None, None):
-            return False
-        # AdjustTokenPrivileges reports success even when nothing changed,
-        # so the only honest check is the last error.
-        return ctypes.get_last_error() == 0
+            return False, ctypes.get_last_error()
+        # Success with ERROR_NOT_ALL_ASSIGNED means "accepted, but not granted".
+        err = ctypes.get_last_error()
+        return (err == ERROR_SUCCESS), err
     finally:
         kernel32.CloseHandle(h)
 
@@ -228,10 +252,12 @@ def enable_privilege(name):
 def purge_standby(mode=MemoryPurgeStandbyList):
     """Push the standby list back to the free list.
 
-    Returns 0 on success, -1 if the privilege is missing, else the raw NTSTATUS.
+    Returns 0 on success, -1 if the token does not hold the privilege,
+    -2 if enabling it failed for another reason, else the raw NTSTATUS.
     """
-    if not enable_privilege(SE_PROFILE_SINGLE_PROCESS):
-        return -1
+    ok, err = enable_privilege(SE_PROFILE_SINGLE_PROCESS)
+    if not ok:
+        return -1 if err == ERROR_NOT_ALL_ASSIGNED else -2
     cmd = ctypes.c_int(mode)
     st = ntdll.NtSetSystemInformation(SystemMemoryListInformation,
                                       ctypes.byref(cmd), ctypes.sizeof(cmd))
@@ -383,6 +409,8 @@ def do_deep(verbose=True):
             pstat = "ok"
         elif st == -1:
             pstat = "no-privilege"
+        elif st == -2:
+            pstat = "adjust-fail"
         else:
             pstat = hex(st)
         print("deep: %d -> %d MB (+%d)  demoted=%d trimmed=%d purge=%s"
@@ -654,7 +682,9 @@ def main():
         if st == 0:
             print("purge=ok free=%d MB" % m["free_mb"])
         elif st == -1:
-            print("purge=no-privilege (needs SeProfileSingleProcessPrivilege, run as SYSTEM)")
+            print("purge=no-privilege (token lacks SeProfileSingleProcessPrivilege; run as SYSTEM)")
+        elif st == -2:
+            print("purge=adjust-fail free=%d MB" % m["free_mb"])
         else:
             print("purge=fail status=0x%X free=%d MB" % (st, m["free_mb"]))
     elif a.prio:

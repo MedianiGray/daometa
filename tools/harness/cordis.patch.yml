@@ -1,0 +1,56 @@
+# DeepSeek Harness 本地改造层（home patch）——daometa / hub 8400 版
+#
+# 放到 %USERPROFILE%\.dsh\cordis.patch.yml（默认 harness home = ~/.dsh，可被 DSH_HOME 覆盖）。
+# 叠加顺序：组合包层 → profile 层（profiles/<name>/cordis.patch.yml）→ home 层（本文件），后者优先。
+# 语义：顶层是 patch 数组，按 id 命中已有条目并**整块替换**其 config；没命中的 id 会打 stderr 警告。
+#
+# 为什么这么写：
+#   1) dsh-base 里 llm-pi-ai 是「休眠挂载」——不给 providers 就零路由；给了才注册。
+#   2) pi-ai 的 OpenAI 兼容实现强制要求 API key 或 Authorization 头，
+#      所以用 provider 级 headers 塞占位凭据（8400 不校验 Authorization），
+#      比 apiKeyEnv 少一层环境变量依赖，配置自包含。
+#   3) 模型 id 的第一段是 hub 的路由前缀；hub 命中固定模型的路由时会用路由自带的 model
+#      覆盖后缀，所以 id 后半段只是给人看的标签，真正打到哪条腿以 x-hub-route 为准。
+#   4) agent-default-model 决定默认模型，desktop / headless / tui 三个 profile 通吃。
+
+- id: agent-default-model
+  config:
+    provider: hub8400
+    model: ark/doubao-seed-2-1-turbo-260628
+
+- id: llm-pi-ai
+  config:
+    providers:
+      hub8400:
+        displayName: Hub 8400
+        api: openai-completions
+        baseURL: http://127.0.0.1:8400/v1
+        headers:
+          Authorization: Bearer hub-local-8400
+        defaultContextWindow: 262144
+        defaultMaxTokens: 32768
+        models:
+          - id: ark/doubao-seed-2-1-turbo-260628
+            name: 方舟 Turbo（免费额度池）
+            contextWindow: 262144
+            maxTokens: 32768
+          - id: pro/doubao-seed-2-1-pro-260915
+            name: 方舟 Pro
+            contextWindow: 262144
+            maxTokens: 32768
+          - id: ds/deepseek-v4-pro
+            name: DeepSeek v4 Pro（方舟腿）
+            contextWindow: 262144
+            maxTokens: 32768
+          - id: kimi/kimi-k3
+            name: Kimi K3
+            contextWindow: 262144
+            maxTokens: 32768
+          - id: glm/glm-4-flash
+            name: GLM-4-Flash
+            contextWindow: 131072
+            maxTokens: 16384
+          - id: local/qwen2.5-1.5b-instruct-q4_k_m
+            name: 本地 Qwen2.5-1.5B（断网兜底）
+            contextWindow: 2048
+            maxTokens: 1024

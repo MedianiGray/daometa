@@ -1,21 +1,27 @@
 @echo off
-rem 一次把需要管理员权限的事做完（memsched 主体改 SYSTEM + SYSTEM 身份验一次 --purge）。
-rem 用法（任选其一）：
-rem   1) 右键本文件 -> 以管理员身份运行
-rem   2) 双击本文件，它会自己弹 UAC
-rem   3) 在管理员 PowerShell 里：powershell -NoProfile -ExecutionPolicy Bypass -File I:\AI\tokenhub\elev_system.ps1
-rem 说明：DISM 已于 2026-12-07 结案（可回收程序包 0 / 推荐清理 否），本脚本不再跑 DISM。
+rem One-shot elevated maintenance for the daometa hub.
+rem KEEP THIS FILE PURE ASCII: cmd.exe parses batch in the OEM codepage (GBK here),
+rem and UTF-8 Chinese bytes shift the parser, which used to eat characters
+rem (powershell -> owershell) and abort the whole script.
+rem Usage: 1) right click -> Run as administrator
+rem        2) double click (it re-launches itself through UAC)
+rem        3) admin cmd: powershell -NoProfile -ExecutionPolicy Bypass -File I:\AI\tokenhub\elev_system.ps1
+rem DISM was closed on 2026-12-07 (0 reclaimable packages), so it is not run here.
 setlocal
-set LOG=C:\Users\35342\AppData\Local\Temp\elev_b.log
+set "LOG=C:\Users\35342\AppData\Local\Temp\elev_b.log"
 net session >nul 2>&1
-if not %errorlevel%==0 (
-  echo 需要管理员权限，正在请求提权...
+if errorlevel 1 (
+  echo [elev] administrator rights are required, asking UAC now ...
+  echo [elev] click YES in the dialog, it auto-cancels after about 2 minutes.
   powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+  if errorlevel 1 echo [elev] UAC was refused or timed out, nothing changed.
   exit /b
 )
+echo [elev] running as administrator, calling elev_system.ps1 ...
+echo.
 powershell -NoProfile -ExecutionPolicy Bypass -File "I:\AI\tokenhub\elev_system.ps1"
 echo.
-echo ==== 日志 ====
-type "%LOG%"
+echo ==== %LOG% ====
+if exist "%LOG%" (type "%LOG%") else (echo no log written)
 echo.
 pause
