@@ -53,7 +53,7 @@ if (-not $SkipProbe) {
         Write-Output ('[ok]   hub probe ' + $probeUrl + ' -> ' + $r.StatusCode)
     } catch {
         Write-Output ('[warn] hub probe failed: ' + $_.Exception.Message)
-        Write-Output '       start it first:  I:\AI\tokenhub\hub.ps1 up'
+        Write-Output '       start it first:  powershell -File I:\AI\tokenhub\start-ai.ps1'
     }
     if (-not $ok) { Write-Output '[warn] continuing anyway - the env file is still valid' }
 }

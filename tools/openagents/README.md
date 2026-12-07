@@ -70,13 +70,36 @@ key 随便填（8400 不校验），脚本默认写 `hub-local-8400`。
 1. **模型 id 必须带路由前缀**。`ark/doubao-seed-2-1-turbo-260628` 才是方舟那条腿；写成裸 `doubao-seed-2-1-turbo-260628` 会落到网关默认路由 `local`，由本机 1.5B 回答。
 2. **launcher 会自己装一份 dsh**（`npm i -g @deepseek-ai/dsh@0.2.1-rc.5`），跑在私有 `DSH_HOME` 里，跟桌面端 Harness（rc.3，`~/.dsh`）互不干扰；`~/.dsh/cordis.patch.yml` 对它无效，env 文件才是唯一开关。
 3. **网页端（workspace.openagents.org）的云端 agent 改不了**：Yumi 之类跑在 OpenAgents 那边，`127.0.0.1:8400` 对它没有意义。网页端能用到 8400 的前提，是同一工作空间里连上的是**本机 agent**。
-4. **网关要先起**：`I:\AI\tokenhub\hub.ps1 up`。`/v1/models` 已放行，launcher 的模型下拉能正常读。
+4. **网关要先起**：`powershell -File I:\AI\tokenhub\start-ai.ps1`（本机没有 `hub.ps1`）。`/v1/models` 已放行，launcher 的模型下拉能正常读。
+
+## 不点 UI 也能配：客户端自带控制服务
+
+启动时加 `--control-port=8470`（或设 `OPENAGENTS_CONTROL_PORT`），主进程会开一个本地 HTTP 服务；token 每次启动重写，读 `%USERPROFILE%\.openagents\control.token`，鉴权 `Authorization: Bearer <token>`。
+
+```powershell
+$tok = (Get-Content "$env:USERPROFILE\.openagents\control.token" -Raw).Trim()
+$h = @{ Authorization = "Bearer $tok" }
+Invoke-RestMethod http://127.0.0.1:8470/status  -Headers $h
+Invoke-RestMethod http://127.0.0.1:8470/agents  -Headers $h
+```
+
+可用路由：`GET /status /agents /catalog /logs?file=startup|daemon|renderer&tail=N /screenshot /workspaces /agents/env-fields?type= /chat/messages`；`POST /pair /window /install /agents/create /agents/env /agents/connect /agents/start /agents/stop /agents/remove /chat/send /quit`。UI 里那份 Configure 表单写的就是 `POST /agents/env` 背后的同一个 env 文件，两条路等价。
+
+`POST /agents/env` 的 body：`{"type":"deepseek","env":{"DEEPSEEK_API_KEY":"hub-local-8400","DEEPSEEK_BASE_URL":"http://127.0.0.1:8400/v1","DEEPSEEK_MODEL":"ark/doubao-seed-2-1-turbo-260628","DSH_PERMISSION_MODE":"workspace-write"}}`。
 
 ## 验证方法
 
-跑完看两处：
+一条命令复验（生成 patch → dsh headless 问一句 → 读账本）：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File verify_openagents_8400.ps1
+```
+
+期望输出：`[ok] hub … -> 200`、`[gen] patch bytes=913 endpoint=openai`、`[dsh] exit=0`、一段回复，最后是 `usage.jsonl` 尾部带 `client=deepseek-harness/0.2.1-rc.5`、`route=ark`、`status=200` 的行。
+
+或者看两处：
 
 - `I:\AI\logs\usage.jsonl` 新条目里 `client` 出现 `deepseek-harness/`，`route=ark`；
 - launcher 里该 agent 显示"已配置"（env 文件里有 key），发一句话能回。
 
-本目录两个脚本的等价性：`apply_openagents_env.py` 是在云上实跑验证过的参考实现（含幂等与保留未知键），`seed_openagents_8400.ps1` 是同一逻辑的 Windows 版本。
+本目录三个脚本的分工：`apply_openagents_env.py` 是跨平台参考实现（含幂等与保留未知键，云上实跑过），`seed_openagents_8400.ps1` 是同一逻辑的 Windows 版本，`verify_openagents_8400.ps1` 负责端到端复验。真机验收记录见 `docs/151`。
