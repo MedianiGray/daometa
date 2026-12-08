@@ -39,7 +39,7 @@ STATE: dict = {"llm": None, "model_path": "", "model_name": "local-gguf", "ctx":
 GPU_LOCK = threading.Lock()
 
 
-def load_model(path: str, ctx: int, threads: int, gpu_layers: int) -> None:
+def load_model(path: str, ctx: int, threads: int, gpu_layers: int, mlock: bool = False) -> None:
     t0 = time.time()
     # OMP 池大小跟着 --threads 走，免得两套线程数打架（llama.cpp 内部另有 n_threads_batch）
     os.environ.setdefault("OMP_NUM_THREADS", str(threads))
@@ -51,7 +51,7 @@ def load_model(path: str, ctx: int, threads: int, gpu_layers: int) -> None:
         n_batch=256,
         n_gpu_layers=gpu_layers,
         verbose=False,
-        use_mlock=False,
+        use_mlock=mlock,
         use_mmap=True,
     )
     STATE["llm"] = llm
@@ -463,6 +463,8 @@ def main() -> None:
     ap.add_argument("--ctx", type=int, default=2048)
     ap.add_argument("--threads", type=int, default=6)
     ap.add_argument("--gpu-layers", type=int, default=0)
+    # 把权重钉在物理内存里，避免被内存清理工具/系统修剪换出到 pagefile
+    ap.add_argument("--mlock", action="store_true")
     args = ap.parse_args()
 
     if not os.path.exists(args.model):
@@ -477,7 +479,7 @@ def main() -> None:
             f"先确认没有别的 infer_server 在跑：Get-CimInstance Win32_Process "
             f"-Filter \"Name like '%python%'\" | ? {{$_.CommandLine -like '*infer_server.py*'}}"
         )
-    load_model(args.model, args.ctx, args.threads, args.gpu_layers)
+    load_model(args.model, args.ctx, args.threads, args.gpu_layers, args.mlock)
     print(f"[infer] listening http://{args.host}:{args.port}", flush=True)
     try:
         srv.serve_forever()

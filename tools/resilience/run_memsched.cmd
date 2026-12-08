@@ -17,4 +17,8 @@ if exist "I:\AI\config\.purge_probe" (
   del /q "I:\AI\config\.purge_probe"
 )
 
-"%PY%" "I:\AI\tokenhub\memsched.py" --auto --low 1600 >> "%LOG%" 2>&1
+rem Low watermark 600 MB. It used to be 1600, but with the 1.5B model resident
+rem (~1.7 GB working set) free memory normally sits near 1.1 GB, so the old
+rem threshold fired every 5 minutes, trimmed 15-22 Doubao processes, and made
+rem Doubao re-read everything from disk (disk %time 197-603, queue 3-12).
+"%PY%" "I:\AI\tokenhub\memsched.py" --auto --low 600 >> "%LOG%" 2>&1
