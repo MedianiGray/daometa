@@ -213,3 +213,33 @@ powershell -File bind_agents_to_workspace.ps1 -Apply
 
 > 客户端「本地智能体」条数 = `daemon.yaml` 中带 `network` 的实例数；
 > 与 `POST /agents/create` 建了多少条、`/install` 装了多少个都无关。
+
+## 探针风暴与批量续装（sweep_stale_probes.ps1 / install_remaining.ps1，见 docs/169）
+
+控制面会对每个已注册类型做健康检查，跑 `<cli> status` 或 `--version`。某个 CLI 的 `status`
+挂住不返回时，每轮轮询都留下一个不退出的 node，几十轮之后就是几十个进程把物理内存吃光。
+实测一次清掉 48 个，提交量从 18.38 GB 回到 12.36 GB，8470 立即恢复响应。
+
+```powershell
+# 单次清扫：只杀"探针型"进程（命令行同时命中 .openagents\runtimes 与 status/--version）
+powershell -File sweep_stale_probes.ps1 -MinAgeSec 60
+# 循环清扫：安装期间挂着跑
+powershell -File sweep_stale_probes.ps1 -MinAgeSec 60 -IntervalSec 20 -LoopSec 9000
+```
+
+判据：**`runtimes\*` 下 node 进程数持续上涨、命令行是 `status`/`--version` = 探针堆积**，
+不是安装也不是 agent 在干活。`npm-cli.js` 与 postinstall 脚本命令行不含 ` status`，
+清扫不会误伤正在进行的安装；daemon 本体与 `agent_infra` 后端 utility 永远不杀。
+
+续装一批类型用包装脚本（队列写在脚本里），别在 `powershell.exe -File` 后面直接传 `-Types`：
+
+```powershell
+powershell -File install_remaining.ps1
+```
+
+原因：`-Types a b c` 会把后面的 token 吞进其它参数（报 `无法将值"aider"转换为类型 System.Int32`），
+逗号串 `-Types a,b,c` 又整体变成一个 type（日志出现 `start pi,goose,aider,...` 单行）。
+只有 PowerShell 会话内部传真数组才绑定正确。
+
+npm 走国内镜像（`~\.npmrc` 里 `registry=https://registry.npmmirror.com`），
+每类从 320~470 s 降到约 180 s；缓存仍在 `I:\UserData\35342\AppData\Local\npm-cache`。
