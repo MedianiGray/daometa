@@ -31,17 +31,19 @@ param(
 $ErrorActionPreference = 'Stop'
 
 function Get-NodeVersionString([string]$exe) {
+    # Do NOT use Start-Process here. In PS 5.1 Start-Process with redirected
+    # stdio + -Wait reports a bogus ExitCode for fast-exiting console apps,
+    # which produced a false "BADEXIT" on a perfectly good node.exe. The call
+    # operator captures stdout directly and $LASTEXITCODE is reliable.
     if (-not (Test-Path -LiteralPath $exe)) { return $null }
+    $Global:LASTEXITCODE = 0
     try {
-        $p = Start-Process -FilePath $exe -ArgumentList '--version' -NoNewWindow -PassThru `
-            -RedirectStandardOutput (Join-Path $env:TEMP 'ndprobe.out') `
-            -RedirectStandardError (Join-Path $env:TEMP 'ndprobe.err')
-        if (-not $p.WaitForExit(15000)) { $p.Kill(); return 'TIMEOUT' }
-        $out = ([IO.File]::ReadAllText((Join-Path $env:TEMP 'ndprobe.out'))).Trim()
-        if ($p.ExitCode -ne 0) { return 'BADEXIT' }
-        if ($out -notmatch '^v(\d+)\.(\d+)\.(\d+)') { return 'BADOUT' }
-        return $out
-    } catch { return 'ERROR' }
+        $out = (& $exe --version 2>&1 | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0) { return ('BADEXIT:' + $LASTEXITCODE) }
+        $m = [regex]::Match($out, 'v(\d+\.\d+\.\d+)')
+        if (-not $m.Success) { return 'BADOUT' }
+        return $m.Value
+    } catch { return ('ERROR:' + $_.Exception.Message) }
 }
 
 function Test-NodeUsable([string]$ver) {

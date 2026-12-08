@@ -3,16 +3,22 @@
 # Why this exists:
 #   The desktop app only starts its local control API (GET /status /agents /catalog,
 #   POST /agents/* /chat/send) when configuredControlPort() returns a value.
-#   Resolution order: argv "--control-port=<n>" -> env OPENAGENTS_CONTROL_PORT -> null (no server).
-#   A plain double-click start therefore has NO 8470 listener, which is layer 1 of the
-#   "Unable to connect to the remote server" wall.
+#   Resolution order: argv "--control-port=<n>" -> env OPENAGENTS_CONTROL_PORT -> null.
+#   A plain double-click start therefore has NO 8470 listener.
 #
 #   Env var does NOT work for the portable build: NSFX self-extract launches the inner
 #   process via ShellExecute and does not inherit the parent environment. Use the arg.
 #
-# Layer 2: startControlServer rewrites ~\.openagents\control.token on every start.
-#   Reusing the token read before launch gives 401/timeouts that look identical to
-#   "port not listening". This script waits for the port, then re-reads the token.
+# Layer 2: startControlServer rewrites ~\.openagents\control.token on every start,
+#   so a token read before launch gives 401/timeouts that look like "port not listening".
+#
+# Layer 3 (learned the hard way): restarting the UI without killing the node daemon
+#   leaves an orphan `node.exe agent-connector.js`. Two daemons then race on the same
+#   dsh profile (one run hung for 7 minutes and finally died with exit 0xFFFFFFFF),
+#   and every probe can be answered twice. So -Restart kills the whole stack.
+#
+# Policy: if the control plane is already healthy, do NOT relaunch. A needless restart
+#   costs 5 minutes and risks the orphan-daemon race above.
 #
 # Usage:
 #   powershell -ExecutionPolicy Bypass -File tools\openagents\start_openagents_control.ps1
@@ -22,16 +28,46 @@ param(
     [int]$Port = 8470,
     [string]$Portable = 'I:\AI\openagents\OpenAgents-1.1.19-win-x64-portable.exe',
     [string]$UserData = 'C:\Users\35342\AppData\Roaming\OpenAgents',
+    [int]$TimeoutSec = 600,
     [switch]$Restart
 )
 
 $ErrorActionPreference = 'Stop'
 $tokenFile = Join-Path $HOME '.openagents\control.token'
 
-if ($Restart) {
+function Test-Control([int]$p) {
+    if (-not (Test-Path -LiteralPath $tokenFile)) { return $false }
+    try {
+        $tok = [IO.File]::ReadAllText($tokenFile).Trim()
+        $null = Invoke-RestMethod -Uri "http://127.0.0.1:$p/status" -Headers @{ Authorization = "Bearer $tok" } -TimeoutSec 8
+        return $true
+    } catch { return $false }
+}
+
+function Stop-Stack([int]$p) {
     Get-Process -Name OpenAgents, 'OpenAgents-1.1.19-win-x64-portable' -ErrorAction SilentlyContinue |
-        ForEach-Object { $_.Kill() }
-    Start-Sleep -Seconds 4
+        ForEach-Object { try { $_.Kill() } catch { } }
+    Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -like '*agent-connector.js*' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 5
+    for ($i = 0; $i -lt 15; $i++) {
+        $c = Get-NetTCPConnection -State Listen -LocalPort $p -ErrorAction SilentlyContinue
+        if (-not $c) { break }
+        Start-Sleep -Seconds 2
+    }
+}
+
+if (-not $Restart -and (Test-Control $Port)) {
+    $tok = [IO.File]::ReadAllText($tokenFile).Trim()
+    Write-Host ("control plane already UP on " + $Port + " - not relaunching")
+    $st = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/status" -Headers @{ Authorization = "Bearer $tok" } -TimeoutSec 8
+    Write-Host ("coreReady={0} daemonPid={1}" -f $st.coreReady, $st.daemonPid)
+    $ag = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/agents" -Headers @{ Authorization = "Bearer $tok" } -TimeoutSec 10
+    foreach ($a in $ag.agents) {
+        Write-Host ("  {0,-14} state={1,-8} model={2}" -f $a.name, $a.state, $a.model)
+    }
+    exit 0
 }
 
 if (-not (Test-Path -LiteralPath $Portable)) {
@@ -39,15 +75,18 @@ if (-not (Test-Path -LiteralPath $Portable)) {
     exit 2
 }
 
+Write-Host 'stopping existing stack (UI + node daemon)...'
+Stop-Stack $Port
+
 $argLine = "--control-port=$Port --user-data-dir=`"$UserData`""
 $proc = Start-Process -FilePath $Portable -ArgumentList $argLine -PassThru
 Write-Host "launched pid=$($proc.Id) arg=$argLine"
 
-# First start passes node check, OTA bundle and npm probe; 3-5 min on a slow network.
-$deadline = (Get-Date).AddSeconds(300)
+# First start does node check, OTA bundle and npm probe: 3-6 min on this box.
+$deadline = (Get-Date).AddSeconds($TimeoutSec)
 $ready = $false
 while ((Get-Date) -lt $deadline) {
-    Start-Sleep -Seconds 5
+    Start-Sleep -Seconds 6
     if (-not (Test-Path -LiteralPath $tokenFile)) { continue }
     try {
         $tok = [IO.File]::ReadAllText($tokenFile).Trim()
@@ -61,13 +100,12 @@ while ((Get-Date) -lt $deadline) {
 }
 
 if (-not $ready) {
-    Write-Host "control plane did not come up on port $Port within 300s"
+    Write-Host ("control plane did not come up on port " + $Port + " within " + $TimeoutSec + "s")
     exit 3
 }
 
 $tok = [IO.File]::ReadAllText($tokenFile).Trim()
 Write-Host "token (re-read after start): $tok"
-Write-Host "usage: Invoke-RestMethod -Uri http://127.0.0.1:$Port/agents -Headers @{Authorization='Bearer $tok'}"
 Write-Host "agents:"
 $ag = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/agents" `
     -Headers @{ Authorization = "Bearer $tok" } -TimeoutSec 10

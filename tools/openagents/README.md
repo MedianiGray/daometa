@@ -41,15 +41,19 @@ OpenAgents 不是"自己说话"的客户端——它是编排层：把 Claude Co
 powershell -NoProfile -ExecutionPolicy Bypass -File repair_all_openagents.ps1 -CleanToken
 ```
 
-串五步：托管 Node 自愈 → 控制面带参启动并重读 token → 写 env → 重启两条 agent → 探针并比对账本，最后打 PASS/FAIL 表，退出码即结论。
+串五步：托管 Node 自愈 → 控制面（健康就不重启）→ 写 env → 只对未运行的 agent 发 start → 每 agent 独立探针并按其 client 标签核对账本，最后打 PASS/FAIL 表，退出码即结论。实测见 `docs/158`。
+
+**别做的事**：不要手动"先 stop 再 start"。写 env 会让 daemon 自己 reload 重启 adapter，紧随其后的 stop 会把 adapter 按死（`state=stopped`，探针从此无人应答）。
+
+**重启的姿势**：必须连 node daemon 一起杀，只杀 `OpenAgents*.exe` 会留下孤儿 daemon，两条 daemon 抢同一 dsh profile 会让 dsh 卡死（`exit 0xFFFFFFFF`）。`-Restart` 已经替你做了。
 
 ### 分步
 
 | 脚本 | 什么时候用 |
 |---|---|
 | `fix_managed_node.ps1` | agent 报 `version_incompatible`、或 `~\.openagents\nodejs\node.exe` 不见了（客户端冒烟判死后重下失败） |
-| `start_openagents_control.ps1` | 接口全报 `Unable to connect`：8470 默认不起，必须带 `--control-port` |
-| `clean_dsh_platform_token.ps1` | 清 dsh 的 `platform.deepseek.com` 暗门；`-Restore` 可回滚 |
+| `start_openagents_control.ps1` | 接口全报 `Unable to connect`：8470 默认不起，必须带 `--control-port`；已健康则只报告不重启 |
+| `clean_dsh_platform_token.ps1` | 清 dsh `~\.dsh\.credentials.yaml` 里 `records:` 下的 `deepseek-account-platform/*`；`-Restore` 可回滚 |
 | `probe_doubao_mcp.ps1` | 只读探测豆包客户端有没有 MCP/local-API 口子 |
 | `repair_all_openagents.ps1` | 上面几件一起做 |
 
