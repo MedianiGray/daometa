@@ -192,11 +192,32 @@ foreach ($rep in 1..$Repeat) {
                     $row.latency_ms_sum = ($mine | Measure-Object -Property latency_ms -Sum).Sum
                 }
             } else { $row.ok = $false }
+            $row.fail_kind = 'ok'
+            if (-not $row.ok) {
+                if (-not $sendOk) {
+                    $row.fail_kind = 'send_refused'
+                } else {
+                    # "ok=False" used to be one number for three different diseases
+                    # (docs/164): a lost reply with no socket, a reply that landed after
+                    # the timeout, and a run the gateway kept answering 429. Re-scan the
+                    # ledger from the send up to now and tell them apart.
+                    $post = Get-LedgerRows $sentAt.AddSeconds(-2) ((Get-Date).AddSeconds(3))
+                    $postMine = @($post | Where-Object { ([string]$_.client).StartsWith($clientPrefix[$a]) })
+                    if ($postMine.Count -eq 0) {
+                        $row.fail_kind = 'no_socket'
+                    } elseif (@($postMine | Where-Object { [string]$_.status -eq '200' }).Count -eq 0) {
+                        $row.fail_kind = 'gateway_429'
+                    } else {
+                        $row.fail_kind = 'late_reply'
+                    }
+                    $row.ledger_rows_post = $postMine.Count
+                }
+            }
             $results += [pscustomobject]$row
 
-            $line = '{0,-13} {1,-3} r{2} ok={3} wall={4}s chars={5} rows={6} ptok(max)={7} ctok={8} rt={9} st={10}' -f `
+            $line = '{0,-13} {1,-3} r{2} ok={3} kind={11} wall={4}s chars={5} rows={6} ptok(max)={7} ctok={8} rt={9} st={10}' -f `
                 $row.agent, $row.prompt, $row.repeat, $row.ok, $row.wall_s, $row.reply_chars,
-                $row.ledger_rows, $row.prompt_tokens_max, $row.completion_tokens_sum, $row.route, $row.status
+                $row.ledger_rows, $row.prompt_tokens_max, $row.completion_tokens_sum, $row.route, $row.status, $row.fail_kind
             Say $line
         }
     }
@@ -205,11 +226,11 @@ foreach ($rep in 1..$Repeat) {
 # ---------- summary ----------
 Say ''
 Say '## summary'
-Say '| agent | prompt | ok | wall_s | chars | ledger_rows | prompt_tokens_max | completion_sum | route | status | model |'
-Say '|---|---|---|---|---|---|---|---|---|---|---|'
+Say '| agent | prompt | ok | fail_kind | wall_s | chars | ledger_rows | prompt_tokens_max | completion_sum | route | status | model |'
+Say '|---|---|---|---|---|---|---|---|---|---|---|---|'
 foreach ($r in $results) {
-    Say ('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8} | {9} | {10} |' -f `
-        $r.agent, $r.prompt, $r.ok, $r.wall_s, $r.reply_chars, $r.ledger_rows,
+    Say ('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8} | {9} | {10} | {11} |' -f `
+        $r.agent, $r.prompt, $r.ok, $r.fail_kind, $r.wall_s, $r.reply_chars, $r.ledger_rows,
         $r.prompt_tokens_max, $r.completion_tokens_sum, $r.route, $r.status, $r.model)
 }
 

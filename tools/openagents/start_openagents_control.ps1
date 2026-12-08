@@ -29,6 +29,7 @@ param(
     [string]$Portable = 'I:\AI\openagents\OpenAgents-1.1.19-win-x64-portable.exe',
     [string]$UserData = 'C:\Users\35342\AppData\Roaming\OpenAgents',
     [int]$TimeoutSec = 600,
+    [int]$MaxWaitSec = 1500,
     [switch]$Restart
 )
 
@@ -82,9 +83,16 @@ $argLine = "--control-port=$Port --user-data-dir=`"$UserData`""
 $proc = Start-Process -FilePath $Portable -ArgumentList $argLine -PassThru
 Write-Host "launched pid=$($proc.Id) arg=$argLine"
 
-# First start does node check, OTA bundle and npm probe: 3-6 min on this box.
-$deadline = (Get-Date).AddSeconds($TimeoutSec)
+# First start does node check, OTA bundle and npm probe. Measured on this box:
+# 187 s when the port came up clean, 10 min in the worst case (docs/164). So the
+# deadline is not fixed: it extends while the launcher/inner process is still alive,
+# and it fails early the moment the process exits -- an exited process will never
+# bind, and waiting the full budget only hides the reason.
+$startAt = Get-Date
+$deadline = $startAt.AddSeconds($TimeoutSec)
+$maxDeadline = $startAt.AddSeconds($MaxWaitSec)
 $ready = $false
+$sawInner = $false
 while ((Get-Date) -lt $deadline) {
     Start-Sleep -Seconds 6
     if (-not (Test-Path -LiteralPath $tokenFile)) { continue }
@@ -97,10 +105,25 @@ while ((Get-Date) -lt $deadline) {
         $ready = $true
         break
     } catch { }
+
+    $alive = -not $proc.HasExited
+    $innerN = @(Get-Process -Name 'OpenAgents' -ErrorAction SilentlyContinue).Count
+    if ($innerN -gt 0 -and -not $sawInner) {
+        $sawInner = $true
+        Write-Host ("inner UI process up after " + [int]((Get-Date) - $startAt).TotalSeconds + "s; extending wait")
+        $deadline = [DateTime]([Math]::Min($maxDeadline.Ticks, ((Get-Date).AddSeconds($TimeoutSec)).Ticks))
+    }
+    if (-not $alive -and $innerN -eq 0) {
+        Write-Host ("launcher exited before binding " + $Port + " after " + [int]((Get-Date) - $startAt).TotalSeconds + "s")
+        Write-Host 'hint: an exited portable never binds; check that no other instance holds the user-data dir, then relaunch'
+        exit 4
+    }
+    Write-Host ("waiting... " + [int]((Get-Date) - $startAt).TotalSeconds + "s alive=" + $alive + " inner=" + $innerN)
 }
 
 if (-not $ready) {
-    Write-Host ("control plane did not come up on port " + $Port + " within " + $TimeoutSec + "s")
+    Write-Host ("control plane did not come up on port " + $Port + " within " + [int]((Get-Date) - $startAt).TotalSeconds + "s")
+    Write-Host ("still running: launcher=" + (-not $proc.HasExited) + " inner=" + @(Get-Process -Name 'OpenAgents' -ErrorAction SilentlyContinue).Count)
     exit 3
 }
 

@@ -158,3 +158,13 @@ RESULT: PASS (4 groups: status, agent-joined, round-trip, ledger)
 `bench_agents.ps1` 跑前依次调 guard（等 install 收尾）→ heal（自动释放挂死）→ overlay（恢复 patch），三行都会打在报告头。
 
 事故形状备忘：控制面从 shell 拉起的 portable 实例解包耗时 187 s～10 min，解包期间 8470 不监听且进程可能先退出；先看端口再决定是否重拉，别把它当"脚本坏了"。
+## keep_control_up.ps1（控制面守护，见 docs/165）
+
+| 参数 | 含义 |
+|---|---|
+| `-Port 8470` | 监控端口 |
+| `-IntervalSec 30` | 轮询间隔 |
+| `-MaxRelaunch 6` | 重拉预算，用完 exit 7 |
+| `-Once` | 单次判定：监听 exit 0，端口掉但进程在 exit 6，已重拉也是 6 |
+
+判据：端口不监听且 `OpenAgents*` 进程数为 0 才重拉；进程还在只是没监听就只等，避免叠开第二个栈。
