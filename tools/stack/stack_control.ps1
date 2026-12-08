@@ -51,12 +51,19 @@ function Show-Status {
   Write-Output ('commit={0}/{1} GB  free={2} MB' -f [math]::Round($mem.CommittedBytes / 1GB, 2), [math]::Round($mem.CommitLimit / 1GB, 2), $mem.AvailableMBytes)
   $probe = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.CommandLine -match '\.openagents\\runtimes' })
   Write-Output ('probe node children=' + $probe.Count)
+  # The two helper loops are what brings the stack back after a -Stop, so they
+  # are part of the "is it really down" answer, not an implementation detail.
+  $loops = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'memsched_loop|sweep_stale_probes' })
+  Write-Output ('helper loops=' + $loops.Count)
 }
 
 if ($Stop) {
   # Only these command lines. Never a blanket "kill all python/node" - the Doubao
   # client, the editor and the user's own sessions live in the same process space.
-  $patterns = @('hubrouter\.py', 'infer_server\.py', 'tokenhub_queue\.py', 'memsched\.py', 'sweep_stale_probes', 'agent-launcher', 'OpenAgents')
+  # memsched_loop / sweeper_loop must be in this list: they are the parents that
+  # respawn memsched.py and the sweeper every few minutes, so killing only the
+  # python child used to leave the stack quietly coming back after "stop".
+  $patterns = @('hubrouter\.py', 'infer_server\.py', 'tokenhub_queue\.py', 'memsched_loop', 'memsched\.py', 'sweep_stale_probes', 'agent-launcher', 'OpenAgents')
   $killed = 0
   foreach ($p in (Get-CimInstance Win32_Process)) {
     if (-not $p.CommandLine) { continue }
