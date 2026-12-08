@@ -193,3 +193,23 @@ powershell -File provision_all_agents.ps1 -Apply
 | openclaw / codex / opencode / hermes / kimi / aider / deepseek / mimo-code / mini-swe-agent / openworker / pi / qwen-code / codebuddy | claude / cursor / amp / antigravity / cline / codearts / commandcode / gemini / copilot / goose / kiro / nanoclaw / qoder / qoder-cn |
 
 `install_catalog_agents.ps1` 只装 npm 全局包那 11 类（claude / openclaw / codex / kimi / cline / commandcode / copilot / gemini / pi / qwen-code / codebuddy），串行是故意的：并行 npm 会把 120 GB 系统盘打满、还抢本地模型的内存带宽。`POST /install` 的 body 是 `{"type":"..."}`（给 `name` 会 400 `missing 'type'`），返回 202，装完 `GET /catalog` 的 `installed` 里多一条。
+
+## 建完必须绑定工作区（bind_agents_to_workspace.ps1）
+
+`POST /agents/create` 建出来的是**本地孤岛**：`daemon.yaml` 里只有 `name/type/role`，没有 `network` / `node_id`。客户端「本地智能体」按 `network` 分组渲染，未绑定的实例不计数 —— 这就是「建了 27 条、界面只显示 2 条」的全部原因（详见 `docs/167`）。装 CLI 只改 `health.installed`，不改可见度。
+
+```powershell
+# 干跑，只打印会补哪些实例
+powershell -File bind_agents_to_workspace.ps1
+# 补 network + node_id，写前自动备份，写完自动核对 GET /agents
+powershell -File bind_agents_to_workspace.ps1 -Apply
+```
+
+- 绑定值默认从已绑实例推断（`network` 取工作区 slug，`node_id` 取本机 node），也可 `-Network/-NodeId` 显式给。
+- `daemon.yaml` 被守护进程监视，改完热加载，不用重启控制面（实测 5 秒内 `GET /agents` 分组变 27/27）。
+- 绑定即入网：各类型轮询器会自动起来连工作区事件流（`Poll #1..3: 0 messages` 是正常日志）。它们只是轮询器，不是完整 CLI，实测 6 个 node 进程合计 258 MB。
+
+判据：
+
+> 客户端「本地智能体」条数 = `daemon.yaml` 中带 `network` 的实例数；
+> 与 `POST /agents/create` 建了多少条、`/install` 装了多少个都无关。
