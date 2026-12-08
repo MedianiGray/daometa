@@ -35,6 +35,24 @@ OpenAgents 不是"自己说话"的客户端——它是编排层：把 Claude Co
 
 ## 用法
 
+### 一条命令全修（推荐先跑这个）
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File repair_all_openagents.ps1 -CleanToken
+```
+
+串五步：托管 Node 自愈 → 控制面带参启动并重读 token → 写 env → 重启两条 agent → 探针并比对账本，最后打 PASS/FAIL 表，退出码即结论。
+
+### 分步
+
+| 脚本 | 什么时候用 |
+|---|---|
+| `fix_managed_node.ps1` | agent 报 `version_incompatible`、或 `~\.openagents\nodejs\node.exe` 不见了（客户端冒烟判死后重下失败） |
+| `start_openagents_control.ps1` | 接口全报 `Unable to connect`：8470 默认不起，必须带 `--control-port` |
+| `clean_dsh_platform_token.ps1` | 清 dsh 的 `platform.deepseek.com` 暗门；`-Restore` 可回滚 |
+| `probe_doubao_mcp.ps1` | 只读探测豆包客户端有没有 MCP/local-API 口子 |
+| `repair_all_openagents.ps1` | 上面几件一起做 |
+
 Windows（PowerShell）：
 
 ```powershell
