@@ -458,6 +458,14 @@ def usage_today() -> int:
 
 def record(model: str, pt: int, ct: int, latency_ms: int,
            stream: bool, client: str, route: str, status: int) -> None:
+    # 429 是"这一家此刻不收活"，不只是这一次失败：给该路由挂 60 秒冷宫，
+    # 后续同类请求直接越过它。record() 是所有出口的唯一汇点，写在这里
+    # 流式/非流式/降级重发三条路都不会漏。
+    if status == 429 and route:
+        try:
+            _set_cooldown(route)
+        except Exception:
+            pass
     rec = {
         "ts": datetime.now().isoformat(timespec="seconds"),
         "day": _today(),
@@ -499,6 +507,71 @@ def _extract_usage(payload: dict) -> tuple[int, int]:
 # ----------------------------------------------------------------------------
 # 路由
 # ----------------------------------------------------------------------------
+ARK_MODELS_FILE = os.path.join(HERE, "..", "config", "models.json")
+_ark_models_cache = {"mtime": 0.0, "ids": [], "alive": [], "think": {}}
+
+
+def _ark_load() -> dict:
+    """读 models.json 快照（按 mtime 缓存）。读不到就保留上一次的，绝不抛。
+
+    三份东西各管一件事：
+      ids    —— 账号清单里所有能走 chat 的名字（目录）
+      alive  —— 其中实测 200 的（菜单）。没做过实测的按"活"算，保持向后兼容
+      think  —— 每个名字支持的 thinking 类型，用来决定要不要发 thinking=disabled
+    """
+    try:
+        st = os.stat(ARK_MODELS_FILE)
+    except OSError:
+        return _ark_models_cache
+    if st.st_mtime != _ark_models_cache["mtime"]:
+        try:
+            with open(ARK_MODELS_FILE, "r", encoding="utf-8") as f:
+                doc = json.load(f)
+            rows = [m for m in (doc.get("models") or []) if m.get("chat") and m.get("id")]
+            ids = [m["id"] for m in rows]
+            alive = [m["id"] for m in rows if (m.get("probe") or {}).get("ok", True)]
+            think = {m["id"]: (m.get("thinking_types") or []) for m in rows}
+        except (OSError, ValueError, KeyError):
+            return _ark_models_cache
+        _ark_models_cache.update({"mtime": st.st_mtime, "ids": ids,
+                                  "alive": alive, "think": think})
+    return _ark_models_cache
+
+
+def _arkany_models() -> list[str]:
+    """方舟账号里"现在真能出字"的模型名白名单（菜单用）。
+
+    权威来源是 /api/v3/models 的落盘快照 + probe_ark_models.py 回写的实测状态。
+    读不到就返回空表，调用方按"不校验"处理 —— 宁可让上游 404，
+    也不要因为清单文件缺失把整条透传路由打死。
+    """
+    d = _ark_load()
+    return list(d["alive"] or d["ids"])
+
+
+def _ark_all_chat() -> list[str]:
+    """账号清单里所有 chat 名字（含已 429/404 的），用来区分"没这模型"和"这模型不可用"。"""
+    return list(_ark_load()["ids"])
+
+
+def _ark_probe_of(mid: str) -> dict:
+    """取某个模型的实测记录，用来在报错里写清它是被暂停还是不存在。"""
+    try:
+        with open(ARK_MODELS_FILE, "r", encoding="utf-8") as f:
+            doc = json.load(f)
+        for m in doc.get("models") or []:
+            if m.get("id") == mid:
+                return m.get("probe") or {}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _ark_think_types(mid: str) -> list[str]:
+    """该模型支持的 thinking 类型（enabled/disabled/auto）。清单里没有就返回空表。"""
+    return list(_ark_load()["think"].get(mid) or [])
+
+
 def route_by_name(name: str) -> dict | None:
     for r in CFG["routes"]:
         if r["name"] == name:
@@ -653,19 +726,40 @@ def _rebind_body(raw: bytes, route: dict) -> bytes:
     return json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 
+_COOLDOWN = {}
+COOLDOWN_SEC = 60.0
+
+
+def _set_cooldown(name: str, sec: float = COOLDOWN_SEC) -> None:
+    _COOLDOWN[name] = time.time() + sec
+
+
+def _in_cooldown(name: str) -> bool:
+    until = _COOLDOWN.get(name)
+    if not until:
+        return False
+    if time.time() >= until:
+        _COOLDOWN.pop(name, None)
+        return False
+    return True
+
+
 def _pick_fallback(name: str, tried: list):
     """按 fallback 链挑下一个未尝试的路由。配置支持字符串或列表。
 
     列表即"多级降级"：ark → ds → kimi → glm → local，哪家还有额度就用哪家。
+    刚 429 过的路由进 60 秒冷宫：ark 家族一起限流时，不跳过去白挨一次，
+    但只有在链上还有别的候选时才跳过——只剩它，还是得试。
     """
     fb = (CFG.get("fallback") or {}).get(name)
     if not fb:
         return None
     cands = fb if isinstance(fb, list) else [fb]
-    for c in cands:
-        if c not in tried and route_ready(route_by_name(c)):
+    fresh = [c for c in cands if c not in tried and route_ready(route_by_name(c))]
+    for c in fresh:
+        if not _in_cooldown(c):
             return c
-    return None
+    return fresh[0] if fresh else None
 
 
 # ----------------------------------------------------------------------------
@@ -1014,6 +1108,16 @@ class Handler(BaseHTTPRequestHandler):
             prefixes = r.get("prefix") or []
             if not base or not prefixes:
                 continue
+            # 方舟：清单端点在 /api/v3/models，不是 OpenAI 的 /v1/models。
+            # 以前按 /v1/models 探，方舟所有路由都 404，账号里另外二十几个 chat 模型
+            # 因此从清单里消失 —— 客户端看不到也就发不出去。改成读落盘快照，
+            # 一次枚举全部 chat 模型，统一挂 arkany/ 前缀（透传路由按后缀取值）。
+            if "ark.cn-beijing.volces.com" in base:
+                known = _arkany_models()
+                if known:
+                    for mid in known:
+                        add("arkany/" + mid, "arkany", "upstream")
+                    continue
             pfx = prefixes[0]
             try:
                 scheme, host, port, https, full = build_target(base, "/v1/models")
@@ -1076,6 +1180,34 @@ class Handler(BaseHTTPRequestHandler):
         forced = self.headers.get("X-Hub-Route")
 
         route, upstream_model = match_route(model, forced)
+        # 透传路由的白名单校验：名字不在 models.json 里就不要发出去。
+        # 为什么必须挡：方舟对不存在的模型回 404，而 404 会走降级链，最后落本机 1.5B，
+        # 客户端拿到的是 200 —— 又是一个"看起来成功、其实换了个脑子"的假阳性。
+        if route.get("name") == "arkany" and not route.get("model"):
+            alive = _arkany_models()
+            if alive and upstream_model not in alive:
+                allc = _ark_all_chat()
+                pr = _ark_probe_of(upstream_model)
+                if upstream_model in allc:
+                    self._json(409, {
+                        "error": "model_unavailable",
+                        "route": "arkany",
+                        "model": upstream_model,
+                        "upstream_status": pr.get("status"),
+                        "upstream_code": pr.get("error_code") or "",
+                        "verified_at": pr.get("verified_at") or "",
+                        "hint": "账号清单里有这个名字，但实测打不通（429=额度暂停 / 404=该模型未开通）。"
+                                "换 arkany/doubao-seed-2-0-lite-260428 或 arkany/deepseek-v4-pro-ga-260813；"
+                                "恢复豆包 2-1 需在方舟控制台调安全体验模式"})
+                else:
+                    self._json(400, {
+                        "error": "unknown_model",
+                        "route": "arkany",
+                        "model": upstream_model,
+                        "known": len(alive),
+                        "hint": "该名字不在 models.json 的 chat 白名单里。清单 GET http://127.0.0.1:8400/v1/models ，"
+                                "更新用 python I:\\AI\\tokenhub\\sync_ark_models.py"})
+                return
         # 无钥路由不再假装能用：直接改派到有钥的云（方舟那条接力腿），并留痕。
         # 不这么做的话，`ds/` 会一路 401 撞到 local，回一个"200 + 本机 1.5B"。
         self._no_key_pivot = None
@@ -1099,6 +1231,11 @@ class Handler(BaseHTTPRequestHandler):
         if route.get("kind") == "pool":
             route, lane = resolve_pool(route)
         body["model"] = route.get("model") or upstream_model
+        # 透传路由的思考开关按模型能力逐个决定：清单里写了支持 disabled 才发这个字段，
+        # 没写的（character / 老 qwen）原样放行，免得一句 400 把模型判死。
+        if route.get("name") == "arkany" and "thinking" not in body:
+            if "disabled" in _ark_think_types(body["model"]):
+                body["thinking"] = {"type": "disabled"}
         # 出字场景不要思考链：方舟 turbo 默认 auto，思考 token 能吃掉正文十几倍
         # （实测 4,384 ct 里正文明明只有 249 字）。路由标 no_think 且客户端没显式要求时才关。
         if route.get("no_think") and "thinking" not in body:
@@ -1515,6 +1652,43 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         status = resp.status
+
+        # 降级后的这一跳同样要能继续降级。旧版在这里直接写响应：ark 家族整体
+        # 429 时，第一跳已落在 arkpro，429 就原样吐回客户端，后面的 arklite/
+        # arkmini/local 再没机会被试——账本里连续十几行 route=arkpro st=429、
+        # 一行降级都没有，就是这么来的。
+        if _need_fallback(status):
+            payload = resp.read()
+            fb = _pick_fallback(route["name"], tried)
+            if fb:
+                fr = route_by_name(fb)
+                if fr:
+                    tried.append(fb)
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    record(model, 0, 0, int((time.time() - started) * 1000),
+                           True, client, route["name"], status)
+                    body = _rebind_body(body, fr)
+                    self._forward_retry(fr, path, body, model, client, tried, started)
+                    return
+            record(model, 0, 0, int((time.time() - started) * 1000), True, client, route["name"], status)
+            self.send_response(status)
+            self.send_header("Content-Type", _utf8_content_type(resp.getheader("Content-Type"), "application/json; charset=utf-8"))
+            self.send_header("Content-Length", str(len(payload)))
+            if len(tried) > 1:
+                self.send_header("x-hub-fallback", "->".join(tried))
+            self.send_header("x-hub-route", route["name"])
+            self.send_header("x-hub-model", str(model))
+            self.end_headers()
+            self.wfile.write(payload)
+            try:
+                conn.close()
+            except Exception:
+                pass
+            return
+
         self.send_response(status)
         self.send_header("Content-Type", _utf8_content_type(resp.getheader("Content-Type"), "text/event-stream; charset=utf-8"))
         self.send_header("Cache-Control", "no-cache")

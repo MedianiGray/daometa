@@ -128,12 +128,44 @@ $env:DEEPSEEK_API_KEY = "sk-xxxx"
 curl http://127.0.0.1:8400/stats
 ```
 
+## arkany/ —— 透传路由（1.66.42）
+
+方舟账号里的模型不是每条都值得手写一条路由。`arkany/` 解决这件事：**前缀之后的名字原样发给方舟**，26 个 chat 模型共用一条配置，靠白名单把关。
+
+```bash
+curl -s http://127.0.0.1:8400/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"arkany/doubao-seed-2-0-lite-260428","messages":[{"role":"user","content":"hi"}],"max_tokens":8}'
+```
+
+三条语义，都由 `I:\AI\config\models.json` 决定：
+
+| 情形 | 返回 |
+|---|---|
+| 名字在册且实测 200 | 正常转发，`x-hub-model` 就是它本身，**不降级** |
+| 名字在册但实测打不通（429 额度暂停 / 404 未开通） | `409 model_unavailable`，带 `upstream_status` / `upstream_code` |
+| 名字不在册 | `400 unknown_model` |
+
+**为什么不降级**：`arkany` 的语义是"我点名要这个模型"。降级会让 429 的豆包请求被 deepseek 接走并回 200，客户端以为在跟豆包说话 —— 这类假成功是本项目反复踩的坑，宁可直接报错。
+
+两条维护脚本（都在 `I:\AI\tokenhub\`，仓库内是本副本）：
+
+```powershell
+python I:\AI\tokenhub\sync_ark_models.py     # 拉 /api/v3/models → I:\AI\config\models.json
+python I:\AI\tokenhub\probe_ark_models.py    # 逐模型真打，回写 probe.ok/status，输出 ark_model_probe.md
+```
+
+清单按 mtime 热载，改完不用重启网关。
+
 ## 文件
 
 | 文件 | 说明 |
 |---|---|
 | `hubrouter.py` | 网关本体，零第三方依赖 |
-| `hub.json` | 路由配置（同步自 `I:\AI\config\hub.json`） |
+| `hub.json` | 路由配置（同步自 `I:\AI\config\hub.json`，含 `arkany` 透传路由） |
+| `sync_ark_models.py` | 拉方舟 `/api/v3/models` 落成 `models.json`（副本） |
+| `probe_ark_models.py` | 逐模型真打，回写实测状态（副本） |
+| `models.snapshot.json` | 2026-12-08 18:32 的清单快照（26 chat / 14 可用） |
 | `selftest.py` | 8 项端到端自检 |
 | `kvcache_probe.py` | 前缀缓存四组对照（同前缀／追加／破前缀），实测 15.18s → 0.77s |
 | `probe_llamaserver.py` | llama-server 到货验收：速度、前缀缓存、工具原生命中率三项 |

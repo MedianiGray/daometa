@@ -31,9 +31,11 @@
         baseURL: "http://127.0.0.1:8400/v1"
         apiKeyEnv: DEEPSEEK_API_KEY
         models:
-          - id: "ark/doubao-seed-2-1-turbo-260628"
+          - id: "arkany/doubao-seed-2-0-lite-260428"
+          - id: "arkany/deepseek-v4-pro-ga-260813"
+          - id: "arkany/glm-5-4-261123"
 
 - id: agent-default-model
   config:
     provider: openai-gateway
-    model: "ark/doubao-seed-2-1-turbo-260628"
+    model: "arkany/doubao-seed-2-0-lite-260428"

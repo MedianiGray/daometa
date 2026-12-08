@@ -193,6 +193,17 @@
       "timeout": 180,
       "kind": "cloud",
       "model": "deepseek-v4-1-flash-economy-261017"
+    },
+    {
+      "name": "arkany",
+      "prefix": [
+        "arkany/"
+      ],
+      "base": "https://ark.cn-beijing.volces.com/api/v3",
+      "key_env": "ARK_API_KEY",
+      "timeout": 240,
+      "kind": "cloud",
+      "note": "透传路由：不设 model，前缀后面的名字原样发给方舟，账号里 26 个 chat 模型都从这里打。白名单来自 I:\\AI\\config\\models.json（sync_ark_models.py 生成），不在表里的名字回 400 unknown_model，不降级到 local 假装成功。"
     }
   ],
   "fallback": {
