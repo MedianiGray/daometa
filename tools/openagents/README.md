@@ -172,3 +172,24 @@ RESULT: PASS (4 groups: status, agent-joined, round-trip, ledger)
 | `-Once` | 单次判定：监听 exit 0，端口掉但进程在 exit 6，已重拉也是 6 |
 
 判据：端口不监听且 `OpenAgents*` 进程数为 0 才重拉；进程还在只是没监听就只等，避免叠开第二个栈。
+
+## 27 类全量铺开（provision_all_agents.ps1 / install_catalog_agents.ps1）
+
+`GET /catalog` 的 `catalog` 数组就是全部可装类型，实测 27 类；`supportedTypes` 与之一致。原先只有 deepseek / opencode 两个实例，客户端里自然只看得见两三个。
+
+```powershell
+# 干跑看映射，不写任何东西
+powershell -File provision_all_agents.ps1
+# 真下发：每类型写一份 <type>.env，再建一个 <type>-hub 实例
+powershell -File provision_all_agents.ps1 -Apply
+```
+
+`-Apply` 只建实例、**不 start**：8 GB 内存塞不下 27 个进程，实例在客户端里列出来、按需再开。
+
+端点映射按 catalog 的 `env_config` 自动挑：优先 `OPENAI_BASE_URL`，其次 `LLM_BASE_URL`，再其次任何非 `ANTHROPIC` 的 `*_BASE_URL` / `*API_BASE` / `*__HOST`；key 由选中字段把 `BASE_URL` 换成 `API_KEY` 得到，模型取第一个 `*MODEL`。实测 13 类有端点开关（可真正指向 8400），14 类只能走厂商登录：
+
+| 能指向 8400 | 只能厂商登录 |
+|---|---|
+| openclaw / codex / opencode / hermes / kimi / aider / deepseek / mimo-code / mini-swe-agent / openworker / pi / qwen-code / codebuddy | claude / cursor / amp / antigravity / cline / codearts / commandcode / gemini / copilot / goose / kiro / nanoclaw / qoder / qoder-cn |
+
+`install_catalog_agents.ps1` 只装 npm 全局包那 11 类（claude / openclaw / codex / kimi / cline / commandcode / copilot / gemini / pi / qwen-code / codebuddy），串行是故意的：并行 npm 会把 120 GB 系统盘打满、还抢本地模型的内存带宽。`POST /install` 的 body 是 `{"type":"..."}`（给 `name` 会 400 `missing 'type'`），返回 202，装完 `GET /catalog` 的 `installed` 里多一条。
