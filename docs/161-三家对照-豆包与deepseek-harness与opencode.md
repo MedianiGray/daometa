@@ -52,6 +52,18 @@
 
 **本节数字的时间戳可核**：opencode p3 的请求 05:53:36、回复 05:54:07；p1 的回复 05:40:44；dsh p1 的请求 05:42:44、回复 05:43:25。全部在 `GET /chat/messages` 与 `I:\AI\logs\usage.jsonl` 里有对应行。
 
+### p2 追加（代码题：`Get-BiggestFile`，只用代码不用解释）
+
+| 壳 | ok | wall | 回复字数 | 账本行数 | 提示词峰值 | 输出 token | route | status |
+|---|---|---|---|---|---|---|---|---|
+| deepseek-hub | 是 | 未单独计时（05:38:25 的上一轮请求） | 358 | — | — | — | arklite | 200 |
+| opencode-hub | 是 | **48.0 s** | 358 | 2 | 25990 | 107 | arklite | 200 |
+
+两家的代码答案**逐字相同**，包括 `param` 块、`-ErrorAction SilentlyContinue`、`Sort-Object Length -Descending`、`@{Name='Bytes'; Expression={$_.Length}}` 全部一字不差。
+
+**这一条把"壳的差别在内容还是开销"这件事钉死了**：在 dsh 与 opencode 上，同一后端模型给出的答案内容完全一致，差异只在 wall、提示词峰值与稳定性。换句话说，选壳等于选**成本与可靠性**，不选**智力**。
+
+
 ---
 
 ## 三、结构性差异（比秒数更重要）
@@ -77,6 +89,16 @@ dsh 账本 4 行（`pt=6570/19076/20105/…`，`ct=148` 合计），opencode 2 �
 - `stop` 后 adapter 不退 → daemon.log 留 `force-releasing slot`。
 
 opencode 腿本轮未出现同类问题：`/agents/env` 写入后 daemon 自行 reload，`GET /agents` 直接 `running/ready`，无重装、无槽位争用。
+
+#### 补充：那 5 分钟重装的真因，实测排掉了一半
+
+事后三次取证，结论是"重装不是常态，是连锁反应"：
+
+1. **版本探测本身是好的**：直接跑 shim `…\runtimes\deepseek\node_modules\.bin\dsh.cmd --version` → `exit=0`、输出 `0.2.1-rc.5`；`package.json` 的 `version=0.2.1-rc.5`、7989 B、mtime 2026-12-07 23:31:17，与适配器要求的 `min_version` 完全一致。
+2. **干净冷启不重装**：14:00:26 发 `start` → 14:00:46 就 `state=running ready=True ver=0.2.1-rc.5`，**20 秒**完成，日志无 `installing the supported version`。
+3. **触发条件**：只有当"上一个 install 正在改 `node_modules`"时，版本读取才会失败 → 适配器判 `compatible=null` → 再触发一次 install → 又一轮读失败。这是**自激**，不是版本不兼容。
+
+判据：**发 `start` 前先确认没有 install 在跑**（看 `daemon.log` 有没有 `npm-cli.js install` 行、或 `node_modules` 目录是否在变），有就等它写完再起；表里那句"41.7 s"是 warm 态，冷启按 20 s 另计。
 
 ### 4. 可改性：两边都只能走 env，不能走配置面
 
