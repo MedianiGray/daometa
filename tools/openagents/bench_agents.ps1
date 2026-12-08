@@ -40,6 +40,25 @@ if (-not $SkipGuard) {
         foreach ($line in $g) { Say ('guard: ' + [string]$line) }
         if ($LASTEXITCODE -ne 0) { Say ('guard exit=' + $LASTEXITCODE + ' -- continuing, expect slow or failed runs') }
     }
+
+    # docs/162: a broken private home makes the adapter dispatch and then never reach
+    # the gateway. heal_dsh.ps1 reads the two logs and resets it when it sees that shape,
+    # so releasing the slot stops depending on somebody remembering to run the reset.
+    $heal = Join-Path $PSScriptRoot 'heal_dsh.ps1'
+    if (Test-Path -LiteralPath $heal) {
+        $h = & powershell -NoProfile -ExecutionPolicy Bypass -File $heal -Auto 2>&1
+        foreach ($line in $h) { Say ('heal: ' + [string]$line) }
+        if ($LASTEXITCODE -ne 0) { Say ('heal exit=' + $LASTEXITCODE + ' -- continuing') }
+    }
+
+    # Keep our patch authoritative: the adapter rewrites it every run, and this
+    # restores the repo overlay if the live copy drifted (docs/163).
+    $re = Join-Path $PSScriptRoot 'reapply_dsh_patch.ps1'
+    if (Test-Path -LiteralPath $re) {
+        $r2 = & powershell -NoProfile -ExecutionPolicy Bypass -File $re 2>&1
+        foreach ($line in $r2) { Say ('overlay: ' + [string]$line) }
+        if ($LASTEXITCODE -ne 0) { Say ('overlay exit=' + $LASTEXITCODE + ' -- continuing') }
+    }
 }
 
 # ---------- control plane ----------

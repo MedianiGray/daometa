@@ -146,3 +146,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File check_openagents_workspace.p
 RESULT: PASS (4 groups: status, agent-joined, round-trip, ledger)
 ```
 
+
+## 三个维护脚本（道元四条落地，见 docs/164）
+
+| 脚本 | 用途 | 退出码 |
+|---|---|---|
+| `reapply_dsh_patch.ps1`（配 `dsh_overlay\openagents.patch.yml`） | 比对线上 patch 与仓库 overlay，漂移则备份后按 overlay 重写；幂等 | 0 已一致或已重写，2 找不到私有 home，3 overlay 缺失 |
+| `heal_dsh.ps1` | 派发后无账本行即判挂死；`-Auto` 调复位脚本释放 | 0 健康/待判/闲置，2 无证据，3 判挂死（未 -Auto），4 复位失败 |
+| `probe_agent_versions.ps1` | 直接问 `dsh.cmd` / `opencode.exe` 要版本，补控制面 `health.version=null` | 0 两个都答，5 有失败 |
+
+`bench_agents.ps1` 跑前依次调 guard（等 install 收尾）→ heal（自动释放挂死）→ overlay（恢复 patch），三行都会打在报告头。
+
+事故形状备忘：控制面从 shell 拉起的 portable 实例解包耗时 187 s～10 min，解包期间 8470 不监听且进程可能先退出；先看端口再决定是否重拉，别把它当"脚本坏了"。
