@@ -18,7 +18,8 @@ param(
     [string]$WorkspaceId = '8166d7e0-1b20-4d85-b0e9-669e350b0163',
     [string]$Ledger = 'I:\AI\logs\usage.jsonl',
     [string]$PromptFile = '',
-    [string]$OutFile = ''
+    [string]$OutFile = '',
+    [switch]$SkipGuard
 )
 
 $ErrorActionPreference = 'Stop'
@@ -27,6 +28,19 @@ if (-not $PromptFile) { $PromptFile = Join-Path $PSScriptRoot 'bench_prompts.jso
 
 $script:report = New-Object System.Collections.Generic.List[string]
 function Say($s) { Write-Output $s; $script:report.Add([string]$s) }
+
+# ---------- guard: never start an adapter while an install is rewriting node_modules ----------
+# docs/161: a read failure while installing makes the adapter reinstall again -- a
+# self-feeding loop that costs ~5 min and looks like a hang. Put the slot in order
+# BEFORE sending, and the numbers below measure the task, not the repair.
+if (-not $SkipGuard) {
+    $guard = Join-Path $PSScriptRoot 'ensure_dsh_ready.ps1'
+    if (Test-Path -LiteralPath $guard) {
+        $g = & powershell -NoProfile -ExecutionPolicy Bypass -File $guard -Names ($Agents -join ',') 2>&1
+        foreach ($line in $g) { Say ('guard: ' + [string]$line) }
+        if ($LASTEXITCODE -ne 0) { Say ('guard exit=' + $LASTEXITCODE + ' -- continuing, expect slow or failed runs') }
+    }
+}
 
 # ---------- control plane ----------
 $tokenPath = Join-Path $env:USERPROFILE '.openagents\control.token'
