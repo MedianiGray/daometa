@@ -44,13 +44,15 @@ if (Test-Path -LiteralPath $mf) {
     Say ('1. manifest.json not found at ' + $mf)
 }
 
-# 2. proxy keys
-foreach ($f in @('Preferences', 'Local State')) {
+# 2. proxy keys  (Chromium keeps Preferences under <UserData>\Default\Preferences)
+foreach ($f in @('Preferences', 'Default\Preferences', 'Local State')) {
     $p = Join-Path $UserData $f
     if (Test-Path -LiteralPath $p) {
-        $t = [IO.File]::ReadAllText($p)
-        $hits = ([regex]::Matches($t, '"proxy"|"proxy-server"|"no-proxy"')).Count
-        Say ("2. {0}: proxy-key hits = {1}" -f $f, $hits)
+        try {
+            $t = [IO.File]::ReadAllText($p)
+            $hits = ([regex]::Matches($t, '"proxy"|"proxy-server"|"no-proxy"')).Count
+            Say ("2. {0}: proxy-key hits = {1}" -f $f, $hits)
+        } catch { Say ("2. {0}: locked" -f $f) }
     } else { Say ("2. {0}: not found" -f $f) }
 }
 
@@ -64,13 +66,22 @@ $cands = @(
 )
 foreach ($d in $cands) {
     if (-not (Test-Path -LiteralPath $d)) { continue }
-    $js = Get-ChildItem -LiteralPath $d -Recurse -Include '*.json' -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Length -lt 4MB } | Select-Object -First 200
+    # -Filter (not -Include): -Include is ignored unless the path itself has a
+    # wildcard, which made this pass enumerate and read every Chromium data file
+    # (lockfile, History, first_party_sets.db ...) and drown the report in IO errors.
+    $js = Get-ChildItem -LiteralPath $d -Recurse -Filter '*.json' -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Length -lt 4MB } |
+        # coding\snapshot\* stores the *text* of files the in-app agent wrote during
+        # a session; a doc that merely mentions mcp matched and produced a false HIT.
+        Where-Object { $_.FullName -notmatch '\\coding\\snapshot\\' } |
+        Select-Object -First 200
     foreach ($j in $js) {
-        $t = [IO.File]::ReadAllText($j.FullName)
-        if ($t -match 'mcpServers|"mcp"') {
-            Say ('   HIT ' + $j.FullName + ' (' + $j.Length + ' B)')
-        }
+        try {
+            $t = [IO.File]::ReadAllText($j.FullName)
+            if ($t -match 'mcpServers|"mcp"') {
+                Say ('   HIT ' + $j.FullName + ' (' + $j.Length + ' B)')
+            }
+        } catch { }
     }
 }
 Say '   (no HIT lines above = no mcpServers registry found in those trees)'
@@ -90,13 +101,34 @@ $pids = (Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -like 'Doubao*' -or $_.Name -like 'McpHelper*' }).ProcessId
 Say '5. listening ports owned by Doubao/McpHelper:'
 $found = $false
+$ports = New-Object System.Collections.Generic.List[int]
 foreach ($l in (Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)) {
     if ($pids -contains $l.OwningProcess) {
         Say ('   ' + $l.LocalAddress + ':' + $l.LocalPort + ' pid=' + $l.OwningProcess)
+        $ports.Add([int]$l.LocalPort)
         $found = $true
     }
 }
 if (-not $found) { Say '   none' }
+
+# 5b. classify those ports: OpenAI-compatible API, DevTools endpoint, or something else
+foreach ($p in $ports) {
+    $root = 'n/a'
+    $dev = 'n/a'
+    try {
+        $r = Invoke-WebRequest -Uri ("http://127.0.0.1:$p/") -TimeoutSec 4 -UseBasicParsing -ErrorAction Stop
+        $root = 'HTTP ' + $r.StatusCode
+    } catch {
+        if ($_.Exception.Response) { $root = 'HTTP ' + [int]$_.Exception.Response.StatusCode } else { $root = 'no-http' }
+    }
+    try {
+        $r = Invoke-WebRequest -Uri ("http://127.0.0.1:$p/json/version") -TimeoutSec 4 -UseBasicParsing -ErrorAction Stop
+        $dev = 'HTTP ' + $r.StatusCode + ' (DevTools-like)'
+    } catch {
+        if ($_.Exception.Response) { $dev = 'HTTP ' + [int]$_.Exception.Response.StatusCode } else { $dev = 'no-http' }
+    }
+    Say ("   port {0}: / = {1}, /json/version = {2}" -f $p, $root, $dev)
+}
 
 # 6. launcher string counts
 Say '6. Doubao.exe string counts:'
