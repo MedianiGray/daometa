@@ -92,7 +92,7 @@ Say '5. listening ports owned by Doubao/McpHelper:'
 $found = $false
 foreach ($l in (Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)) {
     if ($pids -contains $l.OwningProcess) {
-        Say ('   ' + $l.LocalAddress + ':' + $l.LocalPort + ' pid=' + $l.OweningProcess)
+        Say ('   ' + $l.LocalAddress + ':' + $l.LocalPort + ' pid=' + $l.OwningProcess)
         $found = $true
     }
 }
