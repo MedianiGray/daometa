@@ -111,6 +111,10 @@ Invoke-RestMethod http://127.0.0.1:8470/agents  -Headers $h
 
 `POST /agents/env` 的 body：`{"type":"deepseek","env":{"DEEPSEEK_API_KEY":"hub-local-8400","DEEPSEEK_BASE_URL":"http://127.0.0.1:8400/v1","DEEPSEEK_MODEL":"ark/doubao-seed-2-1-turbo-260628","DSH_PERMISSION_MODE":"workspace-write"}}`。
 
+**改已有 agent 的模型要用 name，不要用 type**（2026-12-08 实测）：`{"name":"deepseek-hub","env":{...}}` 才写进实例记录，`GET /agents` 的 `model` 字段 20 秒内跟着变；`{"type":"deepseek",...}` 只改 `~\.openagents\env\deepseek.env`（新建 agent 的默认值），已建 agent 不读它，重启也不会变。两种写法都会让 daemon reload 并把腿打成 `stopped`，写完要再 `POST /agents/start`。
+
+模型名建议带 `arkany/` 前缀走透传路由，见 `tools/hub_router/README.md` 的 `arkany` 一节与 `docs/166`：`arkany/doubao-seed-2-0-lite-260428` 现在可用，`ark/doubao-seed-2-1-turbo-260628` 因额度暂停会回 `SetLimitExceeded`。
+
 ## 验证方法
 
 一条命令复验（生成 patch → dsh headless 问一句 → 读账本）：

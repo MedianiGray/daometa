@@ -67,7 +67,31 @@
 
 **为什么不是把 `ark` 路由的 model 改成 2.1-pro**：那会让 `ark/doubao-seed-2-1-turbo` 这个名字静默换成别的模型回答 —— 正是上面要消灭的假成功。路由名与模型名必须一一对应。
 
-## 六、仍未解决
+### 顺带修正一条旧认识：改 env 文件不等于改已建 agent
+
+`docs/150` 的判据是"写 `~\.openagents\env\<type>.env` 就能接上 8400"。这一轮实测发现：**agent 建好之后，type 级 env 不再生效**。写了 type 级 env（`POST /agents/env {type:...}`）、重启两腿，`GET /agents` 里 `model` 仍是旧的 `ark/doubao-seed-2-1-turbo-260628`；改用 `POST /agents/env {name:"deepseek-hub", env:{...}}` 按实例写，20 秒后 `model` 才变成 `arkany/doubao-seed-2-0-lite-260428`。
+
+所以改模型要走两条：
+- 实例级：`POST /agents/env {name, env}`（**真正生效的那条**，`docs/150` 只管新建时）；
+- 文件级：`~\.openagents\env\<type>.env`（新建 agent 时的默认值，现有 agent 不看它）。
+
+另外，`POST /agents/env` 写完会让 daemon 自己 reload 并把两条腿打成 `stopped`，需要在 reload 之后再 `POST /agents/start`，否则会误以为"改了没效果"（`docs/158` 记过同一形状）。
+
+## 六、端到端复跑（两腿都绿）
+
+`bench_agents.ps1 -Prompts p1 -Repeat 1 -SkipGuard`：
+
+| agent | ok | fail_kind | wall | chars | ledger rows | ptok(max) | route | status | model |
+|---|---|---|---|---|---|---|---|---|---|
+| deepseek-hub | True | ok | 250.4 s | 98 | 3 | 19820 | arkany | 200 | arkany/doubao-seed-2-0-lite-260428 |
+| opencode-hub | True | ok | 46.9 s | 93 | 1 | 32388 | arkany | 200 | arkany/doubao-seed-2-0-lite-260428 |
+
+账本时间戳把"慢在哪"又量了一遍：dsh 那三次上游调用落在 `18:56:09 → 18:56:13`（单次 2.8–3.8 s，合计约 9.4 s），而墙钟从 18:51 就开始走 —— **约 241 s 在适配器，不在模型**，与 `docs/165` 同一结论，现在有了同一轮内的直接对照（同一模型、同一 patch）。opencode 腿 1 次调用 3.6 s、墙钟 46.9 s，约 43 s 在壳上。
+
+线上 patch 事后已由适配器自己按新 env 重写（`mtime 18:52:19`，`model: "arkany/doubao-seed-2-0-lite-260428"`），`reapply_dsh_patch.ps1 -DryRun` 判 **matches overlay** —— 说明 overlay 现在与适配器自己的产出同形，不会来回漂。
+
+## 七、仍未解决
+
 
 1. 豆包 2.1 四款仍是 `SetLimitExceeded`，恢复要你去方舟控制台调「安全体验模式」，我不动。
 2. 8 个 404 模型（qwen 全系、glm-4-5-air、2.0-pro、smart-router）在目录里但打不通，是否需要在控制台单独开通，属账号侧操作。

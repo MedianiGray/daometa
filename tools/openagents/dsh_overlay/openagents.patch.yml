@@ -32,8 +32,6 @@
         apiKeyEnv: DEEPSEEK_API_KEY
         models:
           - id: "arkany/doubao-seed-2-0-lite-260428"
-          - id: "arkany/deepseek-v4-pro-ga-260813"
-          - id: "arkany/glm-5-4-261123"
 
 - id: agent-default-model
   config:
