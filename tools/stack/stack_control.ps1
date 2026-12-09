@@ -121,7 +121,8 @@ if (-not (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '
 $memLoop = @"
 `$end = (Get-Date).AddHours($LoopHours)
 while ((Get-Date) -lt `$end) {
-  & '$py' 'I:\AI\tokenhub\memsched.py' --auto --low 300 *>> 'I:\AI\logs\memsched.log'
+  & '$py' 'I:\AI\tokenhub\memsched.py' --smart --on 80 --low 400 --interval 240 2>&1 |
+    Out-File -FilePath 'I:\AI\logs\memsched.log' -Append -Encoding utf8
   Start-Sleep -Seconds 300
 }
 "@

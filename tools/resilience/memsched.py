@@ -29,6 +29,10 @@ Commands
   --plan            what can run right now, with headroom math
   --ensure N        trim until N MB free, or nothing left to trim
   --auto            trim once if below low watermark (cron friendly)
+  --smart           PC-Manager-style "intelligent boost": act only when commit
+                    is over --on (default 80), only on processes that are not
+                    using CPU and not the foreground window, with a cooldown
+  --boost           the manual button: warm-up demote + trim + purge standby
   --watch SEC       loop forever, trim on low watermark
   --trim NAME       trim every process whose image name matches NAME
   --list            show candidates + working set, do nothing
@@ -91,10 +95,17 @@ def meminfo():
     m = MEMORYSTATUSEX()
     m.dwLength = ctypes.sizeof(m)
     kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+    # ullTotalPageFile is the commit limit (phys + pagefile), ullAvailPageFile is
+    # the remaining commit charge. "Can another process start" is answered here,
+    # not by free physical RAM -- that number is always low because Windows uses
+    # the rest as standby cache.
+    commit_total = m.ullTotalPageFile or 1
+    commit_pct = round(100.0 * (commit_total - m.ullAvailPageFile) / commit_total)
     return {
         "total_mb": round(m.ullTotalPhys / MB),
         "free_mb": round(m.ullAvailPhys / MB),
         "load_pct": m.dwMemoryLoad,
+        "commit_pct": commit_pct,
     }
 
 
@@ -135,6 +146,66 @@ def trim(pid):
     ok = psapi.EmptyWorkingSet(h)
     kernel32.CloseHandle(h)
     return bool(ok)
+
+
+# ------------------------------------------------- what PC Manager adds: patience
+#
+# PC Manager's "intelligent boost" does not sweep on a timer. It waits for the
+# machine to actually be under commit pressure, and even then it skips the process
+# you are looking at. Both halves matter: a blind 5-minute timer turns hot pages
+# into cold ones (they come back as disk reads), and trimming the foreground app
+# is exactly the lag the user blames on the cleaner.
+#
+# So: sample CPU time over a short window, and treat "spent CPU recently" as
+# "leave alone". GetForegroundWindow covers the rest.
+
+class FILETIME(ctypes.Structure):
+    _fields_ = [("dwLowDateTime", wintypes.DWORD),
+                ("dwHighDateTime", wintypes.DWORD)]
+
+
+kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE, ctypes.POINTER(FILETIME),
+                                     ctypes.POINTER(FILETIME), ctypes.POINTER(FILETIME),
+                                     ctypes.POINTER(FILETIME)]
+
+user32 = ctypes.WinDLL("user32", use_last_error=True)
+
+
+def cpu_seconds(pid):
+    h = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not h:
+        return None
+    try:
+        c, e, k, u = FILETIME(), FILETIME(), FILETIME(), FILETIME()
+        if not kernel32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e),
+                                        ctypes.byref(k), ctypes.byref(u)):
+            return None
+        ticks = ((k.dwHighDateTime << 32) | k.dwLowDateTime) + \
+                ((u.dwHighDateTime << 32) | u.dwLowDateTime)
+        return ticks / 10_000_000.0
+    finally:
+        kernel32.CloseHandle(h)
+
+
+def is_active(pid, window=0.25, threshold=0.03):
+    """True when this process did real work inside `window` seconds."""
+    a = cpu_seconds(pid)
+    if a is None:
+        return True          # cannot read it -> assume it matters
+    time.sleep(window)
+    b = cpu_seconds(pid)
+    if b is None:
+        return True
+    return (b - a) > threshold
+
+
+def foreground_pid():
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return 0
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+    return pid.value
 
 
 # --------------------------------------------------- the part PC Manager hides
@@ -649,6 +720,99 @@ def cmd_watch(sec, low=1500):
             return 0
 
 
+# ------------------------------------------------------- intelligent boost
+
+SMART_STATE = r"I:\AI\logs\mem_smart_state.json"
+
+
+def _read_state():
+    try:
+        with open(SMART_STATE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def _write_state(d):
+    try:
+        os.makedirs(os.path.dirname(SMART_STATE), exist_ok=True)
+        with open(SMART_STATE, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+    except Exception:
+        pass
+
+
+def cmd_smart(on=80, low=600, interval=300):
+    """Act only under real pressure, only on what is not being used.
+
+    The gate is commit_pct, not free RAM: free RAM is always low because the
+    rest is standby cache, and treating that as pressure is what makes these
+    cleaners feel like they help. The cooldown is the second guard -- at most
+    one action per `interval` seconds, so a stuck watermark cannot turn into a
+    trim loop.
+    """
+    now = time.time()
+    st = _read_state()
+    last = float(st.get("ts", 0) or 0)
+    m = meminfo()
+
+    if now - last < interval:
+        print("smart: cooldown %ds (last %s)" % (
+            int(interval - (now - last)),
+            time.strftime("%H:%M:%S", time.localtime(last)) if last else "-"))
+        return 0
+
+    if m["commit_pct"] <= on and m["free_mb"] >= low:
+        print("smart: skip commit=%d%% free=%dMB (gate %d%% / %dMB)"
+              % (m["commit_pct"], m["free_mb"], on, low))
+        return 0
+
+    fg = foreground_pid()
+    picked, skipped = [], 0
+    for p in scan():
+        if not p["trim"]:
+            continue
+        if p["pid"] == fg:
+            skipped += 1
+            continue
+        if is_active(p["pid"]):
+            skipped += 1
+            continue
+        picked.append(p)
+
+    before = m["free_mb"]
+    hit = 0
+    for p in picked:
+        if trim(p["pid"]):
+            hit += 1
+    time.sleep(0.5)
+    after = meminfo()
+
+    # Only escalate when the machine is genuinely short of commit, never just
+    # because physical free is low (that is the standby cache doing its job).
+    purge_note = ""
+    if after["free_mb"] < low and after["commit_pct"] > 92:
+        st2 = purge_standby()
+        purge_note = " purge=%s" % ("ok" if st2 == 0 else st2)
+        time.sleep(0.4)
+        after = meminfo()
+
+    gain = after["free_mb"] - before
+    print("[%s] smart: commit=%d%% free=%d->%dMB (+%d) trimmed=%d skipped=%d%s"
+          % (time.strftime("%H:%M:%S"), after["commit_pct"], before,
+             after["free_mb"], gain, hit, skipped, purge_note))
+    _write_state({"ts": now, "gain": gain, "commit_pct": after["commit_pct"]})
+    return 0
+
+
+def cmd_boost():
+    """The desktop button: full PC-Manager recipe, one pass, then report."""
+    m = meminfo()
+    print("[%s] boost start: commit=%d%% free=%dMB"
+          % (time.strftime("%H:%M:%S"), m["commit_pct"], m["free_mb"]))
+    return do_deep(verbose=True) and 0
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--status", action="store_true")
@@ -657,6 +821,10 @@ def main():
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--ensure", type=int, metavar="MB")
     ap.add_argument("--auto", action="store_true")
+    ap.add_argument("--smart", action="store_true", help="gated, idle-only trim (PC-Manager style)")
+    ap.add_argument("--boost", action="store_true", help="full recipe once: demote + trim + purge")
+    ap.add_argument("--on", type=int, default=80, help="commit%% gate for --smart")
+    ap.add_argument("--interval", type=int, default=300, help="cooldown seconds for --smart")
     ap.add_argument("--watch", type=int, metavar="SEC")
     ap.add_argument("--trim", metavar="NAME")
     ap.add_argument("--swap", metavar="TAG", help="1.5b | 3b | 7b")
@@ -701,6 +869,10 @@ def main():
         return 0 if ok else 2
     elif a.auto:
         return cmd_auto(a.low)
+    elif a.smart:
+        return cmd_smart(a.on, a.low, a.interval)
+    elif a.boost:
+        return cmd_boost()
     elif a.watch is not None:
         return cmd_watch(a.watch, a.low)
     elif a.trim:
