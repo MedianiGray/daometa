@@ -105,6 +105,11 @@ def meminfo():
         "total_mb": round(m.ullTotalPhys / MB),
         "free_mb": round(m.ullAvailPhys / MB),
         "load_pct": m.dwMemoryLoad,
+        # dwMemoryLoad is physical occupancy, which is what decides whether the
+        # compositor still has room for a frame. On 8 GB this is the number the
+        # user actually feels: above ~70% the UI starts stuttering even though
+        # commit is nowhere near its limit.
+        "phys_pct": m.dwMemoryLoad,
         "commit_pct": commit_pct,
     }
 
@@ -638,8 +643,9 @@ def cmd_swap(tag):
 def cmd_status():
     m = meminfo()
     lv, hint = level_of(m["free_mb"])
-    print("free=%d MB / total=%d MB (load %d%%) level=%s -> %s"
-          % (m["free_mb"], m["total_mb"], m["load_pct"], lv, hint))
+    print("phys=%d%% free=%d MB / total=%d MB level=%s -> %s"
+          % (m["phys_pct"], m["free_mb"], m["total_mb"], lv, hint))
+    print("commit=%d%%" % m["commit_pct"])
 
 
 def cmd_json():
@@ -742,14 +748,113 @@ def _write_state(d):
         pass
 
 
-def cmd_smart(on=80, low=600, interval=300):
+# Physical-pressure work. The 8 GB machine does not run out of commit first -- it
+# runs out of *physical* frames, and then the compositor has nothing left to draw
+# the cursor with. So the new闸 is phys_pct: below target, leave everything alone;
+# above it, walk the biggest idle working sets back into the pagefile (very-low
+# memory priority first, so the kernel prefers them when it needs frames back).
+#
+# Never touched here: system processes, our own stack, and interpreters -- trimming
+# python/node mid-run is a disk read storm, not a win.
+PAGE_LOCK = {"python.exe", "python3.exe", "python3.12.exe", "pythonw.exe",
+             "node.exe", "pip_main.exe", "memsched.exe",
+             "powershell.exe", "pwsh.exe", "cmd.exe", "conhost.exe", "wsl.exe"}
+
+
+def paged_ok(name, min_ws_mb=40):
+    if not name:
+        return False
+    low = name.lower()
+    if low in SYSTEM_SAFE or low in OWN_STACK or low in PAGE_LOCK:
+        return False
+    if low.startswith("python") or low.startswith("node"):
+        return False
+    return True
+
+
+def paged_out(target_pct=60, min_ws_mb=40, rounds=8, batch=4, verbose=True):
+    """Push idle background working sets to the pagefile until phys <= target."""
+    before = meminfo()
+    moved = []
+    for _ in range(rounds):
+        m = meminfo()
+        if m["phys_pct"] <= target_pct:
+            break
+        fg = foreground_pid()
+        cands = []
+        for p in scan():
+            if p["ws_mb"] < min_ws_mb or p["pid"] == fg:
+                continue
+            if not paged_ok(p["name"], min_ws_mb):
+                continue
+            if is_active(p["pid"]):
+                continue
+            cands.append(p)
+        if not cands:
+            break
+        cands.sort(key=lambda x: -x["ws_mb"])
+        for p in cands[:batch]:
+            set_mem_priority(p["pid"], MEMORY_PRIORITY_VERY_LOW)
+            if trim(p["pid"]):
+                moved.append("%s(%.0f)" % (p["name"], p["ws_mb"]))
+                if verbose:
+                    print("  pageout %-24s pid=%-6d ws=%5.0f MB" % (p["name"], p["pid"], p["ws_mb"]))
+        time.sleep(0.6)
+    after = meminfo()
+    if verbose:
+        print("[%s] pageout: phys=%d%%->%d%% free=%d->%dMB moved=%d%s"
+              % (time.strftime("%H:%M:%S"), before["phys_pct"], after["phys_pct"],
+                 before["free_mb"], after["free_mb"], len(moved),
+                 ("  " + ", ".join(moved[:8])) if moved else ""))
+    return before, after, moved
+
+
+def growth_trim(grow_mb=40, cap=240):
+    """Catch the leak-shaped ones: same pid, bigger working set than last sample,
+    still idle. Those are the "不断增多" background processes -- demote and trim
+    them so they live in the pagefile instead of eating frames."""
+    st = _read_state()
+    prev = st.get("ws", {}) or {}
+    now, hit = {}, []
+    fg = foreground_pid()
+    for p in scan():
+        key = str(p["pid"])
+        now[key] = p["ws_mb"]
+        old = prev.get(key)
+        if old is None or p["ws_mb"] < 60:
+            continue
+        if p["ws_mb"] - old < grow_mb:
+            continue
+        if p["pid"] == fg or not paged_ok(p["name"]):
+            continue
+        if is_active(p["pid"]):
+            continue
+        set_mem_priority(p["pid"], MEMORY_PRIORITY_VERY_LOW)
+        if trim(p["pid"]):
+            hit.append("%s(+%.0f)" % (p["name"], p["ws_mb"] - old))
+    st = _read_state()
+    st["ws"] = dict(sorted(now.items(), key=lambda kv: -kv[1])[:cap])
+    _write_state(st)
+    if hit:
+        print("[%s] growth-trim: %s" % (time.strftime("%H:%M:%S"), ", ".join(hit[:8])))
+    return hit
+
+
+def cmd_smart(on=85, low=400, interval=180, phys=65, target=None, verbose=True):
     """Act only under real pressure, only on what is not being used.
 
-    The gate is commit_pct, not free RAM: free RAM is always low because the
-    rest is standby cache, and treating that as pressure is what makes these
-    cleaners feel like they help. The cooldown is the second guard -- at most
-    one action per `interval` seconds, so a stuck watermark cannot turn into a
-    trim loop.
+    Two gates now, because two different failures look similar from the inside:
+
+    * phys_pct  -- physical frames are gone, the UI drops frames. This is the
+                   one that actually hurts on 8 GB, and it fires far earlier
+                   than commit does.
+    * commit    -- genuinely no room to commit; only then is purging the
+                   standby list worth it.
+
+    The remedy for the first is not "free RAM" but paging the growth out: demote
+    idle fat processes to very-low memory priority and trim their working sets,
+    in biggest-first order, stopping as soon as the target is met. The cooldown
+    stays -- one action per `interval`, so a stuck watermark cannot become a loop.
     """
     now = time.time()
     st = _read_state()
@@ -762,34 +867,37 @@ def cmd_smart(on=80, low=600, interval=300):
             time.strftime("%H:%M:%S", time.localtime(last)) if last else "-"))
         return 0
 
-    if m["commit_pct"] <= on and m["free_mb"] >= low:
-        print("smart: skip commit=%d%% free=%dMB (gate %d%% / %dMB)"
-              % (m["commit_pct"], m["free_mb"], on, low))
+    tp = target if target else max(phys - 5, 45)
+    quiet = m["phys_pct"] <= phys and m["commit_pct"] <= on and m["free_mb"] >= low
+    if quiet:
+        print("smart: skip phys=%d%% commit=%d%% free=%dMB (gates phys%d/commit%d/free%dMB)"
+              % (m["phys_pct"], m["commit_pct"], m["free_mb"], phys, on, low))
+        growth_trim()
         return 0
 
-    fg = foreground_pid()
-    picked, skipped = [], 0
-    for p in scan():
-        if not p["trim"]:
-            continue
-        if p["pid"] == fg:
-            skipped += 1
-            continue
-        if is_active(p["pid"]):
-            skipped += 1
-            continue
-        picked.append(p)
+    before = m
+    moved = []
+    if m["phys_pct"] > phys:
+        _, _, moved = paged_out(tp, verbose=verbose)
 
-    before = m["free_mb"]
+    # Commit-side work, unchanged in spirit: only when commit itself is short.
+    m2 = meminfo()
     hit = 0
-    for p in picked:
-        if trim(p["pid"]):
-            hit += 1
-    time.sleep(0.5)
-    after = meminfo()
+    if m2["commit_pct"] > on or m2["free_mb"] < low:
+        fg = foreground_pid()
+        skipped = 0
+        for p in scan():
+            if not p["trim"] or p["pid"] == fg:
+                skipped += 1
+                continue
+            if is_active(p["pid"]):
+                skipped += 1
+                continue
+            if trim(p["pid"]):
+                hit += 1
+        time.sleep(0.5)
 
-    # Only escalate when the machine is genuinely short of commit, never just
-    # because physical free is low (that is the standby cache doing its job).
+    after = meminfo()
     purge_note = ""
     if after["free_mb"] < low and after["commit_pct"] > 92:
         st2 = purge_standby()
@@ -797,11 +905,16 @@ def cmd_smart(on=80, low=600, interval=300):
         time.sleep(0.4)
         after = meminfo()
 
-    gain = after["free_mb"] - before
-    print("[%s] smart: commit=%d%% free=%d->%dMB (+%d) trimmed=%d skipped=%d%s"
-          % (time.strftime("%H:%M:%S"), after["commit_pct"], before,
-             after["free_mb"], gain, hit, skipped, purge_note))
-    _write_state({"ts": now, "gain": gain, "commit_pct": after["commit_pct"]})
+    growth_trim()
+    print("[%s] smart: phys=%d%%->%d%% commit=%d%% free=%d->%dMB (+%d) paged=%d trimmed=%d%s"
+          % (time.strftime("%H:%M:%S"), before["phys_pct"], after["phys_pct"],
+             after["commit_pct"], before["free_mb"], after["free_mb"],
+             after["free_mb"] - before["free_mb"], len(moved), hit, purge_note))
+    st = _read_state()
+    st.update({"ts": now, "phys_pct": after["phys_pct"],
+               "commit_pct": after["commit_pct"],
+               "gain": after["free_mb"] - before["free_mb"]})
+    _write_state(st)
     return 0
 
 
@@ -823,8 +936,16 @@ def main():
     ap.add_argument("--auto", action="store_true")
     ap.add_argument("--smart", action="store_true", help="gated, idle-only trim (PC-Manager style)")
     ap.add_argument("--boost", action="store_true", help="full recipe once: demote + trim + purge")
-    ap.add_argument("--on", type=int, default=80, help="commit%% gate for --smart")
-    ap.add_argument("--interval", type=int, default=300, help="cooldown seconds for --smart")
+    ap.add_argument("--on", type=int, default=85, help="commit%% gate for --smart")
+    ap.add_argument("--interval", type=int, default=180, help="cooldown seconds for --smart")
+    ap.add_argument("--phys", type=int, default=65,
+                    help="physical%% gate for --smart: above this, page out idle working sets")
+    ap.add_argument("--target", type=int, default=None,
+                    help="physical%% to page down to (default: phys-5)")
+    ap.add_argument("--pageout", action="store_true",
+                    help="page out idle background working sets to --target, once")
+    ap.add_argument("--growth", action="store_true",
+                    help="trim only the processes that grew since the last sample")
     ap.add_argument("--watch", type=int, metavar="SEC")
     ap.add_argument("--trim", metavar="NAME")
     ap.add_argument("--swap", metavar="TAG", help="1.5b | 3b | 7b")
@@ -870,7 +991,14 @@ def main():
     elif a.auto:
         return cmd_auto(a.low)
     elif a.smart:
-        return cmd_smart(a.on, a.low, a.interval)
+        return cmd_smart(a.on, a.low, a.interval, a.phys, a.target)
+    elif a.pageout:
+        paged_out(a.target if a.target else max(a.phys - 5, 45))
+        growth_trim()
+        return 0
+    elif a.growth:
+        growth_trim()
+        return 0
     elif a.boost:
         return cmd_boost()
     elif a.watch is not None:

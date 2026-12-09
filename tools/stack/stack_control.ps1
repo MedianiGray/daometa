@@ -121,9 +121,11 @@ if (-not (Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '
 $memLoop = @"
 `$end = (Get-Date).AddHours($LoopHours)
 while ((Get-Date) -lt `$end) {
-  & '$py' 'I:\AI\tokenhub\memsched.py' --smart --on 80 --low 400 --interval 240 2>&1 |
+  # phys 65 is the real闸 on 8 GB: above it the UI drops frames even though
+  # commit is fine. The action is page-out, not "free memory".
+  & '$py' 'I:\AI\tokenhub\memsched.py' --smart --on 90 --low 300 --interval 180 --phys 65 2>&1 |
     Out-File -FilePath 'I:\AI\logs\memsched.log' -Append -Encoding utf8
-  Start-Sleep -Seconds 300
+  Start-Sleep -Seconds 190
 }
 "@
 $memScript = 'I:\AI\logs\memsched_loop.ps1'
