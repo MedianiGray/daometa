@@ -17,8 +17,12 @@ param(
 function SweepOnce {
   $now = Get-Date
   $targets = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object {
-    $_.CommandLine -match '\.openagents\\runtimes' -and
-    ($_.CommandLine -match ' status' -or $_.CommandLine -match '--version')
+    ($_.CommandLine -match '\.openagents\\runtimes' -and
+      ($_.CommandLine -match ' status' -or $_.CommandLine -match '--version')) -or
+    # 2026-12-09: the batch health probe itself (`agent-connector.js runtimes --json --types ...`)
+    # hangs when one CLI in the batch blocks; the old filter only caught per-CLI children, so four
+    # batch probes piled up and pushed 8470 into timeout.
+    $_.CommandLine -match 'agent-connector\.js\s+runtimes'
   }
   $killed = 0
   foreach ($p in $targets) {

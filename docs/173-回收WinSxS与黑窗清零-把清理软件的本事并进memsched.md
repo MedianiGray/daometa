@@ -114,3 +114,8 @@ deep: 1115 -> 1405 MB (+290)  demoted=13 trimmed=23 purge=no-privilege
 - **[推论]** "提交率才是能不能再开程序的判据""清正在用的进程就是卡顿的来源"是机制推断，
   与 docs/168、docs/172 的判据同源，可复测。
 - **[价值判断]** "不值得为 WinSxS 去 ResetBase""两套清理软件留一个手动"是取舍建议。
+
+## 后续
+
+清理之后转回 agent 铺开主线，27 类的末段（goose / mini-swe-agent / amp / antigravity / openworker / hermes / nanoclaw）
+收官记录见 [docs/174](174-27类收官-镜像三跳与四家直装.md)：gh-proxy 的三跳用法、四家直装、hermes 三处补丁与搬家到 I 盘。
