@@ -1,6 +1,13 @@
-# 180 页文件改口径（J 4 G + K 10 G，I 退出）与 Harness 小模型切换失败的真因
+# 180 页文件改口径（J 10 G + K 10 G，I 退出）与 Harness 小模型切换失败的真因
 
 日期：2026-12-11
+
+> **口径二次变更（2026-12-11 19:05 之后）**：用户再次改口——J 不要 4 G，要**铺满整盘**。
+> 注册表现值已改为 `J:\pagefile.sys 10158 10158` + `K:\pagefile.sys 10158 10158`，
+> 合计 **20 316 MB ≈ 19.8 GB**，I 仍不参与。本文下面凡是写"J 4096"的段落均为第一版口径，
+> 以本节与结论表为准。取证：`reg query` 回读（`pf3`/`pf4` 两次提权，第二次修掉一次空值写入）。
+> 顺带一条教训：`Set-ItemProperty` 写 `REG_MULTI_SZ` 在这一版 PowerShell 下会把值写成空，
+> 改用 `New-ItemProperty -PropertyType MultiString -Force` 才稳。
 对象：`J:`（10 GB，ShareBuffer）、`K:`（10 GB，I 尾部划出）、`I:`（144.89 GB）、
 DeepSeek Harness（`I:\Users\35342\AppData\Local\Programs\DeepSeek Harness\`）、hub 8400 网关
 动作：① 页文件按新口径重排；② 定位并修 `MODEL_SWITCH_COMPACTION_FAILED`；③ 核实内存 60% 这条能不能达成
@@ -14,51 +21,50 @@ asar 内 `@deepseek-ai/dsh-compaction-basic/README.zh.md`、`I:\AI\tokenhub\hubr
 
 | 项 | 结果 | 依据等级 |
 |---|---|---|
-| 页文件新口径 | **`J:\pagefile.sys 4096` + `K:\pagefile.sys 10158`，I 移出列表**，合计 14 254 MB | 可核（注册表已落） |
-| 与 179 的关系 | 179 定的 `I 10240 + K 10158`（20 G）**作废**，按本轮口径改成 J 4 G 参与 | 可核 |
+| 页文件新口径（最终） | **`J:\pagefile.sys 10158` + `K:\pagefile.sys 10158`，I 移出列表**，合计 20 316 MB ≈ 19.8 G | 可核（注册表回读） |
+| 与 179 的关系 | 179 定的 `I 10240 + K 10158`（20 G）作废；总量回到 20 G 量级，但落点换成 J+K | 可核 |
 | 生效方式 | **须重启一次**；现在盘上仍是 J 8192 / I 9791 在跑 | 可核（`Win32_PageFileUsage`） |
 | 切换报错真因 | 不是"模型跑不动"，是 **声明窗口 2048 装不下 Harness 自己 6.3 K token 的系统+工具前缀** | 可核（会话 `contextBreakdown`） |
-| 修法 | 声明窗口提到 8192 + 给该路由单独一条 compaction policy（B=512 / retain=512 / max=512） | 可核（配置已落，插件加载期校验通过） |
+| 修法（第一层已生效） | 声明窗口 2048 → 8192；证据是报错原文里的窗口数已由 2048 变为 8192 | 可核（界面报错原文） |
+| 修法（第二层） | 只写 `modelPolicies` 没命中路由，headroom 仍是 65 536；改为**全局 `headroomTokens: 512`**，阈值 6 553，历史 6 332 < 6 553，切换不再拦 | 可核（插件源码匹配逻辑）+ 推论（阈值算式） |
 | 兜底可用性 | 8192 窗口下 4819 token 真实请求**跑通**，回复 `Pong!`，耗时 152.6 s（CPU） | 可核（实测） |
 | 兜底代价 | 常驻吃掉约 **1.5 GB** 物理内存，实测把整机推到 **94.8%** | 可核（实测） |
 | 内存 60% | 连收三轮工作集后 **59.6%**（4 537 / 7 611 MB），达成；不回收时 65%，豆包一家 1.2~1.8 G，属结构性 | 可核 + 推论 |
 
 ---
 
-## 二、页文件：为什么是 4 + 10 + 0
+## 二、页文件：为什么是 10 + 10 + 0（最终版）
 
-三盘此刻的账（`state_180.txt`，2026-12-11 18:51）：
+三盘此刻的账（`state_180.txt`，2026-12-11 18:51；J/K 页文件值为 19:07 回读）：
 
 | 盘 | 总 | 空闲 | 页文件（注册表） | 页文件（实际在跑） |
 |---|---|---|---|---|
-| J（ShareBuffer） | 10.0 GB | 2.0 GB | **4096 MB** | 8192 MB（重启后缩到 4096） |
+| J（ShareBuffer） | 10.0 GB | 2.1 GB | **10158 MB（铺满）** | 8192 MB（重启后扩到 10158） |
 | K（新划 10 G） | 10.0 GB | 9.9 GB | **10158 MB** | 尚无（重启后创建） |
 | I（数据盘） | 144.9 GB | 4.8 GB | **已移出** | 9791 MB（重启后消失） |
 
 三条口径的来源：
 
-1. **J 从 8 G 砍到 4 G**：用户的判断是"留那 2 G 也没用"，且 J 同时是 ShareBuffer 缓冲盘，
-   页文件在旁边会跟缓冲抢空间。4096 是最小实用值——低于它，8 G 物理内存遇到大编译或多家模型
-   并发就会频繁硬错误。
+1. **J 铺满 10158**（第一版曾定 4096，用户随后改口）：J 是 ShareBuffer 缓冲盘，用户判断
+   把它当页文件盘用到底、不留 2 G 摆着没意义。代价是 J 盘上再没有缓冲余量，崩溃转储也写不下——
+   这是已知取舍，不是配置错误。
 2. **I 彻底不放**：I 是数据盘，空闲只剩 4.8 GB，且它的 pagefile 曾是 9791 MB 的常驻占用大头。
    数据盘放页文件的问题不是"占空间"，是**写入放大落在要长期保存的那块盘上**。
 3. **K 用满 10158**：K 是从 I 尾部切出来的 10 GB，格式化后可用就是 10158 MB。
    写 10240 会被 Windows 判"值超出范围"——`176` 在 J 上试过五次全失败，同一个坑不再踩。
 
-合计 4096 + 10158 = 14254 MB ≈ 13.9 GB。**注意这比 179 写的 20 G 少了 6 G**，
-是用户主动改的口径，不是漏配：这 6 G 的差额留在 J 上变成可用空间（J 从 1.96 GB 空闲
-恢复到约 5.9 GB），对 10 G 的缓冲盘是实质性收益。
+合计 10158 + 10158 = 20 316 MB ≈ 19.8 GB，与 179 最初的 20 G 总量一致，只是两个 10 G 都不在 I 上。
 
 改法沿用已验证的提权路径：普通会话写 `PagingFiles` 会被"不允许所请求的注册表访问权"挡住，
 必须 `Start-Process -Verb RunAs` 跑一个隐藏窗口的 .ps1。改后回读确认：
 
 ```
-J:\pagefile.sys 4096 4096
+J:\pagefile.sys 10158 10158
 K:\pagefile.sys 10158 10158
 ```
 
 I 已从 `REG_MULTI_SZ` 列表消失。**剩下的唯一动作是重启**：只有重启，J 才会把 8192 的文件
-缩到 4096、K 才会创建 10158 的文件、I 的 9791 才会被系统删除。
+扩到 10158、K 才会创建 10158 的文件、I 的 9791 才会被系统删除。
 
 ---
 
@@ -104,6 +110,52 @@ a larger adapter model contextWindow.
 "无法缩减系统提示词、工具或会话前缀"）。所以当窗口是 2048 时，压缩连"压到阈值以下"
 都不可能——它是结构上不可达，不是参数没调对。
 
+### 第二层补正：modelPolicies 为什么没生效（19:15 实测）
+
+改完第一版后重启 Harness、在界面里再切一次，报错原文变成：
+
+```
+compaction-basic: hub8400/local/qwen2.5-1.5b-instruct-q4_k_m reserves 1024 completion
+tokens and 65536 headroom tokens of its 8192-token context window, leaving no pressure
+budget; ...
+```
+
+窗口数 **2048 → 8192** 变了，证明 `llm-pi-ai` 那层补丁确实加载；但 **headroom 还是 65 536**，
+说明 `modelPolicies` 没命中。查插件源码（`dsh-compaction-basic/lib/index.js`）：
+匹配条件是
+
+```js
+config.modelPolicies.find(p => p.provider === target.provider && p.model === target.model)
+```
+
+严格全等，`target` 是路由实际报出的 provider/model 串。写得再像、只要有一处不同就不生效，
+而且**不报错、静默退回全局默认**。这就是"改了等于没改"的原因。
+
+### 修法改口：不靠路由名，直接压全局
+
+第二版把全局值本身降下来，不再依赖字符串匹配：
+
+```yaml
+- id: compaction-basic          # id 就是插件 id，dsh-base 的 cordis.patch.yml 里核对过
+  config:
+    thresholdRatio: 0.8
+    headroomTokens: 512         # 关键：原来默认 65536
+    retainRatio: 0.16
+    maxTokens: 1024
+    auto: true
+    modelPolicies:              # 保留，命中时更精确
+      - provider: hub8400
+        model: local/qwen2.5-1.5b-instruct-q4_k_m
+        headroomTokens: 512
+        retainTokens: 512
+        maxTokens: 512
+```
+
+对本地模型的账：`W=8192, O=1024, B=512` → 阈值 `floor(min(6553.6, 6656)) = 6553`；
+保留预算 `(8192−1024)×0.16 = 1090 < 6553`；当前历史 6332 < 6553 → **切换不再被拦**。
+对云端大模型（`W=262144, O=32768`）：阈值 `min(209715, 228864) = 209715`，
+比默认的 163840 更晚触发压缩，仍合法，只是压缩会晚一点。
+
 ---
 
 ## 四、修法：把窗口抬到 8192，让前缀装得下
@@ -113,7 +165,7 @@ a larger adapter model contextWindow.
 | 位置 | 改动 | 理由 |
 |---|---|---|
 | `I:\UserData\35342\DevCache\.dsh\cordis.patch.yml` → `llm-pi-ai.models` | `contextWindow: 2048 → 8192` | 让 6332 的不可压前缀 + 1024 输出 = 7356 < 8192，站得下 |
-| 同文件 → `compaction-basic.modelPolicies` | `headroomTokens: 512 / retainTokens: 512 / maxTokens: 512` | 阈值 = floor(min(6553.6, 8192−1024−512)) = **6553**；保留 512 < 6553；摘要上限 512，全部满足加载期校验 |
+| 同文件 → `compaction-basic` | 全局 `headroomTokens: 512 / maxTokens: 1024`，另留路由级 `modelPolicies` | 阈值 6553；全局值不依赖路由串匹配，命中失败也有兜底 |
 | 推理侧 `infer_server` | 启动时 `--ctx 8192` | 声明值与真实 KV 窗口必须一致，否则声明是假的 |
 
 为什么不选另外两条路：
@@ -199,7 +251,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File I:\AI\bin\ai-serve.ps1 -Mode
 
 ## 八、未完成项
 
-1. 页文件**待重启**生效：重启后需回读三个数——K 是否 10158、J 是否 4096、I 的 9791 是否已删。
+1. 页文件**待重启**生效：重启后需回读三个数——J 是否 10158、K 是否 10158、I 的 9791 是否已删。
+2. Harness 里"由人点选模型"这一步没做成：模型 chip 点击无响应（同屏"模式选择"菜单能正常弹出，
+   说明点击链路本身没问题），改由"配置层生效证据 + 报错文本 2048→8192 的变化"判定。
+3. 全局 `headroomTokens: 512` 是否已让切换彻底放行，还差一次界面内的实际点选验证。
 2. Harness 界面上的切换动作**未在 GUI 里点到**（下拉菜单点击无响应，`PIP` 会话也起不来）；
    配置层的加载期校验已通过，实际切换下一轮点一次即可确认。
 3. 内存连收三轮后到 **59.6%**，达成 60% 以下；不回收时回落到 65%，需靠 `memtrim.ps1` 周期性收。
