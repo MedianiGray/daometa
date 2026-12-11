@@ -279,8 +279,9 @@ data: {"error": "inference_failed", "detail": "Requested tokens (10168) exceed c
 
 - 标准模式的前缀本身就是 **10 168 token**（system 人格 + 工具目录 + 指令，请求体 43–46 KB）。
   之前按 `contextBreakdown` 估的 691 + 5 203 + 438 = 6 332 偏小，真实前缀更大。
-- 这台机器是 **i5-8250U / 4 核 8 线程 / 1.6 GHz / 无独显**。实测 16 800 字符（≈8 000 token）
+- 这台机器是 **i5-8250U / 4 核 8 线程 / 1.6 GHz**。实测 16 800 字符（≈8 000 token）
   的请求跑 360 s 仍未完成，网关记 502 `upstream_error: timed out`。
+  （原记"无独显"有误，实为 Intel UHD 620 + Radeon 530 双显卡；独显实测见第十节，比 CPU 更慢。）
 
 **推论**：标准模式 + 本地 1.5B 不是配置问题，是硬件问题。即便把窗口拉到 16 384 让报错消失，
 每条消息也要等 6 分钟以上——没有可用性。
@@ -307,3 +308,92 @@ persona 改为中文、要求简短。本地推理 `--ctx 8192`（极简前缀�
 - **我的推论**：工具目录是前缀主因；标准模式在 8 GB / 无独显机器上对 1.5B 结构性不可用。
 - **价值判断**：本地模型的正确定位是"断网时在极简模式出字"，不是日常主力；
   要标准模式全工具，就用云端模型。
+
+---
+
+## 十、第四轮：独显实测、推理后端换血、磁盘介质真相与桌面修复
+
+用户口径"有独显，是没用好"推翻了上一轮的"硬件天花板"结论，于是这一轮把
+GPU 后端、CPU 参数、驱动、磁盘与桌面五项一起做完，全部以实测数据落地。
+
+### 10.1 独显：能认到，但跑得比 CPU 慢（可核）
+
+Vulkan 后端（`I:\AI\downloads\vkbin\llama-server.exe`，ggml-vulkan.dll 41.4 MB，
+build 13023）能列出两个设备：
+
+```
+Vulkan0: Intel(R) UHD Graphics 620 (3805 MiB, 3425 MiB free)
+Vulkan1: Radeon (TM) 530 (2048 MiB, 1720 MiB free)
+```
+
+同一份 Qwen2.5-1.5B q4_k_m、同一台机器、`-c 8192`，三组配置实测：
+
+| 后端 | 参数 | prefill tok/s | decode tok/s | 输出质量 |
+| --- | --- | --- | --- | --- |
+| CPU | `-t 8 -tb 8 -b 2048 -ub 1024` | **46.3** | **17.8** | 正常 |
+| CPU 4 线程 | `-t 4 -tb 8 -b 2048 -ub 1024` | 44.7 | 17.3 | 正常 |
+| Vulkan Intel UHD 620 | `-ngl 99 --device Vulkan0 -fa off` | 30.1 | 12.3 | 正常但更慢 |
+| Vulkan Radeon 530 | `-ngl 99 --device Vulkan1` | 41.3 | 10.8 | **开 FA 时出乱码**（`уть\(a\s\*c\*c`） |
+
+三条原因（可核 + 推论分开）：
+
+- **可核**：显示器由 Intel UHD 620 输出（1920×1080@60），Radeon 530 无分辨率输出，
+  即它不接显示、只当计算卡；`WmiMonitorBasicDisplayParams` 只有一块 AUO 面板。
+- **可核**：Radeon 530 驱动 `27.20.20913.2000` 日期 2022-08-02，是 AMD 对该卡的最后一代
+  legacy 驱动；Intel UHD 620 为 `31.0.101.2145`（2026-09），已较新。
+- **我的推论**：Radeon 530 是 GCN 4 入门卡（约 500 GFLOPS 级），2 GB 显存 + 无 fp16 存储、
+  再加上 Windows/WDDM 上 Vulkan 的额外拷贝开销，在 1.5B 这个量级上跑不过
+  i5-8250U 的 4 核 8 线程 AVX2；Intel 核显更弱且同时在输出画面。
+
+**结论**：这台机器跑 LLM 的正确算力是 CPU，不是 GPU；`-ngl 99` 在这里是负优化。
+
+### 10.2 推理后端换血（已生效、已实测）
+
+- 弃用 `infer_server.py`（llama-cpp-python 0.3.38，纯 CPU，实测只有 6–8 tok/s），
+  改用 llama.cpp 的 `llama-server`（同一份 Vulkan 构建，`-ngl 0` 走 CPU）：
+  **prefill 46 / decode 18–29 tok/s，约为原后端 2–3 倍**，且工作集比 python 版小 1 GB 左右。
+- 网关 `hubrouter.py` 的 local 路由本来就指向 `127.0.0.1:11434`，llama-server 直接顶替，
+  网关侧零改动；模型的 `--alias` 保持 `qwen2.5-1.5b-instruct-q4_k_m`，`/v1/models` 名字不变。
+- `I:\AI\bin\ai-serve.ps1` 已重写为 llama-server 版：默认 `1.5b / t8 / ctx 8192 / b 2048 / ub 1024 / ngl 0`，
+  并保留 `-GpuLayers`、`-Device` 两个实验开关；权重按 `C:\AI\models` → `I:\AI\models` 顺序探测。
+- 权重已复制到 **SSD**（`C:\AI\models\...gguf`，1066 MB，C 盘余 8.9 GB），冷启动不再读机械盘。
+- 实测（SSD 权重）：364 token 前缀 **9.0 s**、prefill 41.2、decode 20.4 tok/s。
+
+### 10.3 磁盘介质：一个被忽略的性能根因（可核）
+
+```
+Disk 0  WDC WD5000LPCX  HDD  465.8 GB  →  D(25G) / I(144.9G) / K(10G)
+Disk 1  WDS120G2G0B     SSD  111.8 GB  →  C(53G)  / J(10G)
+```
+
+- **I 盘（144.9 GB，涨到只剩 4.2 GB）与 K 盘在机械盘上**，C 与 J 在 SSD 上。
+- 因此上一轮把 9791 MB 页文件放在 I 盘，等于把交换区放在 HDD 上，这是"电脑卡"的直接来源之一；
+  用户要求"I 不放页文件"恰好纠正了这一点。
+- 同一口径下必须说明：**J 在 SSD、K 在 HDD**。J 铺满 10158 MB 是合理的（SSD 上）；
+  K 同样铺满 10158 MB 意味着交换区一半落在机械盘上，随机读写慢一个数量级。
+  若要性能优先，K 应留空或只留很小一档，J 保留 10158 即可。
+
+### 10.4 桌面修复（已生效）
+
+第三张截图里的三处毛病：图标错落成多列、`desktop.ini` 裸露、任务栏中部空档。
+
+- `HKCU\...\Explorer\Advanced`：`Hidden` 1 → **0**、`ShowSuperHidden` 1 → **0**，系统/隐藏文件不再显示，
+  `desktop.ini` 随即消失。
+- `HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop` 的 `FFlags` 由 `0x40200224` 改 `0x40200225`
+  （补上 `FWF_AUTOARRANGE` 位，自动排列图标，原先只有"对齐到网格"）。
+- 重启 explorer 后：图标成整齐单列区、任务栏图标位恢复、`desktop.ini` 不再裸露。
+
+### 10.5 电源与后台
+
+- 活动方案已是"高性能"（`8c5e7fda-...`，SCHEME_MIN），`SysMain`/`DiagTrack`/`WSearch` 均已停或禁用。
+- 本轮再调：`PROCTHROTTLEMIN` 交流 5% → **50%**、直流 → 30%；`PERFBOOSTMODE` 交流 → **2（积极）**、直流 → 1。
+- 内存：回收工作集后 **53%（free 3583 MB）**，达成用户"60% 以下"的口径。
+
+### 10.6 分档
+
+- **可核**：三组 tok/s 实测、乱码样本、两个 Vulkan 设备与空闲显存、显示输出归属 Intel、
+  两卡驱动日期、两块物理盘与盘位映射、FFlags 前后值、内存 53%、SSD 权重实测 9.0 s / 20.4 tok/s。
+- **我的推论**：Radeon 530 受显存容量、fp16 支持与 WDDM 拷贝开销三重限制，
+  在本机跑 1.5B 不如 CPU；把页文件/模型放大机械盘是卡顿主因之一。
+- **价值判断**：这台机器的定位是"CPU 跑小模型兜底"，独显留给显示与远程串流；
+  驱动层面 Radeon 530 已无官方升级空间（legacy），继续折腾收益低于成本。
