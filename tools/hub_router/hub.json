@@ -13,7 +13,45 @@
       "key_env": null,
       "timeout": 900,
       "kind": "local",
-      "model": "qwen2.5-1.5b-instruct-q4_k_m"
+      "model": "qwen2.5-1.5b-instruct-q4_k_m",
+      "tiers": [
+        {
+          "id": "qwen2.5-1.5b-instruct-q4_k_m",
+          "key": "1.5b",
+          "label": "1.5B q4",
+          "available": true,
+          "note": "日常对话默认档；CPU -t 6 实测 pp 21.3 / tg 11.9"
+        },
+        {
+          "id": "qwen2.5-1.5b-instruct-q8_0",
+          "key": "1.5b-q8",
+          "label": "1.5B q8",
+          "available": true,
+          "note": "权重 1.76 GB；同线程数下比 q4 略慢，质量略高"
+        },
+        {
+          "id": "qwen2.5-3b-instruct-q4_k_m",
+          "key": "3b",
+          "label": "3B q4",
+          "available": true,
+          "note": "权重 1.96 GB；本机可用档，长句与指令跟随便于 1.5B"
+        },
+        {
+          "id": "qwen2.5-7b-instruct-q4_k_m",
+          "key": "7b",
+          "label": "7B q4",
+          "available": true,
+          "note": "双分片合计 4.36 GB；8 GB 内存上历史实测加载 310 s、空闲 60 MB（docs/104 判抖动）。脚本默认按内存闸拒绝，-Force 才试"
+        },
+        {
+          "id": "qwen4-35b-a3b",
+          "key": "35b",
+          "label": "35B-A3B（未就位）",
+          "available": false,
+          "requires": "Q4 权重约 20 GB + 激活/KV 约 2 GB；本机 8 GB 内存装不下",
+          "note": "本机无权重。docs/82、docs/91 记的是 Qwen4-35B-A3B（35B 总参 / 3B 激活 MoE）。要跑需先下载权重并换 24 GB 级内存或显存；在此之前清单保留该档位，请求直接 409 并给算式，不静默落回 1.5B"
+        }
+      ]
     },
     {
       "name": "ark",

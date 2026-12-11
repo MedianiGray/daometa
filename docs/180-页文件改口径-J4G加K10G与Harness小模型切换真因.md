@@ -760,3 +760,119 @@ DeepSeek 与昇腾做软硬协同。**我的推论**：其中只有一条对本�
 本机 8 GB 物理内存连 MoE 的专家表都放不下；昇腾集群与本机无关。
 **价值判断**：王树国讲的"能力在实战中生成"落在本机就是这一轮的做法——不靠查资料下结论，
 而是六组对照、四组线程、一次并行实测，把"能用/该用/多快"量出来。
+
+## 十四、2026-12-12 凌晨：本地档位从"一个"变"五个"，切换全部实测
+
+### 14.1 原来的病根：一个写死的 alias
+
+`llama-server` 一次只装一个权重、只认一个 `--alias`；而网关在 `do_POST` 里有一句
+`body["model"] = route.get("model") or upstream_model`，会把客户端要的
+`local/7b` 改写成路由里那唯一一个 `qwen2.5-1.5b-instruct-q4_k_m`。于是
+**要 7B 也会拿到 1.5B 的 200**——看起来成功，其实换了个脑子（docs/180 第三节记的同一类病）。
+
+修法定了三条规矩，写进代码而不是写进文档：
+
+1. **清单要全发**：`/v1/models` 把五个档位都列出来（含未就位的 35B），每项带
+   `available / loaded / tier_key / label / note`。只列当前那一个，客户端永远看不见别的。
+2. **切换必须显式**：只有 `ai-local.ps1 up -Model <key>` 或
+   `POST /api/local/switch` 会真正换权重；聊天请求永不触发换模。
+3. **名字与已装不一致就 409**：`local_gate()` 读 `I:\AI\config\local_state.json`
+   （启动器成功起服务时写、停服务时清），名字对不上就回 409 并附切档命令或内存算式。
+   **宁可 409，不许静默改脑。**
+
+### 14.2 五个档位与形态
+
+| key | 权重文件 | 大小 | 低配可否 |
+|---|---|---|---|
+| `1.5b` | `qwen2.5-1.5b-instruct-q4_k_m.gguf` | 1.04 GB | 日常默认 |
+| `1.5b-q8` | `qwen2.5-1.5b-instruct-q8_0.gguf` | 1.76 GB | 可，但慢 |
+| `3b` | `qwen2.5-3b-instruct-q4_k_m.gguf` | 1.96 GB | 可，代价见下 |
+| `7b` | `qwen2.5-7b-instruct-q4_k_m-00001/2-of-00002.gguf` | 3.72 + 0.64 GB | 实测不可用 |
+| `35b` | 无权重（`qwen4-35b-a3b`） | Q4 约 20 GB + 2 GB 激活/KV | 8 GB 装不下 |
+
+> 口径说明：用户说的"3.5B"在本机没有对应权重（仓库里既无 3.5B 文件，也无 Qwen3.5 记录），
+> 落位的是**实有的 3B q4**。35B 的出处是 docs/82、docs/91 的 Qwen4-35B-A3B（35B 总参 / 3B 激活 MoE）。
+
+### 14.3 实测矩阵（2026-12-12 02:00–02:40，CPU `-t 6 -tb 6`，`-c 8192 -fa auto`）
+
+| 档位 | 装入耗时（含停旧） | pp tok/s | tg tok/s | 首请求回复 | 判定 |
+|---|---|---|---|---|---|
+| `1.5b` q4 | 约 10 s | 21.3 | 11.9 | `好的。` | 默认可用 |
+| `1.5b-q8` | 114 s | 6.9 | 3.3 | `在一起` | 能用，不划算 |
+| `3b` q4 | 170 s | 3.9 | 9.9 | `在的` | 可用，慢一档 |
+| `7b` q4 | **>8 min 未装载完** | — | — | — | 不可用（见 14.4） |
+| `35b` | —（409） | — | — | — | 未就位 |
+
+- **可核**：上表数字全部来自 `I:\AI\logs\` 下的 `bench3b.txt`、`q8.txt`、`up7b_*`、`final15b.txt`；
+  3B 请求经 8400 网关转发，`model_echo=qwen2.5-3b-instruct-q4_k_m`，回复"在的"，壁钟 23.1 s。
+- **可核**：`/health` 在装载期间返回 503，装载完成才 200；`tiers` 子命令同时打印
+  `weights OK / NOT PROVISIONED` 与 `fits / needs N MB`。
+- **推论**：pp 只反映 30 余 token 的冷启动，不具代表性；tg 才是稳定可比项
+  （1.5B 11.9 > 3B 9.9 > 1.5B-q8 3.3）。q8 慢不是算力不够，是权重翻倍后在 8 GB 上开始换页。
+- **价值判断**：在 8 GB 内存的机器上，"更大的模型"换不来更聪明的回答，只换来更长的等待。
+  真正该加的是内存，不是参数量。
+
+### 14.4 7B：`-Force` 强行放行后，机器被自己拖死
+
+内存闸默认拒绝 7B（需 5400 MB，实测可用 2663 MB）。本轮用 `-Force` 硬开，结果：
+
+- llama-server 进程起来了，日志停在 `init: llama threadpool init, n_threads = 6`，**八分钟没走到 load_model 完成**；
+- 空闲物理内存从 1315 MB 掉到 **327 MB**，随后连"读一个 30 行的日志文件"都超时——
+  整机进入持续换页，I 盘页文件此时只剩 3 GB 余量；
+- 处理：`Stop-Process -Name llama-server -Force` 杀掉，机器随即恢复（空闲回到 4053 MB），
+  再起 1.5B 只用数秒。
+
+这与 docs/104 早先记的"加载 310 s、空闲 60 MB、判抖动"同向，且这次更严重：
+**7B 在这台 8 GB 机器上不是"慢"，是把机器拖进不可用状态。** 内存闸保持默认拒绝是对的。
+
+### 14.5 35B 的账，一次算清
+
+`requires: Q4 权重约 20 GB + 激活/KV 约 2 GB`，而本机物理内存 8 GB（`TotalVisibleMemorySize` 7611 MB）。
+差额不是"优化一下就能塞"，是**一个数量级**。所以清单里保留该档位、标 `available=false`，
+请求时 409 并直接给出算式——保留入口，但不给假希望。
+
+### 14.6 三个踩出来的坑（都已修，写在这里免得再踩）
+
+1. **内存闸量错了对象**：最初用"当前空闲内存"判断，而旧档位还占着内存。3B 需 3400 MB、
+   空闲 2521 MB，于是切换被自己拒了。改为 `effective = free + 停掉旧服务可腾出的量`。
+2. **可腾出的量读不到**：`Get-Process.WorkingSet64` 和 CIM `WorkingSetSize` 对**另一个会话里**
+   的 llama-server 都只报 **2 MB**（本机两个 Active 会话，服务常由另一会话拉起）。
+   改为从旧服务命令行里取 `-m` 权重文件、用文件大小当估计（1.5B q4 = 1066 MB，实测吻合），
+   `Show-Status` 的工作集也改用 CIM。
+3. **诊断被 `$ok =` 吞掉**：`Start-Srv $Model $Gpu | Out-Null` 把 `REFUSED=low_memory ...`
+   一起吞了，于是"切换失败"表现成"切换成功但什么都没发生"。改为 `Write-Host` + 失败 `exit 1`。
+
+### 14.7 状态契约（给后续改动的人）
+
+`I:\AI\config\local_state.json`（UTF-8 无 BOM）：
+
+```json
+{"tier":"3b","id":"qwen2.5-3b-instruct-q4_k_m","weights":"I:\\AI\\models\\...gguf","gpu":"cpu","started":"2026-12-12T02:02:34"}
+```
+
+- 写：`ai-local.ps1` 起服务成功那一刻；清：`stop`/`down`/换档之前（写成空串而非删文件）。
+- 读：网关 `local_state()`（容忍 `utf-8-sig` 与文件缺失）。
+- 网关 `local_gate()` 的三种 409：`unknown_local_tier`（名字不在清单）、
+  `tier_not_provisioned`（权重没就位，带 `requires`）、`tier_not_loaded`（权重在但没装，带 `switch_cmd`）。
+
+### 14.8 三条命令（日常只用这三条）
+
+```powershell
+powershell -File I:\AI\bin\ai-local.ps1 tiers              # 看五档、权重在不在、内存够不够
+powershell -File I:\AI\bin\ai-local.ps1 up -Model 3b        # 换到 3B
+powershell -File I:\AI\bin\ai-local.ps1 test -Model 3b      # 中文探针，打印 pp/tg
+```
+
+网关侧：`GET /api/local/state`（当前状态 + 五档清单）、
+`POST /api/local/switch {"tier":"3b"}`（202，后台换档，轮询 state 看落地）。
+
+### 14.9 本轮改动清单
+
+| 文件 | 改了什么 |
+|---|---|
+| `tools/stack/ai-local.ps1` | 建档位表、状态文件、内存闸（含 reclaim 口径修正）、`tiers` 子命令、失败 `exit 1` |
+| `tools/hub_router/hub.json` | `routes[local].tiers` 五项（含 35B `available:false` + `requires`） |
+| `tools/hub_router/hubrouter.py` | `local_state() / local_route() / local_tiers() / local_gate()`；`_models()` 追加档位 id；`do_POST` 接线 409；`GET /api/local/state`；`POST /api/local/switch` |
+
+部署方式未变：改仓库 → 覆盖到 `I:\AI\tokenhub`、`I:\AI\config`、`I:\AI\bin` → 重启 8400。
+本轮三个运行副本哈希一致，8400 重启后 `/v1/models` 返回 53 条、其中 5 条为本地档位。

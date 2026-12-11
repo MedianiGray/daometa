@@ -607,6 +607,65 @@ def first_ready_cloud(exclude: str | None = None) -> dict | None:
     return None
 
 
+LOCAL_STATE = os.path.join(HERE, "..", "config", "local_state.json")
+
+
+def local_state() -> dict:
+    """当前 11434 真正装的是哪个档位。
+
+    ai-local.ps1 起服务时写、停服务时清。为什么非要这份状态：llama-server 一次只装
+    一个权重，只有一个 --alias；而网关在转发前会把 model 改写成路由里的 model
+    （见 do_POST 的 body["model"] = route.get("model") or upstream_model）。没有这份
+    状态，客户端要 7B 也会拿到 1.5B 的 200 —— 就是 docs/180 记的"看起来成功、其实
+    换了个脑子"。宁可 409，也不许静默改脑。
+    """
+    try:
+        with open(LOCAL_STATE, "r", encoding="utf-8-sig") as fh:
+            return json.load(fh) or {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def local_route() -> dict:
+    return route_by_name("local") or {}
+
+
+def local_tiers() -> list:
+    return list(local_route().get("tiers") or [])
+
+
+def local_gate(model: str):
+    """本地档位闸。返回 None 表示放行，返回 dict 表示应回 409 并原样告诉客户端。"""
+    parts = model.split("/", 1)
+    if len(parts) != 2:
+        return None
+    mid = parts[1]
+    st = local_state()
+    loaded = str(st.get("id") or "").strip()
+    if not loaded:
+        return None                       # 服务没起或没写状态：交给下游报错，这里不猜
+    if mid in (loaded, "qwen", "local"):
+        return None
+    tiers = {str(t.get("id") or ""): t for t in local_tiers()}
+    hint_api = 'POST http://127.0.0.1:8400/api/local/switch  {"tier": "<key>"}'
+    if mid not in tiers:
+        return {"error": "unknown_local_tier", "model": model, "loaded": loaded,
+                "tiers": sorted(tiers.keys()),
+                "hint": "该名字不是本地档位；清单 GET http://127.0.0.1:8400/v1/models"}
+    t = tiers[mid]
+    if not t.get("available", True):
+        return {"error": "tier_not_provisioned", "model": model, "tier": mid,
+                "loaded": loaded, "requires": t.get("requires") or "",
+                "note": t.get("note") or "",
+                "hint": "该档位本机没就位；继续用 local/" + loaded}
+    return {"error": "tier_not_loaded", "model": model, "tier": mid, "loaded": loaded,
+            "switch_key": t.get("key") or "",
+            "switch_cmd": "powershell -NoProfile -ExecutionPolicy Bypass -File I:\\AI\\bin\\ai-local.ps1 up -Model "
+                          + str(t.get("key") or ""),
+            "switch_api": hint_api,
+            "hint": "档位没装到服务端；先切档再发请求，或直接用已装档位 local/" + loaded}
+
+
 def match_route(model: str, forced: str | None = None) -> tuple[dict, str]:
     """返回 (路由配置, 剥离前缀后的上游模型名)。"""
     if forced:
@@ -983,6 +1042,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/v1/models", "/models"):
             self._json(200, self._models())
             return
+        if path == "/api/local/state":
+            self._json(200, {"ok": True, "state": local_state(), "tiers": local_tiers()})
+            return
         if path == "/api/context":
             self._json(200, context_view())
             return
@@ -1090,11 +1152,13 @@ class Handler(BaseHTTPRequestHandler):
         out = []
         seen = set()
 
-        def add(mid: str, route: str, origin: str):
+        def add(mid: str, route: str, origin: str, **extra):
             if not mid or mid in seen:
                 return
             seen.add(mid)
-            out.append({"id": mid, "object": "model", "owned_by": route, "origin": origin})
+            row = {"id": mid, "object": "model", "owned_by": route, "origin": origin}
+            row.update(extra)
+            out.append(row)
 
         for r in CFG["routes"]:
             model = r.get("model")
@@ -1102,6 +1166,22 @@ class Handler(BaseHTTPRequestHandler):
             if not model or not prefixes:
                 continue                     # 池化路由没有自己的上游，成员各自会被扫到
             add(prefixes[0] + model, r["name"], "config")
+
+        # 本地档位：一个 llama-server 一次只装一个权重，但清单必须把"可切的档位"全发出来，
+        # 否则客户端永远只看得见当前那一个（2026-12-12 实测：Harness 下拉里只有 1.5B）。
+        # available=false 的档位也发：发出来才有入口，选中时由 local_gate 给 409 + 算式。
+        st = local_state()
+        loaded = str(st.get("id") or "").strip()
+        for t in local_tiers():
+            tid = str(t.get("id") or "")
+            if not tid:
+                continue
+            add("local/" + tid, "local", "tier",
+                available=bool(t.get("available", True)),
+                loaded=(tid == loaded),
+                label=str(t.get("label") or tid),
+                tier_key=str(t.get("key") or ""),
+                note=str(t.get("note") or ""))
 
         for r in CFG["routes"]:
             base = r.get("base")
@@ -1180,6 +1260,13 @@ class Handler(BaseHTTPRequestHandler):
         forced = self.headers.get("X-Hub-Route")
 
         route, upstream_model = match_route(model, forced)
+        # 本地档位闸：清单里挂了几档，不等于服务端已经装的就是它。
+        # 名字与已装档位不一致时回 409（带切档命令/算式），绝不在改写 model 之后回 200。
+        if route.get("name") in ("local", "gpu"):
+            gate = local_gate(model)
+            if gate:
+                self._json(409, gate)
+                return
         # 透传路由的白名单校验：名字不在 models.json 里就不要发出去。
         # 为什么必须挡：方舟对不存在的模型回 404，而 404 会走降级链，最后落本机 1.5B，
         # 客户端拿到的是 200 —— 又是一个"看起来成功、其实换了个脑子"的假阳性。
@@ -1326,6 +1413,33 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw.decode("utf-8")) if raw else {}
         except (UnicodeDecodeError, json.JSONDecodeError):
             self._json(400, {"ok": False, "error": "invalid json"})
+            return
+
+        if path == "/api/local/switch":
+            key = str(body.get("tier") or "").strip()
+            tiers = {str(t.get("key") or ""): t for t in local_tiers()}
+            if not key or key not in tiers:
+                self._json(400, {"ok": False, "error": "unknown_local_tier",
+                                 "tiers": sorted(tiers.keys())})
+                return
+            t = tiers[key]
+            if not t.get("available", True):
+                self._json(409, {"ok": False, "error": "tier_not_provisioned",
+                                 "tier": t.get("id"), "requires": t.get("requires") or "",
+                                 "note": t.get("note") or ""})
+                return
+            try:
+                subprocess.Popen(
+                    ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                     "-File", "I:\\AI\\bin\\ai-local.ps1", "up", "-Model", key],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            except OSError as exc:
+                self._json(500, {"ok": False, "error": str(exc)})
+                return
+            self._json(202, {"ok": True, "tier": t.get("id"), "key": key,
+                             "note": "后台切档：先停旧服务再装新权重，1.5B/3B 十几秒，"
+                                     "7B 可能数分钟；轮询 /api/local/state 看 state.tier"})
             return
 
         if path == "/api/current":
