@@ -4,7 +4,44 @@
 > 这里只放"人一走就会丢"的东西：服务在哪个端口、做到哪一步、下一步是什么、哪些坑别再踩。
 > 详细内容在 `docs/`，版本脉络在 `docs/01-版本演进日志.md`。
 
-**更新时间**：2026-12-05 · **仓库版本**：1.57.1 · **工作副本**：`C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa`
+**更新时间**：2026-12-12 · **最后版本号**：1.66.42 · **运维支线**：已到 `docs/180` / 提交 `2859210`（此后只做运维，未升固件版本）
+
+**工作副本（两份，互不自动同步，靠 origin 对齐）**
+
+| 副本 | 路径 | 能干什么 | 不能干什么 |
+|---|---|---|---|
+| 本机 Windows | `C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa` | 跑推理栈（8400/8420/11434）、调 GPU、改注册表与桌面、动盘 | 没有 RISC-V 工具链，编不了固件 |
+| 云沙箱 Linux | `/home/user/work/daometa` | 编固件、跑 QEMU 冒烟、跑三道 Python 审计 | 碰不到本机的盘、服务、桌面与显卡 |
+
+两边同一个 origin（`MedianiGray/daometa`）。**接手第一件事先 `git fetch` 看远端有没有新提交**——本轮就是这样发现云侧落后 96 个提交的。
+
+---
+
+## 零、先读这段：这个沙箱里什么能跑（2026-12-12 实测）
+
+工具链与 QEMU 不在 PATH 里，要显式指过去：
+
+```bash
+TC=/home/user/toolchains/xpack-riscv-none-elf-gcc-14.2.0-3/bin
+QE=/home/user/toolchains/xpack-qemu-riscv-9.2.4-1/bin
+cd /home/user/work/daometa
+PATH="$TC:$QE:$PATH" make CROSS=riscv-none-elf- all
+PATH="$TC:$QE:$PATH" make CROSS=riscv-none-elf- QEMU_BIN=$QE/qemu-system-riscv64 test
+PATH="$TC:/home/user/toolchains/cppcheck:$PATH" make CROSS=riscv-none-elf- static-check
+```
+
+实测结果（`1.66.42` / `2859210`，`-smp 2`）：
+
+| 动作 | 结果 |
+|---|---|
+| `make all` | 通过；text 68,152 / data 52 / bss 48,224 |
+| `make test` | **30 项 `[PASS]`**，收尾 `smoke test passed` |
+| `make static-check` | 道元闸门 PASS（R4 一条告警：自检台 5 个函数 >100 行，规则本身只告警）+ cppcheck clean |
+| `python3 tools/audit/docs_audit.py --strict` | 182 篇 / 1,182,506 字，**致命 0** |
+| `python3 tools/audit/claim_audit.py` | 裸声明 0 |
+| `python3 tools/audit/gap_audit.py` | 开放缺口 1 条（R-020，已归属） |
+
+**本沙箱没有 `pwsh`**，`tools/audit/run_audits.ps1` 与 `tools/stack/*.ps1` 在这里跑不了；审计主体是 Python，直接跑那三个 `.py` 即可。
 
 ---
 
@@ -19,7 +56,9 @@
 |---|---|---|---|
 | 8400 | `hubrouter.py` | `python I:\AI\tokenhub\hubrouter.py` | `GET /healthz` |
 | 8420 | `tokenhub_queue.py` | `--port 8420 --upstream-port 11434 --capacity 8` | `GET /v1/models` |
-| 11434 | `infer_server.py` | `I:\AI\bin\ai-serve.ps1 -Model 1.5b` | `GET /health`（看 `kv_cache_mb`） |
+| 11434 | `llama-server.exe`（1.66 起替代 `infer_server.py`） | `I:\AI\bin\ai-local.ps1 up`（CPU 分支 `-t 6`；要 530 用 `-Gpu radeon`） | `GET /health` |
+
+> 11434 这一行以 `docs/180` 第十三节为准：CPU 现行 `-ngl 0 -t 6 -tb 6 -b 2048 -ub 1024 -c 8192 -fa auto`，实测 pp 21.3 / tg 11.9、84 token 完整中文。旧的 `infer_server.py` / `KV_CACHE_MB` 那套只在 1.57 及以前的记录里成立。
 
 - 模型：`C:\AI\models\qwen2.5-1.5b-instruct-q4_k_m.gguf`（1.04 GB）、`3b`（1.96 GB）
 - 环境变量：`KV_CACHE_MB=128` 开前缀缓存，设 0 关闭
@@ -52,6 +91,15 @@
 - **1.57.1**：补上开机自启。体检发现计划任务里无一条属于本项目、`install_autostart.ps1` 从未执行；已注册 `daometa-watchdog`（每 5 分钟）+ 启动文件夹条目，实测 `Status: Ready`、三服务 UP。`rotate_logs.ps1` 同步跑通。**认知修正**：最脆的不是豆包额度，是三个进程无人看管。
 - **1.57.0**：豆包内置模型与额度档位实测（`docs/110`）。侦察 `Preferences` 得到**服务端下发的 19 档模型全表**：豆包 2.1 四档 + 14 个第三方（DeepSeek/GLM/Qwen/Kimi/Step/MiMo）。**倍率跨度 0.03x ~ 1.48x**，"自动"档标"小额免费"；配置无 `baseUrl`/`mcpServers`，**确认不支持 BYOK**。`Default\History` 281 条含 `172.16.4.42` 内网 5 次，**确认客户端是完整 Chromium、可开 `127.0.0.1:8400/console`**。结论：**不迁移，改换档**。
 - **火山引擎核心技能包 v1.9.0 已安装**（`VERIFIED=doubao-work:ok`），六项 Skills 在 `.user_skills`，**需新开任务或重启应用才加载**；装的是"操作火山云的手册+遥控器"，不产出任何 API。
+
+### 1.58 → 1.66.42 与运维支线（2026-12-06 ~ 12-11）
+
+> 下面这段**不复制细节**，只给接手人要用的方位；每条都有条目与凭证在 `docs/01-版本演进日志.md`。
+
+- **1.58～1.66.42（网关与壳）**：方舟路由打通并默认关思考（71 s → 7.7 s）、免费池 50 万 → 950 万、降级链修掉"只换 base 不换模型名"的真 bug；DeepSeek Harness / OpenAgents / dsh / OpenCode 三家壳逐个接进 8400，判据是"请求落进同一本账"而不是"界面显示连上"；26 个 chat 模型逐个实测（`docs/160` 是 ark 全线 429 的最后一跳）。
+- **运维支线（`docs/167`～`docs/180`，未升版本）**：27 类收成 20 类、探针风暴定因、开机不预设服务改按需启停、C 盘回收 8.54 GB、页文件三次换口径（定稿 J/K 各 10158、I 退出）、R7 M440 的 `0xC0000005` 定根 `fp16:0`、Radeon 530 server 配方定稿 `-fa auto`。
+- **这一段的教训只有一条**：`-fa off` 在单序列 `llama-cli` 里正常，一进 `llama-server` 就 2-token 静默截断——**同一个参数在两种入口下不是一件事**，验完要按"交付入口"复验，不能拿 cli 的结论去推 server。
+- **日志缺口已闭合（2026-12-12）**：`docs/160`、`167`–`180` 共 15 篇当时没有版本日志条目，本轮补录并按时间倒序入册；同时给 `tools/audit/docs_audit.py` 加了**入口闸**（编号文档必须在 `docs/01` 或 `docs/118` 里被指到，否则计致命项）。反向验证：拿补录前的日志跑同一判据，正好点出这 15 篇。
 
 ## 四之一、实测极限（照这个配，别再试别的）
 
@@ -128,27 +176,49 @@ key 填在 `I:\AI\config\keys.env`，填哪家哪家进链；一家不填就一�
 路径：客户端左侧「插件·技能·伙伴」→ 插件 → 右上 `+ 添加` → 新建自定义连接器。
 省的是**产物**的额度，不是**思考**的额度。详见 `docs/102` 第四节。
 
-## 四之四、崩溃自愈（未安装，回本地跑一次）
+## 四之四、启停：开机不预设任何服务（`docs/171`、`docs/172`）
 
-`tools/resilience/` 是现成的：`install_autostart.ps1` 注册每 5 分钟一次的看门狗，`power_policy.ps1` 改电源策略，`rotate_logs.ps1` 切日志。
+2026-12-09 起改口径：**开机不拉任何模型/网关/队列/看门狗/内存调度**，6 个开机计划任务全部 Disabled，启动文件夹里的 `.cmd` 已移走。要用才从桌面点一下。
 
-装之前先确认三个服务能手工起来——看门狗只负责"拉起"，不负责"第一次配通"。
+```powershell
+powershell -File tools\stack\stack_control.ps1 -Start    # 8400 网关 / 8420 队列 / 11434 模型 / 8470 OpenAgents + 探针清扫 + memsched
+powershell -File tools\stack\stack_control.ps1 -Stop     # 全停：按命令行精确匹配，不做"杀光 python/node"
+powershell -File tools\stack\stack_control.ps1 -Status   # 四端口 + 提交量 + 探针子进程数 + helper loops
+```
+
+桌面两个快捷方式：`daometa 启动.lnk`、`daometa 停止.lnk`。后台循环带 `-LoopHours 8`，跑满自己退出，不留孤儿。
+
+`-Stop` 曾经留活口（只杀 `memsched.py`、杀不到父循环，五分钟后自己又活），172 已把 `memsched_loop` 补进 patterns。不预设服务的收益是可核的：常驻少 **1.3 GB**（9.02 GB → 7.68 GB 提交量）。
 
 ## 五、下一步（按优先级）
 
-1. 装崩溃自愈：`powershell -ExecutionPolicy Bypass -File tools\resilience\install_autostart.ps1`，再跑 `power_policy.ps1`。
-2. 在豆包里挂 `本机算力` MCP 插件（填法见四之三），实际跑一次摘要任务确认打通。
-3. 8400 绑 `0.0.0.0` 后用手机试一次（需防火墙放行）。
-4. 内存加装 2×8 GB（约 300 元）——这是所有提速手段里性价比最高的一条，`.docs/97` 的 L7。
-5. 元灵索引重建：`python I:\AI\work\yuanling\kb.py`（自 1.37.0 未重建）。
-6. llama-server 二进制：有网络窗口再下，`I:\AI\bin\_dl_ghp.ps1`，到货跑 `probe_llamaserver.py`。
+**先做，不需要新信息**
+
+1. **重启让页文件生效**。注册表已定 `J` 与 `K` 各 `10158`、`I` 退出；运行态仍是 `J 8192 + I 9791`。登录后看 `I:\AI\logs\pf_after_reboot.txt`（计划任务 `pfverify-atlogon` 自动写）。
+2. **定位 I 盘 34 GB 缺口**。主嫌疑是 `I:\$RECYCLE.BIN\S-1-5-18`（SYSTEM 账户，普通权限 Access denied，`fsutil volume diskfree` 同样拒绝），须提权跑 `I:\AI\logs\bigfiles.ps1`——脚本早备好，结果一直没落地。
+3. `I:\WindowsCache\Temp`（379 MB）删除失败，原因未查明（疑被进程占用）。
+
+**要你拍板**
+
+4. **内存 8 → 16 GB（2×8 DDR4-2400）**。这是唯一能一次同时解开 7B、双后端、豆包膨胀的升级，属采购。
+5. K 盘页文件维持铺满 10158 还是撤空（注册表已按铺满写）。
+
+**等外部反馈**
+
+6. R7 M440（另一台）：`--device Vulkan0` + `-fa auto` + `-nkvo` + 两禁 + `-ngl 99` + `-c 4096` 跑一次，把 `0xC0000005` 还复现不复现回传。
+
+**已证否，别再试**
+
+- 530 + CPU 双后端并行：聚合 8.95 t/s，低于 CPU 单跑 14。
+- 530 不带 `-nkvo`：数字漂亮但输出乱码。
+- `-fa off` 进 `llama-server`：2 token 静默截断（单序列 `llama-cli` 下正常，会误导人）。
+- `-ngl 12` 部分层卸载进 server：挂起 >5 分钟。
 
 ## 六、未决问题
 
-- 内存是否上加到 16 GB；页文件是否从 J 盘（仅剩 2 GB）挪回 C 盘。
-- BIOS 里 VT-x 当前关闭，影响 WSL2 / Docker，是否开。
-- dsh 是否安装（Node 已备，`npx @deepseek-ai/dsh@latest web`）。
-- 火山方舟 `ARK_API_KEY` 尚未获取（接口通，返回 401 只缺 key）。
+- BIOS 里 VT-x 当前状态未核实（影响 WSL2 / Docker）。
+- 内存升级待拍板（见五-4）。
+- M440 配方尚未收到另一台的验证反馈。
 
 ## 七、环境坑（照抄，别重新踩）
 

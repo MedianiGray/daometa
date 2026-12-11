@@ -44,6 +44,34 @@ def doc_map():
     return m
 
 
+ENTRY_SOURCES = ("01-版本演进日志.md", "118-任务书总索引.md")
+
+
+def entry_index():
+    """入口口径：编号文档必须至少在一个指定入口文件里被指到。
+
+    入口文件只有两个：版本日志（docs/01）与任务书总索引（docs/118）。
+    任务书不进版本日志——`docs/118` 当初就是为消灭"24 篇任务书孤儿"立的索引，
+    它的存在理由就是给任务书一个入口；其余编号文档的入口在版本日志。
+    只看"全仓有没有人引用"不够：孤儿闸只能抓"谁都没想到"，抓不到
+    "进了库但没有任何指定入口"这一类——2026-12-12 查出 docs/160、167–180
+    共 15 篇，三轮审计全绿却查无入口。本篇规则补的就是这个洞。
+    """
+    nums = set()
+    for name in ENTRY_SOURCES:
+        p = DOCS / name
+        if not p.exists():
+            continue
+        text = p.read_text(encoding="utf-8", errors="replace")
+        # `180-中文标题` 形态：连字符后必须是标题首字符，挡掉 2026-12-11 这类日期
+        for m in re.finditer(r"(?<!\d)(\d{2,3})-[\u4e00-\u9fa5A-Za-z]", text):
+            nums.add(int(m.group(1)))
+        # `docs/180` 形态
+        for m in re.finditer(r"docs[/\\](\d{2,3})(?!\d)", text):
+            nums.add(int(m.group(1)))
+    return nums
+
+
 def resolve_prefix(rel, dm):
     """把 `docs/80` 这种前缀解析到实际文件"""
     hit = re.match(r"docs[/\\](\d{2,3})(?!\d)", rel)
@@ -249,6 +277,10 @@ def main():
                     refd.add(num)
     orphans = sorted(v[0] for k, v in dm.items() if k not in refd)
 
+    # 入口闸：有编号但两个指定入口都没提到 = 有文件、没入口
+    entry_nums = entry_index()
+    entryless = sorted(n for n in dm if n not in entry_nums)
+
     report = {
         "docs_count": len(files),
         "total_chars": sum(sizes.values()),
@@ -258,6 +290,7 @@ def main():
         "short_docs": short,
         "external": ext,
         "orphans": orphans,
+        "entryless": [dm[n][0] for n in entryless],
     }
 
     print(f"# docs 全量体检  {len(files)} 篇 / {sum(sizes.values()):,} 字")
@@ -276,20 +309,25 @@ def main():
     print(f"- 无任何引用的孤儿：{len(orphans)}")
     for o in orphans[:15]:
         print(f"    ? {o}")
+    print(f"- 无入口（不在 docs/01 也不在 docs/118）：{len(entryless)}")
+    for n in entryless[:20]:
+        print(f"    ? {dm[n][0]}")
     print(f"- 底本指纹清单：{n_man} 条，异常 {len(man_problems)}")
     for pr in man_problems[:20]:
         print(f"    ! [{pr['kind']}] {pr['id']}  {pr['detail']}")
 
-    # 致命项：断链、重号、M 类位置失效、"外挂但没有归属"、底本指纹异常。
+    # 致命项：断链、重号、M 类位置失效、"外挂但没有归属"、底本指纹异常、无入口。
     # 后两条是 2026-12-06 检讨后加的：允许存在外挂，等于给丢失留了合法出口；
     # 正文只在云盘/内存里，等于把"还在不在"交给记性。
+    # 无入口是 2026-12-12 加的：文件在库、却没有任何指定入口，等于没人知道它存在。
     unowned = [r for k in ("M", "R") for r in ext[k] if not r.get("allowed")]
     fatal = len(dangling) + len(dup) \
         + sum(1 for r in ext["M"] if r["state"] == "本地路径失效") \
-        + len(unowned) + len(man_problems)
+        + len(unowned) + len(man_problems) + len(entryless)
     print(f"\n致命项合计：{fatal}"
-          + (f"（其中外挂无归属 {len(unowned)} 条、底本指纹异常 {len(man_problems)} 条）"
-             if unowned or man_problems else ""))
+          + (f"（其中外挂无归属 {len(unowned)} 条、底本指纹异常 {len(man_problems)} 条、"
+             f"无入口 {len(entryless)} 篇）"
+             if unowned or man_problems or entryless else ""))
 
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)
