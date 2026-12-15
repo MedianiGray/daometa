@@ -734,6 +734,51 @@ def _need_fallback(status: int) -> bool:
     return status in (401, 402, 403, 404, 429) or status >= 500
 
 
+def _all_cloud(tried: list) -> bool:
+    """整条尝试链上是不是全是云端腿。
+
+    只在这条链全云、且已经没有下一跳时，才把"上游 429"包装成 503 明说"云端全挂"。
+    链上沾了本地腿就不包装：那时候把上游原码透传更诚实（客户端能自己判断要重试还是换档）。
+    """
+    if not tried:
+        return False
+    for n in tried:
+        r = route_by_name(n)
+        if not r or r.get("kind") != "cloud":
+            return False
+    return True
+
+
+def _estimate_prompt_tokens(body: dict) -> int:
+    """粗估请求前缀 token 数：中英混排按 3 字符 ≈ 1 token。
+
+    只给"本地腿窗口闸"用，不追求精度——8192 窗口的活，差两成也不改变结论。
+    图片按 1 张 ≈ 1024 token 计（本地 1.5B 根本没有视觉，走到这儿就会被闸下来）。
+    """
+    try:
+        msgs = body.get("messages")
+        chars, images = 0, 0
+        if isinstance(msgs, list):
+            for m in msgs:
+                c = m.get("content") if isinstance(m, dict) else None
+                if isinstance(c, str):
+                    chars += len(c)
+                elif isinstance(c, list):
+                    for part in c:
+                        if not isinstance(part, dict):
+                            continue
+                        if isinstance(part.get("text"), str):
+                            chars += len(part["text"])
+                        if str(part.get("type") or "").startswith("image"):
+                            images += 1
+        chars += len(str(body.get("prompt") or "")) + len(str(body.get("system") or ""))
+        if not chars and not images:
+            return 0
+        return int(chars / 3.0) + images * 1024 + 8
+    except Exception:
+        return 0
+
+
 def _utf8_content_type(raw: str, fallback: str = "application/json; charset=utf-8") -> str:
     """归一化透传的 Content-Type，保证 JSON 与 SSE 都带 charset=utf-8。
 
@@ -1318,6 +1363,25 @@ class Handler(BaseHTTPRequestHandler):
         if route.get("kind") == "pool":
             route, lane = resolve_pool(route)
         body["model"] = route.get("model") or upstream_model
+        # 本地腿窗口闸：8192 窗口的 1.5B 接 10k 前缀只有两条路——拒（500 context window）
+        # 或惨慢（i5-8250U 上 prefill 46 t/s，3 分钟起）。与其让标准模式在这里卡死，
+        # 不如立刻 409 说清楚"这活本地干不了、该走云端腿"。显式 local/ 请求同样受此闸约束，
+        # 因为闸讲的是物理能力，不是路由偏好。
+        win = int(route.get("ctx_window") or 0)
+        if win:
+            est = _estimate_prompt_tokens(body)
+            if est and est > int(win * 0.92):
+                self._json(409, {
+                    "error": "prompt_exceeds_local_window",
+                    "route": route["name"],
+                    "window": win,
+                    "estimated_prompt_tokens": est,
+                    "hint": "本地腿窗口 %d，当前前缀约 %d token，装不下。"
+                            "大前缀（标准模式 ~10k）请走云端腿 ds/ 或 dspro/；"
+                            "要用本地就把前缀压到 %d token 以内（极简模式 616 token 是够的）。"
+                            % (win, est, int(win * 0.92)),
+                })
+                return
         # 透传路由的思考开关按模型能力逐个决定：清单里写了支持 disabled 才发这个字段，
         # 没写的（character / 老 qwen）原样放行，免得一句 400 把模型判死。
         if route.get("name") == "arkany" and "thinking" not in body:
@@ -1631,6 +1695,27 @@ class Handler(BaseHTTPRequestHandler):
                         body = _rebind_body(body, fr)
                         self._forward(fr, path, body, model, stream, client, tried_in=tried)
                         return
+                if _all_cloud(tried):
+                    # 云端各腿全挂、且链上明确没有本地腿：给出可读的 503，而不是把
+                    # 上游 429 原样透传（客户端分不清"这家限流"和"整个池子空了"）。
+                    detail = resp.read()[:400].decode("utf-8", "replace")
+                    record(model, 0, 0, int((time.time() - started) * 1000),
+                           False, client, route["name"], 503)
+                    self._json(503, {
+                        "error": "all_cloud_legs_exhausted",
+                        "route": route["name"],
+                        "upstream_status": status,
+                        "tried": tried,
+                        "upstream_body": detail,
+                        "hint": "云端各腿全部失败（额度/限流/鉴权）。按当前策略不再静默降级到本地小模型，"
+                                "避免 10k 级前缀被换成 8192 窗口的 1.5B。要极简模式请显式发 local/；"
+                                "否则等额度恢复，或去方舟控制台加额度。",
+                    })
+                    try:
+                        conn.close()
+                    except Exception:
+                        pass
+                    return
             payload = resp.read()
             latency = int((time.time() - started) * 1000)
             pt = ct = 0
@@ -1678,6 +1763,22 @@ class Handler(BaseHTTPRequestHandler):
                     body = _rebind_body(body, fr)
                     self._forward_retry(fr, path, body, model, client, tried, started)
                     return
+            if _all_cloud(tried):
+                record(model, 0, 0, int((time.time() - started) * 1000), True, client, route["name"], 503)
+                self._json(503, {
+                    "error": "all_cloud_legs_exhausted",
+                    "route": route["name"],
+                    "upstream_status": status,
+                    "tried": tried,
+                    "upstream_body": payload[:400].decode("utf-8", "replace"),
+                    "hint": "云端各腿全部失败；按当前策略不再静默降级到本地小模型。"
+                            "极简模式请显式发 local/。",
+                })
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                return
             record(model, 0, 0, int((time.time() - started) * 1000), True, client, route["name"], status)
             self.send_response(status)
             self.send_header("Content-Type", _utf8_content_type(resp.getheader("Content-Type"), "application/json; charset=utf-8"))
@@ -1787,6 +1888,22 @@ class Handler(BaseHTTPRequestHandler):
                     body = _rebind_body(body, fr)
                     self._forward_retry(fr, path, body, model, client, tried, started)
                     return
+            if _all_cloud(tried):
+                record(model, 0, 0, int((time.time() - started) * 1000), True, client, route["name"], 503)
+                self._json(503, {
+                    "error": "all_cloud_legs_exhausted",
+                    "route": route["name"],
+                    "upstream_status": status,
+                    "tried": tried,
+                    "upstream_body": payload[:400].decode("utf-8", "replace"),
+                    "hint": "云端各腿全部失败；按当前策略不再静默降级到本地小模型。"
+                            "极简模式请显式发 local/。",
+                })
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                return
             record(model, 0, 0, int((time.time() - started) * 1000), True, client, route["name"], status)
             self.send_response(status)
             self.send_header("Content-Type", _utf8_content_type(resp.getheader("Content-Type"), "application/json; charset=utf-8"))
