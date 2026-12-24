@@ -13,3 +13,4 @@ build/
 # python
 __pycache__/
 *.pyc
+ha2.txt
