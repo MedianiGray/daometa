@@ -111,3 +111,15 @@
 - **运行期资源阈值**：网关只有启动前内存预检，没有运行时"显存/内存超限自动降小模型"。
 - **RAG**：没开始。
 - **Ollama 判断**：如果以后要用它的模型管理便利，可以装，但**不要让它接管 8400**——网关记账与降级链会断。
+
+## 八、云盘归档
+
+【事实】已归档到飞书云空间 `本地AI · 分层自建`（https://my.feishu.cn/drive/folder/VoZTfBiBvlEKAJdLPK2cw9gRngt ），三件：
+
+| 文件 | 内容 |
+|---|---|
+| `本地AI分层自建-方案原文.md` | 用户提供方案的原文存档（不改一字） |
+| `195-方案核对与forge批量作业runner.md` | 本文 |
+| `forge-toolkit-20261225.zip` | `forge.py` + 三个模板 + demo 作业 + README（8 KB） |
+
+【事实】上传踩到的坑：`lark-cli` 有路径白名单（只认 cwd / `~/AppData/Local/Temp` / `~/files` / `~/.d…`），`I:\AI\...` 与 `I:\WindowsCache\Temp` 都会被判 `unsafe file path`；`C:\Users\35342\Doubao\...`（junction）还会报 `cannot resolve symlinks`。做法是先复制到 `C:\Users\35342\AppData\Local\Temp\larkup\` 再传。
