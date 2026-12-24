@@ -102,6 +102,7 @@
 - `I:\AI\forge\inbox\`（收件箱 + done/failed）、`I:\AI\forge\out\inbox-out\`：新增
 - `I:\AI\logs\forge-watch.log`、`forge-watch.err.log`：新增
 - `I:\AI\forge\out\forge-toolkit-20261225-v2.zip`：17,641 bytes，含 forge.py / forge-watch.ps1 / README / 3 模板 / 2 样例作业 / 方案原文
+- 云盘归档：已上传到 `本地AI · 分层自建` 文件夹（`VoZTfBiBvlEKAJdLPK2cw9gRngt`），`forge-toolkit-20261225-v2.zip` → file_token `NvHrbQly8o1dzcx0RLUcNhvjnbf`（v1 的 `B4YxbXgIdoyVKkxMPVecklpNn4f` 保留不删，便于对照）
 - `docs/01-版本演进日志.md`：插入本条，并修复 194 条目标题破损
 
 ## 判据归纳（可复用）
