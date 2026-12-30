@@ -1,5 +1,7 @@
 ﻿# 185 剪映与 OpenAgents 归档（先传后删）
 
+> **已被 `docs/206-归档通道总账-20261230.md` 收编为分册（2026-12-30）**：打包工具选型的定案已上提进总账 §二 B3/B4 与 §五事故表；本文保留全过程细节与原始证据，正文未改。
+
 日期：2026-12-17
 范围：剪映专业版（Bytedance.JianyingPro）、OpenAgents（electron.app.OpenAgents）
 
