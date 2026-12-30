@@ -1,0 +1,28 @@
+name: derived-smoke
+
+# 目的：让「12 件衍生作品的验收」不再依赖作者记得跑。
+# 这是「无人在场仍自持」的最小可验证单元——先在这一层验证一次，
+# 再谈元内核第 3 层。失败即红，红即不合格，不需要任何人解释。
+on:
+  schedule:
+    - cron: "0 22 * * *"        # 每日 06:00（北京）
+  push:
+    paths:
+      - "tools/audit/derived_sites_smoke.py"
+      - ".github/workflows/derived-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 跑冒烟闸（不合格即 exit 1）
+        run: python3 tools/audit/derived_sites_smoke.py
