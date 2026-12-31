@@ -5,3 +5,6 @@
 {"ts": "2027-01-01T03:28:54", "status": "done", "text": "出口自检落地：三件零依赖设施（outcheck.ps1/probe.mjs/flow.mjs），实测判 EXIT-PARTIAL", "evidence": "I:\\AI\\state\\outcheck-20270101-031517.json；C:\\EdgeCDP\\outcheck.ps1"}
 {"ts": "2027-01-01T03:28:54", "status": "done", "text": "199 项台账压成 A/B 两条队列（A=16 我能自推，B=13 等你的码），JSON schema=1 已校验无重号", "evidence": "C:\\Users\\35342\\Doubao\\chats\\38457235185283330\\accounts-queue-20270101.json"}
 {"ts": "2027-01-01T03:28:54", "status": "doing", "text": "账号线开局卡在出口：Google 全线不通、GitHub 登录端点超时，队列 A 依赖 Google 的 8 站今日不可做", "evidence": "I:\\AI\\state\\outcheck-20270101-031517.json"}
+{"ts": "2027-01-01T04:11:36", "status": "done", "text": "出口打通：mihomo+334节点，抽80并测36活，PROXY-OK 15/15（google 302、github/login 200）", "evidence": "C:\\EdgeCDP\\proxy\\outcheck-proxy.ps1；I:\\AI\\state\\outcheck-proxy-20270101-034904.json"}
+{"ts": "2027-01-01T04:11:36", "status": "done", "text": "账号线实跑三站：Modal 建号停在手机验证、Sentry 表单填满卡邮箱验证、Render 回调通但 SPA 空白", "evidence": "C:\\Users\\35342\\Doubao\\chats\\38457235185283330\\出口打通与账号线实跑-20270101.md"}
+{"ts": "2027-01-01T04:11:36", "status": "done", "text": "修掉 OAuth 四 bug：authorize 页误判/缺 authorize=1/click 不带按钮值/mail.tm 零域", "evidence": "C:\\EdgeCDP\\proxy\\flow2.mjs；C:\\EdgeCDP\\proxy\\click-authorize.mjs"}

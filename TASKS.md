@@ -11,7 +11,10 @@
 - [进行] 推进态接进日常收工流程 → `tools/progress/` — L0 — 卡点：还没接进 pre-commit 与每日 CI，现在是手动 `--sync`；断链不会自己变红
 - [完成] 出口实测先行（第 0 项是出口不是账号） → `C:\EdgeCDP\outcheck.ps1` + `I:\AI\state\outcheck-20270101-031517.json` — L1 — 12 境外 + 3 组对照，判 `EXIT-PARTIAL`；accounts.google.com 4.0 s 不通、chatgpt/openai/huggingface 不通；github.com 109 ms 200 但 `/login`、`/login/oauth/authorize` 全超时 → 判「Google 腿今日全停，GitHub 腿可用但不稳」
 - [完成] 账号台账 v2（199 项）压成两条可机械执行的队列 → `C:\Users\35342\Doubao\chats\38457235185283330\accounts-queue-20270101.json`（schema=1，queueA=16 / queueB=13，无重号）＋人读版《账号线-开局与两条队列-20270101.md》 — L1 — A 队列按 gate 分 GitHub 腿／邮箱腿／等出口三档；B 队列按「一码通几项」排序（通义→文心→元宝→可灵→X 接码）
-- [进行] 账号线开局（国内补未覆盖 + 境外批量开号） — L2 — 卡点：出口总闸未解（EXIT-PARTIAL：Google 全线不通、GitHub 登录端点超时），队列 A 里依赖 Google 的 8 站今日不可做；等用户给一条可用出口（订阅链接／客户端位置）或定向重试 GitHub 端点
+- [完成] 出口打通：mihomo + 免费订阅 334 节点，不动系统配置起带代理 Edge → `C:\EdgeCDP\proxy\{bin\mihomo…,config.yaml,pick.ps1,edge-proxy.ps1,outcheck-proxy.ps1}` — L1 — `pick.ps1` 抽 80 条并发测 gstatic，36/80 活、最优 US_speednode_0269 817 ms；`outcheck-proxy` 判 **PROXY-OK 15/15**（accounts.google.com 302 1.4 s、github.com/login 200 1.9 s、chatgpt 200、huggingface 200、render/sentry/modal 全 200），报告 `I:\AI\state\outcheck-proxy-20270101-034904.json`
+- [完成] 账号线实跑三站并记下每站真实卡点 → 《出口打通与账号线实跑-20270101.md》 — L1 — Modal：GitHub OAuth 通、账号已建立，停在 `modal.com/phone-verification`（要手机号）；Sentry：`New Identity→New Account→Create Account` 表单 6 项全填已提交，服务端回「请输入有效电子邮件地址」、换 Gmail 后回「Email was changed」→ 缺「能读到的邮箱」；Render：授权回调真回来了（`/oauth/github?code=`）但 SPA 空壳不渲染；另记硬事实：GitHub MedianiGray 主验证邮箱是 `3534226279@qq.com`
+- [完成] 修掉 OAuth 工具链四个真 bug → `C:\EdgeCDP\proxy\{flow2.mjs,click-authorize.mjs,setform.mjs,submit.mjs}` — L0 — ① `login/oauth/authorize` 被误判成「要人登录」；② 授权表单没带 `name=authorize value=1` 被 GitHub 当「拒绝」回 `access_denied`；③ `element.click()` 不带按钮值/CSRF，改 `form.requestSubmit(btn)`；④ `api.mail.tm` 当前零域可用，换 guerrillamail 可用但多数站点不认
+- [进行] 账号线开局（国内补未覆盖 + 境外批量开号） — L2 — 卡点：出口已通，剩下全落在三类个人凭据——① 手机号 1 个（Modal 停在 phone-verification）；② 一个「我能自己读」的邮箱（QQ 或 Gmail 登录方式，一次决定放开 Sentry/Docker Hub/ChatGPT/Claude 一排）；③ 2FA 3 个（Vercel/Supabase/GitHub 新设备）；我这边可自己继续：换节点重试 HF 与 Render、按模板推 Docker Hub/DeepSeek 国际站/Qwen Chat
 - [挂起] 第 3 层第一刀（D-MON 偏离告警） — L1 — 卡点：等 2027-01-07 连绿窗口，不是能力
 
 ## 2026-12-31

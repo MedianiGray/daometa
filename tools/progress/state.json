@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "updated": "2027-01-01",
-  "head": "80970b1",
+  "head": "9e00e4c",
   "tasks_date": "2027-01-01",
   "milestone_max": "M-058",
   "acting": [
@@ -13,7 +13,7 @@
     {
       "title": "账号线开局（国内补未覆盖 + 境外批量开号）",
       "layer": "L2",
-      "blocker": "出口总闸未解（EXIT-PARTIAL：Google 全线不通、GitHub 登录端点超时），队列 A 里依赖 Google 的 8 站今日不可做；等用户给一条可用出口（订阅链接／客户端位置）或定向重试 GitHub 端点"
+      "blocker": "出口已通，剩下全落在三类个人凭据——① 手机号 1 个（Modal 停在 phone-verification）；② 一个「我能自己读」的邮箱（QQ 或 Gmail 登录方式，一次决定放开 Sentry/Docker Hub/ChatGPT/Claude 一排）；③ 2FA 3 个（Vercel/Supabase/GitHub 新设备）；我这边可自己继续：换节点重试 HF 与 Render、按模板推 Docker Hub/DeepSeek 国际站/Qwen Chat"
     }
   ],
   "blocked": [
@@ -31,10 +31,10 @@
     "gap": "docs/121-缺口台账.md",
     "log": "tools/progress/progress.jsonl"
   },
-  "phase": "推进态已可校验并在用（M-058 九条断言全绿，账号线三条记录已入账）；进入「账号线开局」这一格：第 0 项实测是出口不是账号（EXIT-PARTIAL），199 项台账已压成 A 16 / B 13 两条队列，筹码全摆好，只差出口总闸",
+  "phase": "出口这一格已办掉：mihomo+免费订阅、PROXY-OK 15/15（google 302、github/login 200、chatgpt 200），账号线从「测出来不通」进到「实跑三站、每站都记到具体卡点」；剩下挡路的全是个人凭据（手机号 1、可读邮箱 1、2FA 3）",
   "next": {
-    "title": "账号线：先定出口，再跑队列 A",
-    "why": "队列和设施都已就绪，现在唯一挡住一切的是出口——Google 腿全线不通、GitHub 登录端点超时；出口一通，A 队列 7 站可无人值守连跑，B 队列 13 个码才有意义（2FA/接码本身走境外腿）",
-    "first": "等你一句话：给订阅链接或客户端位置（台账 §十 记 mihomo 曾命中阿联酋 vless），或允许我定向重试 github.com 登录端点；任一条腿通了就先跑 Render / Sentry / Docker Hub / Modal / DeepSeek 国际站 / Qwen Chat / FigJam"
+    "title": "账号线：凭据到位的站立刻收口，同时我自己换节点继续推队列 A",
+    "why": "出口已通，队列 A 里 Modal/Sentry/Render 都已推进到最后一步，只差凭据；凭据这件事只有你能给，但换节点重试（HF 403、Render 空壳）和 Docker Hub/DeepSeek 国际站/Qwen Chat 这些不需要你动手",
+    "first": "你先给一样：手机号（收 Modal 验证码）或一个我能自己读的邮箱（放开 Sentry/Docker Hub/ChatGPT/Claude 一排）；给哪个我立刻把对应那排填完，同时并行换节点重试 HF 与 Render"
   }
 }
