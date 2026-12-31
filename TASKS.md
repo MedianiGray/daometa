@@ -14,7 +14,7 @@
 - [挂起] 第 3 层第一块：D-MON 偏离告警真触发一次并被判否 — L1 — 卡点：未开工。三列（哪天／卡在哪／结果如何）尚未产生，故 `docs/227` 两条空条仍空，不得改口为硬
 - [完成] 灵度双副本对齐 — L0 — 63 项本地改动 `git stash push -u`（`stash@{0}`，含 live/sql 删除，保留未弃），`pull --ff-only` 到 `fca0de11`，工作区 0 改动；外部读取不再拿旧快照
 - [完成] 衍生作品统一外部冒烟闸 — L1 — `tools/audit/derived_sites_smoke.py`，12 地址；判据三次被证伪（size 误杀 SPA／HEAD 误杀 CDN／无退避误杀 503）后定版：GET＋入口资源可达＋退避；终跑 12/12 过、exit 0
-- [挂起] 各仓库内自带验收（每件一个 check＋一句"什么算不合格"） — L1 — 卡点：未开工；外部闸跑的人只能是作者，不符合「无人在场仍自持」
+- [完成] 各仓库内自带验收 → `docs/231` — L1 — 八件逐个克隆核对：paly / class-cloud-2502 / plant-factory / class-console **四件早有闸**（更正原判）；harmonyos / python-path / tools-panel / heir 四件补 `check.py`＋README「什么算不合格」＋每日 CI，实测 7/7、8/8、7/7、4/4 全过；class-cloud 的 `health-check` 因数据改版判据走空而红，已修（`02d08ff`）
 
 ## 2026-12-30
 
@@ -66,4 +66,4 @@
 - [x] **完成｜八件补界**：八件落地仓逐个克隆核对，paly / class-cloud-2502 / plant-factory / class-console 四件早有闸（更正 `229`）；harmonyos-notes、python-path-basics、tools-panel、heir-agent-site 四件补 `check.py`＋README「什么算不合格」＋每日 CI，实测全过并各自推送。产物 `docs/231`。
 - [x] **完成｜判据三次自证伪归档**：字节下限误杀 795 字课页／按仓根取 `index.html`（站点在 `docs/`）／要求 404 页带 canonical；改法与理由写进各脚本顶部。
 - [ ] **挂起｜第 3 层第一刀（D-MON 偏离告警）**：按顺序等「连绿 7 天」到 2027-01-07 再开；本日不碰。卡点：等待窗口，不是能力。
-- [ ] **挂起｜四件新闸的 CI 首跑**：已推送，徽标需等 GitHub 排期；`GITHUB_TOKEN` 失效、`gh` 未登录，仓库级查询仍不可用。卡点：凭证。
+- [x] **完成｜四件新闸的 CI 首跑**：四条 `selfcheck` 徽标全 **passing**（含类库 `health-check` 红→绿）。仍缺：`GITHUB_TOKEN` 失效、`gh` 未登录，只能走公开徽标/页面，拿不到 Actions 日志细节。卡点：凭证（本人办）。
