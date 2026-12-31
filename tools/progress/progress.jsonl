@@ -1,0 +1,4 @@
+{"ts": "2027-01-01T02:42:15", "status": "done", "text": "本地调度层落地：车道/窗口分离，13 条断言全 PASS", "evidence": "I:\\AI\\sched\\实测输出.txt；I:\\AI\\docs\\本地盘子与三层调度总安排-20270101.md"}
+{"ts": "2027-01-01T02:42:15", "status": "done", "text": "推进态做成可校验状态：state.json + 只追加记录 + 九条断言", "evidence": "tools/progress/progress.py；tools/progress/README.md"}
+{"ts": "2027-01-01T02:42:15", "status": "done", "text": "修掉 --step 的取值 bug：记录已写成功、回显却读 a.text（写对了、说错了）", "evidence": "tools/progress/progress.py:195,197"}
+{"ts": "2027-01-01T02:42:15", "status": "doing", "text": "推进态接进收工流程（还没进 pre-commit/CI）", "evidence": ""}
