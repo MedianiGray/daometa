@@ -2,3 +2,6 @@
 {"ts": "2027-01-01T02:42:15", "status": "done", "text": "推进态做成可校验状态：state.json + 只追加记录 + 九条断言", "evidence": "tools/progress/progress.py；tools/progress/README.md"}
 {"ts": "2027-01-01T02:42:15", "status": "done", "text": "修掉 --step 的取值 bug：记录已写成功、回显却读 a.text（写对了、说错了）", "evidence": "tools/progress/progress.py:195,197"}
 {"ts": "2027-01-01T02:42:15", "status": "doing", "text": "推进态接进收工流程（还没进 pre-commit/CI）", "evidence": ""}
+{"ts": "2027-01-01T03:28:54", "status": "done", "text": "出口自检落地：三件零依赖设施（outcheck.ps1/probe.mjs/flow.mjs），实测判 EXIT-PARTIAL", "evidence": "I:\\AI\\state\\outcheck-20270101-031517.json；C:\\EdgeCDP\\outcheck.ps1"}
+{"ts": "2027-01-01T03:28:54", "status": "done", "text": "199 项台账压成 A/B 两条队列（A=16 我能自推，B=13 等你的码），JSON schema=1 已校验无重号", "evidence": "C:\\Users\\35342\\Doubao\\chats\\38457235185283330\\accounts-queue-20270101.json"}
+{"ts": "2027-01-01T03:28:54", "status": "doing", "text": "账号线开局卡在出口：Google 全线不通、GitHub 登录端点超时，队列 A 依赖 Google 的 8 站今日不可做", "evidence": "I:\\AI\\state\\outcheck-20270101-031517.json"}

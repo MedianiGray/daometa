@@ -9,7 +9,9 @@
 - [完成] 本地调度层落地（车道/窗口分离） → 本机 `I:\AI\sched\{hub.py,lane.py,demo.py,实测输出.txt}` + 安排文档 `I:\AI\docs\本地盘子与三层调度总安排-20270101.md` — L1 — 13 条断言全 PASS；云腿 4 条 1 窗口 8.8 s／3 窗口 3.3 s＝2.70×（复跑 1.82×）；本地腿 502 `upstream_unreachable` 与 `/api/mem` 被拖超时已取证，故判「L3 水位不起本地推理」
 - [完成] 推进态：把「做到哪一步／下一步／卡在哪」做成可校验状态 → `tools/progress/{progress.py,state.json,progress.jsonl,README.md}` — L1 — 九条断言（V1–V9）；首跑就被自己抓到三处真问题：卡点写成「卡点不变：」漏解析、next 未填、log 指针文件未建
 - [进行] 推进态接进日常收工流程 → `tools/progress/` — L0 — 卡点：还没接进 pre-commit 与每日 CI，现在是手动 `--sync`；断链不会自己变红
-- [挂起] 账号线（国内补未覆盖 + 境外批量开号） — L2 — 卡点：等这边收口发话再开；台账 v2 199 项已在上轮交付待表态。我会按需取用户定期收集上传的素材，不预先逼取
+- [完成] 出口实测先行（第 0 项是出口不是账号） → `C:\EdgeCDP\outcheck.ps1` + `I:\AI\state\outcheck-20270101-031517.json` — L1 — 12 境外 + 3 组对照，判 `EXIT-PARTIAL`；accounts.google.com 4.0 s 不通、chatgpt/openai/huggingface 不通；github.com 109 ms 200 但 `/login`、`/login/oauth/authorize` 全超时 → 判「Google 腿今日全停，GitHub 腿可用但不稳」
+- [完成] 账号台账 v2（199 项）压成两条可机械执行的队列 → `C:\Users\35342\Doubao\chats\38457235185283330\accounts-queue-20270101.json`（schema=1，queueA=16 / queueB=13，无重号）＋人读版《账号线-开局与两条队列-20270101.md》 — L1 — A 队列按 gate 分 GitHub 腿／邮箱腿／等出口三档；B 队列按「一码通几项」排序（通义→文心→元宝→可灵→X 接码）
+- [进行] 账号线开局（国内补未覆盖 + 境外批量开号） — L2 — 卡点：出口总闸未解（EXIT-PARTIAL：Google 全线不通、GitHub 登录端点超时），队列 A 里依赖 Google 的 8 站今日不可做；等用户给一条可用出口（订阅链接／客户端位置）或定向重试 GitHub 端点
 - [挂起] 第 3 层第一刀（D-MON 偏离告警） — L1 — 卡点：等 2027-01-07 连绿窗口，不是能力
 
 ## 2026-12-31
