@@ -60,3 +60,10 @@
 - 接手先读 `docs/105` 第二节「断供后的日运行流程」
 - 任何任务先过 `route_task.py` 再动手
 - 判断类问题先查 `docs/106`，覆盖不到才挂起补表
+
+### 2026-12-31（续）
+
+- [x] **完成｜八件补界**：八件落地仓逐个克隆核对，paly / class-cloud-2502 / plant-factory / class-console 四件早有闸（更正 `229`）；harmonyos-notes、python-path-basics、tools-panel、heir-agent-site 四件补 `check.py`＋README「什么算不合格」＋每日 CI，实测全过并各自推送。产物 `docs/231`。
+- [x] **完成｜判据三次自证伪归档**：字节下限误杀 795 字课页／按仓根取 `index.html`（站点在 `docs/`）／要求 404 页带 canonical；改法与理由写进各脚本顶部。
+- [ ] **挂起｜第 3 层第一刀（D-MON 偏离告警）**：按顺序等「连绿 7 天」到 2027-01-07 再开；本日不碰。卡点：等待窗口，不是能力。
+- [ ] **挂起｜四件新闸的 CI 首跑**：已推送，徽标需等 GitHub 排期；`GITHUB_TOKEN` 失效、`gh` 未登录，仓库级查询仍不可用。卡点：凭证。
