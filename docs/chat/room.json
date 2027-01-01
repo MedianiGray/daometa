@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "工艺间 · 人、规则体、服务在同一个房间",
- "generated": "2027-01-02T03:40:42+0800",
- "head": "9eb0657",
+ "generated": "2027-01-02T04:00:05+0800",
+ "head": "041d9b1",
  "actors": {
   "me": {
    "kind": "human",
@@ -238,6 +238,46 @@
    "mention": [],
    "n": 10,
    "id": "m-00010"
+  },
+  {
+   "ts": "2027-01-02T04:00:03+0800",
+   "room": "#ops",
+   "author": {
+    "id": "loopd",
+    "kind": "rule-agent",
+    "label": "接力器 loopd"
+   },
+   "color": "#d29922",
+   "type": "MESSAGE",
+   "text": "loopd: 无变化（todo 0／doing 4），已记 idle",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/loop.log"
+   ],
+   "mention": [],
+   "dedup_key": "loopd:loopd: 无变化（todo 0／doing 4），已记 idle",
+   "n": 11,
+   "id": "m-00011"
+  },
+  {
+   "ts": "2027-01-02T04:00:05+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 200 ／ 聊天间数据 200（HEAD 041d9b1）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD 041d9b1）",
+   "n": 12,
+   "id": "m-00012"
   }
  ]
 }
