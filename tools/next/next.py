@@ -64,6 +64,23 @@ def run_judge(script, *args):
     return rc, out
 
 
+
+def beat_hand():
+    """手上那根棒：queue.json 里 status=doing 的第一根。
+
+    这一级要排在"最新篇留的未验项"之前——单已经在手上，说明这一棒已经开工、
+    还没签字；再往下推等于把人当成"没开工"。用户嫌的正是这种停顿（docs/251 第七节）。
+    """
+    try:
+        q = json.load(open(os.path.join(ROOT, 'docs', 'orders', 'queue.json'), encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    for b in q.get('beats', []):
+        if b.get('status') == 'doing':
+            return b
+    return None
+
+
 def latest_doc_gaps():
     """取最近几篇 docs 里最后一处「边界」段：那一句通常是"还没验的那条"。
 
@@ -152,6 +169,11 @@ def build():
         one = pnext.strip()[:200] or '推进态里那一件'
         why = p_why or '推进态里那一件还挂着；它不是新想法，是上一轮没做完的。'
         proof = [p_first] if p_first else []
+    elif beat_hand():
+        b = beat_hand()
+        one = '接着干手上的 %s：%s' % (b.get('id'), b.get('title', ''))[:200]
+        why = '这根棒已经开了单、还没签字；单就是这一轮的开头，不用等人喊开工。'
+        proof = [b.get('accept', '')[:200]] + ([b.get('context', '')[:200]] if b.get('context') else [])
     elif gaps:
         one = '把上一篇留下的未验项补上：' + gaps[:80]
         why = '最新一篇自己写了"还没验"，那就是最近的一刀。'

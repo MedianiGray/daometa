@@ -1,0 +1,108 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>接力台 · 不用你喊</title>
+<style>
+:root{--bg:#0d1117;--fg:#e6edf3;--dim:#8b949e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--line:#21262d}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:32px 20px 80px}
+h1{font-size:26px;margin:0 0 6px}
+.sub{color:var(--dim);font-size:13px;margin-bottom:24px}
+.bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-bottom:28px}
+.kpi{background:#161b22;border:1px solid var(--line);border-radius:10px;padding:14px}
+.kpi .k{color:var(--dim);font-size:12px;letter-spacing:.05em}
+.kpi .v{font-size:15px;margin-top:4px;word-break:break-all}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.beat{background:#161b22;border:1px solid var(--line);border-left:4px solid var(--dim);border-radius:10px;padding:14px 16px}
+.beat.doing{border-left-color:var(--warn)}
+.beat.done{border-left-color:var(--ok)}
+.beat header{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:var(--dim)}
+.beat .id{font-weight:700;color:var(--fg);font-size:13px}
+.badge{padding:1px 8px;border-radius:99px;border:1px solid var(--line)}
+.beat.doing .badge{color:var(--warn);border-color:var(--warn)}
+.beat.done .badge{color:var(--ok);border-color:var(--ok)}
+.beat h3{font-size:15px;margin:0 0 8px;font-weight:600}
+.beat p{margin:6px 0;font-size:13.5px;color:#c9d1d9}
+.beat b{color:var(--dim);font-weight:500;margin-right:6px;font-size:12px}
+.sig{color:var(--ok)!important}
+section{margin-top:30px}
+h2{font-size:16px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+pre{background:#161b22;border:1px solid var(--line);border-radius:10px;padding:14px;overflow:auto;font-size:13px;white-space:pre-wrap}
+ul{list-style:none;padding:0;margin:0}
+li{padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px;color:#c9d1d9}
+code{color:#79c0ff;font-size:12.5px}
+footer{margin-top:40px;color:var(--dim);font-size:12px}
+</style></head><body><div class="wrap">
+<h1>接力台 · 不用你喊</h1>
+<div class="sub">这一页由 <code>tools/rules/board.py</code> 从账本现读生成，不手写、不缓存。你现在看到的每一行都能在仓库里点到原件。</div>
+
+<div class="bar">
+  <div class="kpi"><div class="k">规则版本</div><div class="v">v1.9.1`</div></div>
+  <div class="kpi"><div class="k">规则自检</div><div class="v">RULES v1.9.1 · 12/12 PASS</div></div>
+  <div class="kpi"><div class="k">docs 体检</div><div class="v">致命项合计：0</div></div>
+  <div class="kpi"><div class="k">手上 / 已签 / 排队</div><div class="v">2 / 3 / 0</div></div>
+</div>
+
+<section><h2>下一件只有这一件（仓库自己说的，不是我问出来的）</h2>
+<pre>## 下一步（只有这一件）
+
+接着干手上的 B2：把 B1 的验法收成 paly 侧一条可复跑脚本
+
+为什么是它：这根棒已经开了单、还没签字；单就是这一轮的开头，不用等人喊开工。
+
+依据（判据自己打出来的）：
+
+- `paly/tools/dom_gate.py 跑一遍给出逐页读数，且至少对两个故意改坏的样本报红（把 ready 直接置成 run、把按键处理挪到 ready 里）。`
+- `同 B1；判据参照 CHECK.md 第 1 条的后半句，别新起一套口径。 现在有了实测基线：ascent.html rite≈760ms、冻结三项；判据须双条（窗 ≥400ms + 三项冻），单判&quot;出现过 rite&quot;会被 riteT=0.001 骗过（见 docs/251 第四节）。`</pre></section>
+
+<section><h2>棒子：在手上的 2 根</h2>
+<div class="grid"><article class="beat doing">
+  <header><span class="id">B2</span><span class="badge">在手上</span>
+  <span class="kind">agent</span></header>
+  <h3>把 B1 的验法收成 paly 侧一条可复跑脚本</h3>
+  <p class="why"><b>为什么有这一棒</b>B1 只验一页，一页的结论不能当 47 页的结论。要有脚本能逐页跑、逐页报「ready 态点得动/点不动」。</p>
+  <p class="acc"><b>验收口</b>paly/tools/dom_gate.py 跑一遍给出逐页读数，且至少对两个故意改坏的样本报红（把 ready 直接置成 run、把按键处理挪到 ready 里）。</p>
+  
+</article><article class="beat doing">
+  <header><span class="id">B3</span><span class="badge">在手上</span>
+  <span class="kind">agent</span></header>
+  <h3>下一步账接进收工流程（progress L0 的卡点）</h3>
+  <p class="why"><b>为什么有这一棒</b>state.json 里这条卡点写着「还没接进日常收工流程，现在是手动 --sync；断链不会自己变红」。第 12 项只盯 NEXT.md，不盯 progress 的三段是否过期。</p>
+  <p class="acc"><b>验收口</b>progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。</p>
+  
+</article></div></section>
+
+<section><h2>已签字 3 根（不是"做完了"，是"有证据"）</h2>
+<div class="grid"><article class="beat done">
+  <header><span class="id">B1</span><span class="badge">已签字</span>
+  <span class="kind">agent</span></header>
+  <h3>paly 第 1 条后半句：ready 态操作真的无效吗（DOM 运行时）</h3>
+  <p class="why"><b>为什么有这一棒</b>docs/248 自陈的唯一空洞：只验到「起跑信号存在」「脚本解析得了」，没验「信号真的挡住了操作」。这是静态判据永远跨不过去的一步，只能在真 DOM 里点一下。</p>
+  <p class="acc"><b>验收口</b>在真浏览器里加载页面，未点开始时派发键盘/指针事件，状态不得离开 ready；点开始后必须进入 run 且分数可动。至少一页留下前后两次的可核读数（状态名 + 分数/位置）。</p>
+  <p class="sig"><b>签字</b>done 2027-01-02 · 受理 docs/251：ascent.html rite 窗 19 采样≈760ms，窗内 x=342/y=1973/timeUsed=0 三项全冻，窗后转 run 且 timeUsed→1.76；负测 riteT 0.9→0.001 后窗缩为 1 采样且 y/timeUsed 在动，判据判红。CHECK.md 第 1 条补可查口径，gate 47 项目 PASS。</p>
+</article><article class="beat done">
+  <header><span class="id">A1</span><span class="badge">已签字</span>
+  <span class="kind">auto</span></header>
+  <h3>跨仓镜像重生成（auto：只在源变了才有输出）</h3>
+  <p class="why"><b>为什么有这一棒</b>第 11 项会抓镜像落后；重生成是幂等的，适合机器自己跑。</p>
+  <p class="acc"><b>验收口</b>exit 0，且 mirror.lock 与镜像摘要一致（随后 check 第 11 项绿）。</p>
+  <p class="sig"><b>签字</b>auto：exit 0 ｜mirror: /home/user/work/lingdu/RULES_MIRROR.md  9 册 / RULES v1.9.0 / 49832 字节；lock /home/user/work/daometa/rules/mirror.</p>
+</article><article class="beat done">
+  <header><span class="id">A2</span><span class="badge">已签字</span>
+  <span class="kind">auto</span></header>
+  <h3>重算下一步账（auto）</h3>
+  <p class="why"><b>为什么有这一棒</b>判据变化后 NEXT.md 要跟上；--tick 幂等，内容没变不写文件。</p>
+  <p class="acc"><b>验收口</b>exit 0；写了的场合 check 第 12 项仍绿。</p>
+  <p class="sig"><b>签字</b>auto：exit 0 ｜next: 实质内容没变，不重写（头里的 HEAD 保持原样，check 第 12 项照旧核）</p>
+</article></div></section>
+
+<section><h2>机器最近真跑了什么（loopd，本机 cron 每 20 分钟）</h2>
+<ul><li><code>2027-01-02T03:24:56+0800</code> idle 队列无变化 todo=无 doing=B2,B3</li><li><code>2027-01-02T03:24:43+0800</code> order B2,B3</li><li><code>2027-01-02T03:22:35+0800</code> order B1</li><li><code>2027-01-02T03:22:32+0800</code> order B2,B3</li><li><code>2027-01-02T03:22:32+0800</code> close A1,A2</li><li><code>2027-01-02T03:22:32+0800</code> auto A2 exit=0 next: 实质内容没变，不重写（头里的 HEAD 保持原样，check 第 12 项照旧核）</li><li><code>2027-01-02T03:22:32+0800</code> auto A1 exit=0 mirror: /home/user/work/lingdu/RULES_MIRROR.md  9 册 / RULES v1.9.0 / 49832 字节；lock /home/user/work/daometa/rules/mirror.</li></ul>
+<h2 style="margin-top:18px">下一步账的刷新记录（next --tick）</h2>
+<ul><li><code>2027-01-02T03:29:19+0800</code> tick	head=66feadd	rules=1.9.1	red=0</li><li><code>2027-01-02T03:24:44+0800</code> tick	head=1fdbc0d	rules=1.9.1	red=0</li><li><code>2027-01-02T03:24:28+0800</code> tick	head=1fdbc0d	rules=1.9.1	red=1</li><li><code>2027-01-02T03:23:59+0800</code> tick	head=1fdbc0d	rules=1.9.1	red=0</li><li><code>2027-01-02T03:23:53+0800</code> tick	head=1fdbc0d	rules=1.9.1	red=1</li><li><code>next: 实质内容没变，不重写（头里的 HEAD 保持原样，check 第 12 项照旧核）</code> </li><li><code>2027-01-02T03:11:35+0800</code> tick	head=fee3b13	rules=1.9.0	red=0</li><li><code>2027-01-02T03:11:29+0800</code> tick	head=fee3b13	rules=1.9.0	red=1</li></ul>
+<h2 style="margin-top:18px">本机 crontab 里挂着的两行</h2>
+<ul><li><code>*/20 * * * * cd /home/user/work/daometa &amp;&amp; /usr/bin/python3 tools/next/next.py --tick &gt;&gt; docs/next.log 2&gt;&amp;1 # daometa-next</code></li><li><code>*/20 * * * * cd /home/user/work/daometa &amp;&amp; /usr/bin/python3 tools/loopd.py --once &gt;&gt; docs/loop.log 2&gt;&amp;1 # daometa-loopd</code></li></ul>
+<p style="color:var(--dim);font-size:12.5px">这两行是本机 cron，不是任何平台定时任务。平台定时任务已按你要求弃用。</p></section>
+
+<footer>生成于 2027-01-02 03:29:22 · HEAD <code>66feadd</code> · 源：docs/orders/queue.json、NEXT.md、docs/loop.log、docs/next.log、crontab</footer>
+</div></body></html>
