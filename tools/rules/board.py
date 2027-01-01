@@ -94,7 +94,7 @@ def build():
         sign = b.get('sign') or b.get('note') or ''
         return f"""<article class="beat {esc(cls)}">
   <header><span class="id">{esc(b.get('id'))}</span><span class="badge">{badge}</span>
-  <span class="kind">{esc(b.get('kind'))}</span></header>
+  <span class="kind">{esc(b.get('kind'))} · {esc(b.get('repo') or 'daometa')}</span></header>
   <h3>{esc(b.get('title'))}</h3>
   <p class="why"><b>为什么有这一棒</b>{esc(b.get('why', ''))}</p>
   <p class="acc"><b>验收口</b>{esc(b.get('accept', ''))}</p>

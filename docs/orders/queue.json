@@ -10,7 +10,8 @@
    "why": "docs/248 自陈的唯一空洞：只验到「起跑信号存在」「脚本解析得了」，没验「信号真的挡住了操作」。这是静态判据永远跨不过去的一步，只能在真 DOM 里点一下。",
    "accept": "在真浏览器里加载页面，未点开始时派发键盘/指针事件，状态不得离开 ready；点开始后必须进入 run 且分数可动。至少一页留下前后两次的可核读数（状态名 + 分数/位置）。",
    "context": "样本页 games/ascent.html 有 FSM：ready | run | pause | win | lose | gameover，id=btnGo 的按钮触发 startRun()。工具：python3 shot.py page.html --eval '<js>'（html skill scripts 目录）。",
-   "sign": "done 2027-01-02 · 受理 docs/251：ascent.html rite 窗 19 采样≈760ms，窗内 x=342/y=1973/timeUsed=0 三项全冻，窗后转 run 且 timeUsed→1.76；负测 riteT 0.9→0.001 后窗缩为 1 采样且 y/timeUsed 在动，判据判红。CHECK.md 第 1 条补可查口径，gate 47 项目 PASS。"
+   "sign": "done 2027-01-02 · 受理 docs/251：ascent.html rite 窗 19 采样≈760ms，窗内 x=342/y=1973/timeUsed=0 三项全冻，窗后转 run 且 timeUsed→1.76；负测 riteT 0.9→0.001 后窗缩为 1 采样且 y/timeUsed 在动，判据判红。CHECK.md 第 1 条补可查口径，gate 47 项目 PASS。",
+   "repo": "daometa"
   },
   {
    "id": "B2",
@@ -19,7 +20,8 @@
    "status": "doing",
    "why": "B1 只验一页，一页的结论不能当 47 页的结论。要有脚本能逐页跑、逐页报「ready 态点得动/点不动」。",
    "accept": "paly/tools/dom_gate.py 跑一遍给出逐页读数，且至少对两个故意改坏的样本报红（把 ready 直接置成 run、把按键处理挪到 ready 里）。",
-   "context": "同 B1；判据参照 CHECK.md 第 1 条的后半句，别新起一套口径。 现在有了实测基线：ascent.html rite≈760ms、冻结三项；判据须双条（窗 ≥400ms + 三项冻），单判\"出现过 rite\"会被 riteT=0.001 骗过（见 docs/251 第四节）。"
+   "context": "同 B1；判据参照 CHECK.md 第 1 条的后半句，别新起一套口径。 现在有了实测基线：ascent.html rite≈760ms、冻结三项；判据须双条（窗 ≥400ms + 三项冻），单判\"出现过 rite\"会被 riteT=0.001 骗过（见 docs/251 第四节）。",
+   "repo": "paly"
   },
   {
    "id": "B3",
@@ -28,7 +30,8 @@
    "status": "doing",
    "why": "state.json 里这条卡点写着「还没接进日常收工流程，现在是手动 --sync；断链不会自己变红」。第 12 项只盯 NEXT.md，不盯 progress 的三段是否过期。",
    "accept": "progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。",
-   "context": "tools/progress/progress.py --sync/--show/--verify；docs/250 第三节。"
+   "context": "tools/progress/progress.py --sync/--show/--verify；docs/250 第三节。",
+   "repo": "daometa"
   },
   {
    "id": "A1",
@@ -39,7 +42,8 @@
    "why": "第 11 项会抓镜像落后；重生成是幂等的，适合机器自己跑。",
    "accept": "exit 0，且 mirror.lock 与镜像摘要一致（随后 check 第 11 项绿）。",
    "finished": "2027-01-02 03:22",
-   "note": "auto：exit 0 ｜mirror: /home/user/work/lingdu/RULES_MIRROR.md  9 册 / RULES v1.9.0 / 49832 字节；lock /home/user/work/daometa/rules/mirror."
+   "note": "auto：exit 0 ｜mirror: /home/user/work/lingdu/RULES_MIRROR.md  9 册 / RULES v1.9.0 / 49832 字节；lock /home/user/work/daometa/rules/mirror.",
+   "repo": "daometa"
   },
   {
    "id": "A2",
@@ -50,7 +54,28 @@
    "why": "判据变化后 NEXT.md 要跟上；--tick 幂等，内容没变不写文件。",
    "accept": "exit 0；写了的场合 check 第 12 项仍绿。",
    "finished": "2027-01-02 03:22",
-   "note": "auto：exit 0 ｜next: 实质内容没变，不重写（头里的 HEAD 保持原样，check 第 12 项照旧核）"
+   "note": "auto：exit 0 ｜next: 实质内容没变，不重写（头里的 HEAD 保持原样，check 第 12 项照旧核）",
+   "repo": "daometa"
+  },
+  {
+   "id": "P1",
+   "repo": "paly",
+   "kind": "agent",
+   "status": "doing",
+   "title": "补 wild 那四个「可破坏入口」——先修方法，再开新页",
+   "why": "上一轮已经把顺序改了：wild 四页若没有可破坏入口，第二批（tower/sweep/waste）会照着「结构齐就算成」把同一个错误复制三份。这一棒是给后面挡路的。",
+   "accept": "wild 四个入口各自能被一次故意改坏打红（改坏哪行、红在哪条，逐条留读数）；跑完复原，gate 仍 PASS、欠账不增。",
+   "context": "paly 侧文件在 /home/user/work/sites/paly；判据口 tools/gate.py + CHECK.md 七条；反证方式同 docs/246：注入一处真破坏 → 该条转红 → 复原。"
+  },
+  {
+   "id": "X1",
+   "repo": "xinyuan",
+   "kind": "agent",
+   "status": "doing",
+   "title": "心渊密钥 P5-9：跨周目回访 6 → 8",
+   "why": "队列里排着的下一棒，连跑了两次都因为「未满 90 分钟」被跳过（用户截图里那次 10 分 57 秒、未改动任何文件）。要治的正是这种空转：要么真推进，要么明确记 idle 并写原因。",
+   "accept": "跨周目回访条数从 6 到 8，正文节点与字数同步增长（当前 287 节点 / 72,651 字 / 条件分支 40/40）；改动前后各留一次可核读数。",
+   "context": "仓库路径未在本机确认，接手时先定位再动手（不猜）。"
   }
  ]
 }
