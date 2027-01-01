@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# RULES v1.8.2
+# RULES v1.8.3
 # -*- coding: utf-8 -*-
 """progress.py —— 推进态：把「做到哪一步、下一步是什么、卡在哪」从散文变成可校验的状态。
 

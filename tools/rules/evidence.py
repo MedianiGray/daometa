@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.8.2 · 判据证据链：11 项每项至少一个"打不过"的实测
+# RULES v1.8.3 · 判据证据链：11 项每项至少一个"打不过"的实测
 """evidence —— 对 check.py 的 11 项逐一注入破坏，断言"该项 FAIL 且没人替它兜底"，再复原。
 
 为什么要有这个：十一项全 PASS 只证明"此刻没发现问题"，不证明"这十一项发现得了问题"。
@@ -134,7 +134,7 @@ def inj_7(ctx):
     p = os.path.join(RD, 'prefs-snapshot.json')
     ctx.bak(p)
     s = read(p)
-    write(p, s.replace('首页即当前规则版本', 'RULES v1.8.2'))
+    write(p, s.replace('首页即当前规则版本', 'RULES v1.8.3'))
     return [p], '把 snapshot 里钩子全文改回"写版本号"（偏好侧与副本不一致）'
 
 

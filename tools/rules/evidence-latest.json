@@ -1,5 +1,5 @@
 {
- "rules_version": "1.8.2",
+ "rules_version": "1.8.3",
  "baseline_all_pass": true,
  "items": [
   {
@@ -25,7 +25,7 @@
    "collateral": [
     "11"
    ],
-   "line": "FAIL 2 分册版本一致           INDEX=1.8.2 ；不一致 deliver.md=1.0.0"
+   "line": "FAIL 2 分册版本一致           INDEX=1.8.3 ；不一致 deliver.md=1.0.0"
   },
   {
    "id": "3",
@@ -113,7 +113,7 @@
    "state": "FAIL",
    "caught": true,
    "collateral": [],
-   "line": "FAIL 10 A级脚本            未挂 v1.8.2：daometa/tools/progress/progress.py"
+   "line": "FAIL 10 A级脚本            未挂 v1.8.3：daometa/tools/progress/progress.py"
   },
   {
    "id": "11",
