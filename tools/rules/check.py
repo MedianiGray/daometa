@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.5.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.6.0 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
-校验九项，任一 FAIL 即退出码 1：
+校验十项，任一 FAIL 即退出码 1：
   1 必需分册齐（INDEX/collab/ingest/deliver/naming）
   2 版本号一致（INDEX 顶部 = 各分册 = 脚本挂载）
   3 INDEX 有"请求经过规则的路径"一节
@@ -13,6 +13,7 @@
   7 钩子副本 HOOK.md 与版本/路径/四段口径一致
   8 COVERAGE.md 覆盖率页：声明条数＝实有条数、无待定、行有归属
   9 CONFLICTS.md 冲突账本：编号连续、每行有处置与状态、无"待定"、判"范围未划"的必须已改条文
+  10 SCRIPTS.md A 级脚本：路径存在且头 8 行挂当前规则版本
 
 用法：
   python3 tools/rules/check.py            # 在 daometa 仓根跑
@@ -21,7 +22,7 @@
 import argparse, glob, os, re, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-REQUIRED = ['INDEX.md', 'collab.md', 'ingest.md', 'deliver.md', 'naming.md', 'COVERAGE.md', 'CONFLICTS.md']
+REQUIRED = ['INDEX.md', 'collab.md', 'ingest.md', 'deliver.md', 'naming.md', 'COVERAGE.md', 'CONFLICTS.md', 'SCRIPTS.md']
 VER_RE = re.compile(r'RULES v(\d+\.\d+\.\d+)')
 
 rows = []
@@ -183,6 +184,38 @@ def main():
             why9.append('范围未划未修：' + ','.join(unclosed))
         chk('9 冲突账本', not why9,
             '；'.join(why9) if why9 else '%d 条，编号 1–%d 连号，范围未划全部已修' % (len(nums), max(nums)))
+
+    # 10 A 级脚本：路径存在且挂当前版本
+    sc = read(os.path.join(rd, 'SCRIPTS.md'))
+    if not sc:
+        chk('10 A级脚本', False, 'SCRIPTS.md 缺失')
+    else:
+        why10 = []
+        apaths = []
+        inA = False
+        for line in sc.splitlines():
+            if line.startswith('### A 级'):
+                inA = True
+                continue
+            if inA and line.startswith('### '):
+                inA = False
+            if inA and line.startswith('| `'):
+                m = re.match(r'\|\s*`([^`]+)`', line)
+                if m:
+                    apaths.append(m.group(1))
+        if not apaths:
+            why10.append('A 级表为空')
+        for rel in apaths:
+            cand = os.path.join(root, rel[len('daometa/'):]) if rel.startswith('daometa/') else (
+                os.path.join(lingdu, rel[len('lingdu/'):]) if rel.startswith('lingdu/') else os.path.join(root, rel))
+            if not os.path.isfile(cand):
+                why10.append('缺文件 ' + rel)
+                continue
+            head = ''.join(open(cand, encoding='utf-8').read().splitlines(True)[:8])
+            if ver and ('RULES v' + ver) not in head:
+                why10.append('未挂 v%s：%s' % (ver, rel))
+        chk('10 A级脚本', not why10,
+            '；'.join(why10) if why10 else 'A 级 %d 个全挂 v%s' % (len(apaths), ver))
 
     fail = [r for r in rows if not r[1]]
     if not a.quiet:
