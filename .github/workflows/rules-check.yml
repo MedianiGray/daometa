@@ -5,14 +5,16 @@ name: rules-check
 # 这条流水线把同一道自检搬到远端，并且**不许降级通过**：
 #   SKIP 不计成绩（不再冒充 PASS），--require-full 下只要有 SKIP 就红。
 #
-# 关键决定（记下来，别下次又吵一遍）：
-#   ① CI 里没有 lingdu 副本时，第 5/6/10 项会 SKIP。若允许"缺仓即过"，
-#      这道闸就是在给自己发合格证。所以用 sparse clone 把 lingdu 侧真拉下来
-#      （只取 tools/q 与 AGENTS.md），跑满十项；拉不下来 → 红。
-#   ② 不用 --filter=blob:none：runner 走代理，partial clone 的可用性不是我能控的。
-#      判据要算上"跑它的环境本身"，宁可多拉点，也不留一个不确定开关。
-#   ③ 失败必须留字进仓库（ci-logs/）。网页日志要登录才看得到，
-#      而"上一棒失败的原因"必须能被下一棒在任何机器上 git pull 读到。
+# 关键决定：
+#   ① CI 缺 lingdu 副本 → 第 5/6/10 项会 SKIP。若允许"缺仓即过"，这道闸
+#      就是给自己发合格证。所以把 lingdu 侧真拉下来（只 tools/q + AGENTS.md），
+#      跑满十项；拉不下来 → 红。
+#   ② 拉副本用官方 actions/checkout@v4（repository + sparse-checkout），
+#      不用手写 git clone：runner 走代理，partial clone 与 sparse 组合的
+#      行为不由我控，而判据必须算上"跑它的环境本身"。
+#   ③ 本流水线只要读权限，不写仓库——诊断走 job summary 与工件；
+#      "失败能不能回传到仓库"取决于仓库的 Workflow 权限，那属于账号侧开关，
+#      不在本文件里假定。
 #
 # 镜像固定不浮动：与 firmware-ci 同因（run 47648854380 的教训）——
 # 镜像一漂，判据就漂。要换镜像就改这一行、看一次结果。
@@ -25,12 +27,12 @@ on:
       - "tools/rules/**"
       - "tools/progress/**"
       - "tools/selfloop/**"
-      - ".github/workflows/rules-check.yml"
+      - ".github/workflows/**"
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   rules:
@@ -40,68 +42,46 @@ jobs:
       - name: 取 daometa
         uses: actions/checkout@v4
 
+      - name: 取灵度侧只读副本（只 tools/q 与 AGENTS.md）
+        uses: actions/checkout@v4
+        with:
+          repository: MedianiGray/lingdu
+          path: lingdu
+          sparse-checkout: |
+            tools/q
+            AGENTS.md
+          sparse-checkout-cone-mode: false
+
       - name: 取 Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: 取灵度侧只读副本（sparse：只 tools/q 与 AGENTS.md）
+      - name: 确认副本到位（缺就红，不许降级）
         run: |
           set -euo pipefail
-          DEST="$RUNNER_TEMP/lingdu"
-          rm -rf "$DEST"
-          git clone --quiet --depth 1 --single-branch --sparse \
-            https://github.com/MedianiGray/lingdu.git "$DEST"
-          cd "$DEST"
-          git sparse-checkout set tools/q AGENTS.md
-          test -f AGENTS.md
-          test -f tools/q/q_pub.py
-          echo "RULES_LINGDU=$DEST" >> "$GITHUB_ENV"
+          test -f lingdu/AGENTS.md
+          test -f lingdu/tools/q/q_pub.py
+          ls -1 lingdu/tools/q/
 
       - name: 规则自检（要求满眼：无 FAIL、无 SKIP）
-        run: python3 tools/rules/check.py --lingdu "$RULES_LINGDU" --require-full
+        run: python3 tools/rules/check.py --lingdu "$GITHUB_WORKSPACE/lingdu" --require-full
 
       - name: 规则闸（写账前的那道，同口径）
-        # gate 内部会再调一次 check.py；必须把副本路径传进去，
-        # 否则它按默认 /home/user/work/lingdu 找，在 runner 上找不到 → 降级 → 红。
-        run: python3 tools/rules/gate.py --lingdu "$RULES_LINGDU"
+        # gate 内部会再调一次 check.py；副本路径必须一路传到底，
+        # 否则它按默认 /home/user/work/lingdu 找 → 找不到 → 降级 → 闸退 7。
+        run: python3 tools/rules/gate.py --lingdu "$GITHUB_WORKSPACE/lingdu"
 
-      - name: 失败时逐项打出来（便于对号）
-        if: failure()
-        run: python3 tools/rules/check.py --lingdu "${RULES_LINGDU:-/nonexistent}" || true
-
-      - name: 失败时把诊断落进仓库（网页日志要登录，仓库里的字谁都能读）
+      - name: 失败时把十项逐行写进 job summary（无需登录查看 run 摘要）
         if: failure()
         run: |
-          set -euo pipefail
-          mkdir -p ci-logs
           {
-            echo "# rules-check 失败诊断"
-            echo
-            echo "- run: ${GITHUB_RUN_ID:-?} / attempt ${GITHUB_RUN_ATTEMPT:-?}"
-            echo "- sha: ${GITHUB_SHA:-?}"
-            echo "- 时间(UTC): $(date -u +%FT%TZ)"
-            echo
-            echo "## 环境"
+            echo "## rules-check 失败明细"
             echo '```'
-            git --version
-            python3 -V
-            echo "RULES_LINGDU=${RULES_LINGDU:-（未设）}"
-            ls -la "${RULES_LINGDU:-/nonexistent}" 2>&1 | head -20
+            python3 tools/rules/check.py --lingdu "$GITHUB_WORKSPACE/lingdu" 2>&1 || true
             echo '```'
-            echo
-            echo "## check 十项"
+            echo "### gate"
             echo '```'
-            python3 tools/rules/check.py --lingdu "${RULES_LINGDU:-/nonexistent}" 2>&1 || true
+            python3 tools/rules/gate.py --lingdu "$GITHUB_WORKSPACE/lingdu" 2>&1 || true
             echo '```'
-            echo
-            echo "## gate"
-            echo '```'
-            python3 tools/rules/gate.py --lingdu "${RULES_LINGDU:-/nonexistent}" 2>&1 || true
-            echo '```'
-          } > ci-logs/rules-check-last-failure.md
-          git config user.name "ci-diagnostics"
-          git config user.email "ci@localhost"
-          git add ci-logs/rules-check-last-failure.md
-          git commit -m "ci: rules-check 失败诊断 ${GITHUB_SHA:-} [skip ci]" || echo "无变化"
-          git push origin HEAD:main || echo "推送失败（分支保护或并发），诊断留在本次 job 输出里"
+          } >> "$GITHUB_STEP_SUMMARY"
