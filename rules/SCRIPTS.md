@@ -1,6 +1,6 @@
 # SCRIPTS.md —— 全仓脚本版本覆盖清单（E7）
 
-> 规则版本 `RULES v1.9.0`。盘点 2027-01-02：daometa `tools/` 下 **58 个 py** + 2 个 ps1，灵度 `tools/q/` 3 个 py。
+> 规则版本 `RULES v1.9.1`。盘点 2027-01-02：daometa `tools/` 下 **58 个 py** + 2 个 ps1，灵度 `tools/q/` 3 个 py。
 > 本页要解决的是一个看起来像体力活、其实是判据问题的事：**哪些脚本该挂规则版本号，哪些挂了反而是噪音。**
 
 ## 〇、为什么不一刀切全挂
@@ -26,6 +26,7 @@
 | `daometa/tools/rules/evidence.py` | 证据链：十一项各自的负向实测（`docs/246`），判据变了它也得变 |
 | `daometa/tools/rules/evidence_page.py` | 证据链页面渲染，随 `evidence.py` 的字段一起变 |
 | `daometa/tools/next/next.py` | 下一步账生成器：判据名称、状态口径、头部字段都跟着 `check.py` 走 |
+| `daometa/tools/loopd.py` | 接力棒执行器：队列字段、施工单模板、签字口径都随这套工序变 |
 
 **A 级铁则**：规则升版 → A 级全部同步；任一处不同步，`check.py` 第 10 项 FAIL。
 

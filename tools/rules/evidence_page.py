@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.9.0 · 证据链页面渲染（evidence.py 的取数 + 这一份排版）
+# RULES v1.9.1 · 证据链页面渲染（evidence.py 的取数 + 这一份排版）
 """把 evidence.py 的实测结果渲染成一页可访问的图：注入 → 判据 → 反应。
 
 单独成文件而不是塞进 evidence.py：模板里的中文与引号容易和主流程互相干扰，

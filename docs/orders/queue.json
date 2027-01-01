@@ -1,0 +1,56 @@
+{
+ "schema": 1,
+ "note": "接力队列。每棒来源必须写明；done 的棒不删，留签字。走 tools/loopd.py --once 推。",
+ "beats": [
+  {
+   "id": "B1",
+   "title": "paly 第 1 条后半句：ready 态操作真的无效吗（DOM 运行时）",
+   "kind": "agent",
+   "status": "done",
+   "why": "docs/248 自陈的唯一空洞：只验到「起跑信号存在」「脚本解析得了」，没验「信号真的挡住了操作」。这是静态判据永远跨不过去的一步，只能在真 DOM 里点一下。",
+   "accept": "在真浏览器里加载页面，未点开始时派发键盘/指针事件，状态不得离开 ready；点开始后必须进入 run 且分数可动。至少一页留下前后两次的可核读数（状态名 + 分数/位置）。",
+   "context": "样本页 games/ascent.html 有 FSM：ready | run | pause | win | lose | gameover，id=btnGo 的按钮触发 startRun()。工具：python3 shot.py page.html --eval '<js>'（html skill scripts 目录）。",
+   "sign": "done 2027-01-02 · 受理 docs/251：ascent.html rite 窗 19 采样≈760ms，窗内 x=342/y=1973/timeUsed=0 三项全冻，窗后转 run 且 timeUsed→1.76；负测 riteT 0.9→0.001 后窗缩为 1 采样且 y/timeUsed 在动，判据判红。CHECK.md 第 1 条补可查口径，gate 47 项目 PASS。"
+  },
+  {
+   "id": "B2",
+   "title": "把 B1 的验法收成 paly 侧一条可复跑脚本",
+   "kind": "agent",
+   "status": "doing",
+   "why": "B1 只验一页，一页的结论不能当 47 页的结论。要有脚本能逐页跑、逐页报「ready 态点得动/点不动」。",
+   "accept": "paly/tools/dom_gate.py 跑一遍给出逐页读数，且至少对两个故意改坏的样本报红（把 ready 直接置成 run、把按键处理挪到 ready 里）。",
+   "context": "同 B1；判据参照 CHECK.md 第 1 条的后半句，别新起一套口径。 现在有了实测基线：ascent.html rite≈760ms、冻结三项；判据须双条（窗 ≥400ms + 三项冻），单判\"出现过 rite\"会被 riteT=0.001 骗过（见 docs/251 第四节）。"
+  },
+  {
+   "id": "B3",
+   "title": "下一步账接进收工流程（progress L0 的卡点）",
+   "kind": "agent",
+   "status": "doing",
+   "why": "state.json 里这条卡点写着「还没接进日常收工流程，现在是手动 --sync；断链不会自己变红」。第 12 项只盯 NEXT.md，不盯 progress 的三段是否过期。",
+   "accept": "progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。",
+   "context": "tools/progress/progress.py --sync/--show/--verify；docs/250 第三节。"
+  },
+  {
+   "id": "A1",
+   "title": "跨仓镜像重生成（auto：只在源变了才有输出）",
+   "kind": "auto",
+   "status": "done",
+   "cmd": "python3 tools/rules/mirror.py",
+   "why": "第 11 项会抓镜像落后；重生成是幂等的，适合机器自己跑。",
+   "accept": "exit 0，且 mirror.lock 与镜像摘要一致（随后 check 第 11 项绿）。",
+   "finished": "2027-01-02 03:22",
+   "note": "auto：exit 0 ｜mirror: /home/user/work/lingdu/RULES_MIRROR.md  9 册 / RULES v1.9.0 / 49832 字节；lock /home/user/work/daometa/rules/mirror."
+  },
+  {
+   "id": "A2",
+   "title": "重算下一步账（auto）",
+   "kind": "auto",
+   "status": "done",
+   "cmd": "python3 tools/next/next.py --tick",
+   "why": "判据变化后 NEXT.md 要跟上；--tick 幂等，内容没变不写文件。",
+   "accept": "exit 0；写了的场合 check 第 12 项仍绿。",
+   "finished": "2027-01-02 03:22",
+   "note": "auto：exit 0 ｜next: 实质内容没变，不重写（头里的 HEAD 保持原样，check 第 12 项照旧核）"
+  }
+ ]
+}

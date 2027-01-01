@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.9.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.9.1 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
 校验十项，任一 FAIL 即退出码 1：

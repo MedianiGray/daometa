@@ -1,4 +1,4 @@
-# RULES v1.9.0
+# RULES v1.9.1
 # check_selfloop.ps1 - one command to prove the whole local self-loop is closed.
 #
 #   client shells (DeepSeek Harness desktop / OpenAgents dsh)  ->  127.0.0.1:8400 hub  ->  upstreams
