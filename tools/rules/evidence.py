@@ -187,6 +187,7 @@ INJECTORS = {
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--json', default='')
+    ap.add_argument('--html', default='', help='同时写出可视化页（放 docs/evidence.html 即上 GitHub Pages）')
     a = ap.parse_args()
 
     base_out, base = run_check()
@@ -244,6 +245,17 @@ def main():
         'caught': caught,
         'total': len(results),
     }
+    if a.html:
+        import datetime
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from evidence_page import render_html
+        when = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
+        page = render_html(doc, when)
+        dd = os.path.dirname(os.path.abspath(a.html))
+        if dd and not os.path.isdir(dd):
+            os.makedirs(dd)
+        open(a.html, 'w', encoding='utf-8').write(page)
+        print('已写页面 %s（%d 字节）' % (a.html, len(page.encode('utf-8'))))
     if a.json:
         with open(a.json, 'w', encoding='utf-8') as f:
             json.dump(doc, f, ensure_ascii=False, indent=1)
