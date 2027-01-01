@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 规则与工序在哪读
+    url: https://github.com/MedianiGray/daometa/blob/main/rules/INDEX.md
+    about: 动手之前先读这一页：规矩的单一事实源，首页即当前版本号。

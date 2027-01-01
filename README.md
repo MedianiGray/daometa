@@ -1,3 +1,8 @@
+[![规则自检](https://github.com/MedianiGray/daometa/actions/workflows/rules-check.yml/badge.svg?branch=main)](https://github.com/MedianiGray/daometa/actions/workflows/rules-check.yml)
+[![docs 体检](https://github.com/MedianiGray/daometa/actions/workflows/docs-audit.yml/badge.svg?branch=main)](https://github.com/MedianiGray/daometa/actions/workflows/docs-audit.yml)
+[![固件 CI](https://github.com/MedianiGray/daometa/actions/workflows/firmware-ci.yml/badge.svg?branch=main)](https://github.com/MedianiGray/daometa/actions/workflows/firmware-ci.yml)
+[![证据链](https://img.shields.io/badge/证据链-12%2B10%20项-1f6feb)](https://medianigray.github.io/daometa/evidence.html)
+
 # 大道元灵 · DaoMeta（SiliconMeta）裸机工程
 
 > 硅基为骨，道元为魂。从一行启动代码开始，构建可自反、可演化的底层系统。
@@ -7,6 +12,25 @@
 > **名实一句**：「大道元灵」是**判据名，不是工程名**；现阶段工程实体是 DaoMeta 内核，两者不混称、不互相担保（`docs/208`）。
 
 本仓库是「大道元灵」体系的工程化落地，阶段 0 裸机核心五子项（P0-1～P0-5）骨架已全部落地，阶段 1 已落地 P1-1 统一驱动接口（16550 UART 真实纳管）、P1-2 基础驱动集（CLINT 定时器 + RAM 回环块设备）、P1-3 平台总线框架（设备描述→驱动匹配→ctx 分配→probe→自动注册的枚举闭环）、P1-4 元监控器（系统级指标采集与健康快照）、P1-5 调度内核强化（独立栈 + 真实上下文切换 + 协作式轮转调度）、P1-6 抢占式调度（完整 trap frame + 定时器中断抢占 + 阻塞睡眠 + idle 兜底）、P1-7 同步原语（互斥锁 + 计数信号量 + 等待通道阻塞）、P1-8 优先级调度（固定优先级抢占 + 同级时间片轮转 + 互斥锁优先级继承）、P1-9 超时等待（限时抢锁/限时等信号量 + 优先级按等待者重算）、P1-10 优先级天花板与链式继承（持锁即提级 + 嵌套锁逐级上溯）、P1-11 条件变量与递归锁（原子放锁等待 + 单唤醒/广播 + 同任务重入）、P1-12 显式等待队列与锁交接（优先级有序队列 + 同级先来后到 + 放锁即交接）、P1-13 运行期死锁检测（等待图探环 + guard 拒环 + 非阻塞尝试）、P1-14 读写锁与屏障（读者并发 + 写者独占且优先 + 可复用屏障）、P1-15 可配置时间片（按任务配片 + 按运行时间计费 + 抢占保留/让出重置）、P1-16 CPU 时间统计（睡眠不计 + 快照窗口 + 清零复位）、P1-17 自适应时间片（同级片长向均值收敛、削峰填谷、默认关闭）、P1-18 阻塞时长统计（状态转变扫描记账 + 等≥跑即判 IO 型）与 P1-19 唤醒补贴（醒后首片减半、每次醒来重新武装、默认关闭）与 P1-20 自动补贴（三档 OFF/ALWAYS/AUTO，自动档下「IO 型任务 + 同级有竞争者」两条同时成立才减半）、P1-21 任务权重（同级 CPU 按 1～8 权重分配，自适应补差与唤醒补贴在其上叠加）、P1-22 SMP 双核地基（mhartid 分流 + 放行暗号 + 跨核自旋锁，`-smp 2` 下 1 号核上线）与 P1-23 从核参与调度（任务按核分区 + 每核独立 tick，两核各调各的）与 P1-24 跨核唤醒（CLINT msip 核间中断 + 从核常驻调度循环，跨核唤醒实测 50 µs 级、不再等一个 tick）与 P1-25 任务表跨核安全与就绪迁移（结构性改动加锁 + used 发布位 + READY 任务按数差搬核，六单搬成 3/3、两核各跑各的）与 P1-26 就绪位图分片与跨核移交（每核一片就绪位图让拾取不再读共享表 + 个数与权重两笔账 + RUNNING 长任务可协商请走，同一任务在两个核上跑过）；在 QEMU `virt`（RV64GC，机器模式）上自检编排，后续可平滑移植到真实 RISC-V 开发板。本轮顺带修掉一个自 1.1.0 起潜伏的偶发栈页泄漏（任务退出未进临界区，被定时器打断后任务被永久丢弃），修复后连跑 27 次零泄漏。
+
+## 五分钟上手
+
+```bash
+git clone git@github.com:MedianiGray/daometa.git && cd daometa
+
+# 1) 看这一刻该干什么（不是问我，问仓库）
+cat NEXT.md
+
+# 2) 跑判据（12 项规则 + docs 体检）
+python3 tools/rules/check.py --require-full
+python3 tools/audit/docs_audit.py --strict
+
+# 3) 固件（需要 riscv64 工具链 + qemu）
+make && make run
+```
+
+判据红了先修红，别往下走——红着的东西上继续叠，后面每一步都建在沙上。
+规矩怎么改、PR 怎么提，见 `CONTRIBUTING.md`；下一步怎么来的，见 `NEXT.md` 的头一行。
 
 ## 仓库
 

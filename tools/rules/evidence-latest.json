@@ -1,5 +1,5 @@
 {
- "rules_version": "1.8.3",
+ "rules_version": "1.9.0",
  "baseline_all_pass": true,
  "items": [
   {
@@ -25,7 +25,7 @@
    "collateral": [
     "11"
    ],
-   "line": "FAIL 2 分册版本一致           INDEX=1.8.3 ；不一致 deliver.md=1.0.0"
+   "line": "FAIL 2 分册版本一致           INDEX=1.9.0 ；不一致 deliver.md=1.0.0"
   },
   {
    "id": "3",
@@ -113,7 +113,7 @@
    "state": "FAIL",
    "caught": true,
    "collateral": [],
-   "line": "FAIL 10 A级脚本            未挂 v1.8.3：daometa/tools/progress/progress.py"
+   "line": "FAIL 10 A级脚本            未挂 v1.9.0：daometa/tools/progress/progress.py"
   },
   {
    "id": "11",
@@ -124,9 +124,19 @@
    "caught": true,
    "collateral": [],
    "line": "FAIL 11 跨仓镜像            镜像整份 sha 与源仓 lock 不符（被手改或旧版，重跑 mirror.py）"
+  },
+  {
+   "id": "12",
+   "name": "下一步账",
+   "inject": "把 NEXT.md 头部的 HEAD 换成 6 个提交以前的 4215af6",
+   "expect": "下一步账悄悄过期要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [],
+   "line": "FAIL 12 下一步账            NEXT 落后 6 个提交（上限 3，跑 tools/next/next.py --tick）"
   }
  ],
  "restored_all_pass": true,
- "caught": 11,
- "total": 11
+ "caught": 12,
+ "total": 12
 }

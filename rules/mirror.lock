@@ -1,17 +1,17 @@
 {
- "version": "1.8.3",
- "mirror_sha256_16": "3ad7e861bd8bc401",
+ "version": "1.9.0",
+ "mirror_sha256_16": "874129cb40b5fa4e",
  "files": {
-  "INDEX.md": "5128c650b135c8fe",
-  "collab.md": "44e08c3d8e42bcfd",
-  "ingest.md": "c53f092d7f0bfe4a",
-  "deliver.md": "627bf52be383f2f1",
-  "naming.md": "cf6d6b4ade818611",
-  "HOOK.md": "e3e37f2bc3857fcb",
-  "COVERAGE.md": "d9ab47d43ffef1aa",
-  "CONFLICTS.md": "b3d473345028ad35",
-  "SCRIPTS.md": "21433b5b803b21f5"
+  "INDEX.md": "1459ef471d9fcc9b",
+  "collab.md": "7dbc75a4d1cbd66a",
+  "ingest.md": "d6d640b89f3fdcdb",
+  "deliver.md": "9c9dcd3fc0ad695c",
+  "naming.md": "94f1401e84811b9b",
+  "HOOK.md": "78167724599a924f",
+  "COVERAGE.md": "5ba5d0d97795e793",
+  "CONFLICTS.md": "d944ed476387afe6",
+  "SCRIPTS.md": "f783f85362de1a36"
  },
- "generated_at": "2027-01-01T18:57:12Z",
+ "generated_at": "2027-01-01T19:11:12Z",
  "note": "由 tools/rules/mirror.py 生成；check.py 第 11 项按本文件核对镜像，勿手改"
 }

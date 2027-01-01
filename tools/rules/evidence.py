@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.8.3 · 判据证据链：11 项每项至少一个"打不过"的实测
+# RULES v1.9.0 · 判据证据链：11 项每项至少一个"打不过"的实测
 """evidence —— 对 check.py 的 11 项逐一注入破坏，断言"该项 FAIL 且没人替它兜底"，再复原。
 
 为什么要有这个：十一项全 PASS 只证明"此刻没发现问题"，不证明"这十一项发现得了问题"。
@@ -134,7 +134,7 @@ def inj_7(ctx):
     p = os.path.join(RD, 'prefs-snapshot.json')
     ctx.bak(p)
     s = read(p)
-    write(p, s.replace('首页即当前规则版本', 'RULES v1.8.3'))
+    write(p, s.replace('首页即当前规则版本', 'RULES v1.9.0'))
     return [p], '把 snapshot 里钩子全文改回"写版本号"（偏好侧与副本不一致）'
 
 
@@ -169,6 +169,19 @@ def inj_11(ctx):
     return [MIRROR], '手改 lingdu/RULES_MIRROR.md 的头部（生成物被编辑）'
 
 
+def inj_12(ctx):
+    """第 12 项：把下一步账的 HEAD 换成一个很远的老提交（落后超过上限）。"""
+    nxt = os.path.join(ROOT, 'NEXT.md') if 'ROOT' in globals() else os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'NEXT.md')
+    if not os.path.isfile(nxt):
+        raise RuntimeError('NEXT.md 不存在，第 12 项无从注入')
+    ctx.bak(nxt)
+    old_sha = subprocess.run(['git', '-C', os.path.dirname(nxt), 'rev-parse', '--short=7', 'HEAD~6'],
+                             capture_output=True, text=True).stdout.strip()
+    s = read(nxt)
+    write(nxt, re.sub(r'head=[0-9a-f]{4,40}', 'head=' + old_sha, s, count=1))
+    return [nxt], '把 NEXT.md 头部的 HEAD 换成 6 个提交以前的 %s' % old_sha
+
+
 INJECTORS = {
     '1': (inj_1, '分册齐', '少了分册要被点名'),
     '2': (inj_2, '分册版本一致', '版本不一致要被点名'),
@@ -181,6 +194,7 @@ INJECTORS = {
     '9': (inj_9, '冲突账本', '冲突编号断号要红'),
     '10': (inj_10, 'A级脚本', 'A 级脚本没挂当前版本要红'),
     '11': (inj_11, '跨仓镜像', '生成物被手改要红'),
+    '12': (inj_12, '下一步账', '下一步账悄悄过期要红'),
 }
 
 

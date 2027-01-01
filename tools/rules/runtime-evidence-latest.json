@@ -1,7 +1,7 @@
 {
- "rules_version": "1.8.3`",
+ "rules_version": "1.9.0`",
  "layer": "runtime",
- "when": "2027-01-02 03:02:50",
+ "when": "2027-01-02 03:12:01",
  "host": "vefaas-iif9gqck-md9hv019ec-dcrt72g1j8i974j8261g-sandbox",
  "items": [
   {
@@ -14,7 +14,7 @@
    "restored": true,
    "line": "gate: CHECK v1.0 · 47 个项目 · 七条全过 23/47 · 已知欠账 26 条 · 新增 0 条 · 陈旧 0 条",
    "note": "基线",
-   "sec": 0.59
+   "sec": 0.57
   },
   {
    "id": "2",
@@ -26,7 +26,7 @@
    "restored": true,
    "line": "  NEW  zz-runtime-probe.html 第1条  起跑信号",
    "note": "2293 字壳页",
-   "sec": 0.58
+   "sec": 0.56
   },
   {
    "id": "3",
@@ -38,7 +38,7 @@
    "restored": true,
    "line": "  STALE waste.html          第3条 已达标，请从 baseline 删掉",
    "note": "修好 waste.html 的第 3 条",
-   "sec": 0.86
+   "sec": 0.68
   },
   {
    "id": "4",
@@ -74,7 +74,7 @@
    "restored": true,
    "line": "  SKIP 5 lingdu AGENTS 指针 lingdu 副本不在，本项未验（降级）",
    "note": "SKIP 5 处",
-   "sec": 0.12
+   "sec": 0.17
   },
   {
    "id": "7",
@@ -84,8 +84,8 @@
    "state": "OK",
    "caught": true,
    "restored": true,
-   "line": "posted 20270101T190249Z__vm-probe  code=ZZPROBE01  review=1 条",
-   "note": "首投 1 份 / 重投后 1 份（20270101T190249Z__vm-probe.json）",
+   "line": "posted 20270101T191159Z__vm-probe  code=ZZPROBE01  review=1 条",
+   "note": "首投 1 份 / 重投后 1 份（20270101T191159Z__vm-probe.json）",
    "sec": 1.27
   },
   {
@@ -98,7 +98,7 @@
    "restored": true,
    "line": "解析 47 页 / 75 段脚本，语法错 0 页",
    "note": "破坏自证＝抓得住（往 ascent.html 追加一行坏语法）",
-   "sec": 0.48
+   "sec": 0.46
   },
   {
    "id": "9",
@@ -108,12 +108,24 @@
    "state": "exit1",
    "caught": true,
    "restored": true,
-   "line": "致命项合计：4（其中外挂无归属 0 条、底本指纹异常 0 条、无入口 2 篇、无编号 1 篇）",
+   "line": "致命项合计：2（其中外挂无归属 0 条、底本指纹异常 0 条、无入口 1 篇、无编号 1 篇）",
    "note": "带号孤儿拦住 / 无编号点名",
-   "sec": 0.88
+   "sec": 0.9
+  },
+  {
+   "id": "10",
+   "name": "下一步账真会过期",
+   "inject": "NEXT.md 三种注入：HEAD 落后 6 提交／规则版本写旧／正文清空",
+   "expect": "三种都必须变红，复原回绿",
+   "state": "红 3/3",
+   "caught": true,
+   "restored": true,
+   "line": "头部 HEAD 落后 6 个提交→红；头部规则版本写旧→红；下一步一节清空→红 ｜FAIL 12 下一步账            「下一步」一节是空的或缺失（生成器坏了，别看它）",
+   "note": "复原后绿",
+   "sec": 0.95
   }
  ],
- "caught": 9,
- "total": 9,
+ "caught": 10,
+ "total": 10,
  "skipped": 0
 }

@@ -1,7 +1,7 @@
 <html style="margin:0;padding:0;">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>规则自检十一项的证据链</title>
+<title>规则自检 12 项的证据链</title>
 <div style="font:15px/1.6 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;color:#1f2328;background:#fff;width:100%;box-sizing:border-box;padding:18px 16px 26px;">
 <style>
 .hd{font-size:20px;font-weight:700;margin:0 0 4px}
@@ -32,17 +32,17 @@ h2{font-size:14px;margin:22px 0 6px}
 .warn{background:#fbf7ef;border-left:3px solid #b98900;padding:9px 11px;font-size:13px;margin:10px 0 0}
 @media (max-width:430px){.res{flex:0 0 74px;font-size:11.5px}.r{gap:7px}}
 </style>
-<div class="hd">规则自检十一项的证据链</div>
-<div class="sub">RULES v1.8.3 · 2027-01-01 实跑 · daometa 与 lingdu 两仓联动</div>
+<div class="hd">规则自检 12 项的证据链</div>
+<div class="sub">RULES v1.9.0 · 2027-01-01 实跑 · daometa 与 lingdu 两仓联动</div>
 <div class="bar">
-  <div class="k"><b>11</b><span>项判据</span></div>
-  <div class="k"><b>11</b><span>次注入</span></div>
-  <div class="k bad"><b>11</b><span>次当场抓住</span></div>
+  <div class="k"><b>12</b><span>项判据</span></div>
+  <div class="k"><b>12</b><span>次注入</span></div>
+  <div class="k bad"><b>12</b><span>次当场抓住</span></div>
   <div class="k"><b>0</b><span>次漏过</span></div>
   <div class="k"><b>6</b><span>次连带他项</span></div>
 </div>
-<p class="cap">口径：对每一项注入一处真实破坏，跑一遍自检，要求该项自己变红；复原后再要求 11/11 回到 PASS。全 PASS 只说明此刻没问题，不说明这十一项发现得了问题——两个数一起才算证据。</p>
-<p class="lead">每项都有一条当场打不过的证据；复原后 11/11 全 PASS。</p>
+<p class="cap">口径：对每一项注入一处真实破坏，跑一遍自检，要求该项自己变红；复原后再要求 12/12 回到 PASS。全 PASS 只说明此刻没问题，不说明这十一项发现得了问题——两个数一起才算证据。</p>
+<p class="lead">每项都有一条当场打不过的证据；复原后 12/12 全 PASS。</p>
 <p class="note">左列是注入的动作，中间是它应当触发的判据，右侧是判据的实际反应。点「原文」看判据自己打出来的那句话。</p>
 <ol>
 <li class="r">
@@ -53,7 +53,7 @@ h2{font-size:14px;margin:22px 0 6px}
 <li class="r">
   <div class="no">02</div>
   <div class="mid"><div class="inj">把 deliver.md 的版本号改成 v1.0.0（与 INDEX 不一致）</div><div class="judge">→ 判据「分册版本一致」</div></div>
-  <div class="res"><div class="fail">FAIL</div><span class="col">连带第 11 项</span><details><summary>原文</summary><code>FAIL 2 分册版本一致           INDEX=1.8.3 ；不一致 deliver.md=1.0.0</code></details></div>
+  <div class="res"><div class="fail">FAIL</div><span class="col">连带第 11 项</span><details><summary>原文</summary><code>FAIL 2 分册版本一致           INDEX=1.9.0 ；不一致 deliver.md=1.0.0</code></details></div>
 </li>
 <li class="r">
   <div class="no">03</div>
@@ -93,19 +93,24 @@ h2{font-size:14px;margin:22px 0 6px}
 <li class="r">
   <div class="no">10</div>
   <div class="mid"><div class="inj">把 A 级脚本 tools/progress/progress.py 的版本号回退到 v1.7.0</div><div class="judge">→ 判据「A级脚本」</div></div>
-  <div class="res"><div class="fail">FAIL</div><span class="iso">不连带</span><details><summary>原文</summary><code>FAIL 10 A级脚本            未挂 v1.8.3：daometa/tools/progress/progress.py</code></details></div>
+  <div class="res"><div class="fail">FAIL</div><span class="iso">不连带</span><details><summary>原文</summary><code>FAIL 10 A级脚本            未挂 v1.9.0：daometa/tools/progress/progress.py</code></details></div>
 </li>
 <li class="r">
   <div class="no">11</div>
   <div class="mid"><div class="inj">手改 lingdu/RULES_MIRROR.md 的头部（生成物被编辑）</div><div class="judge">→ 判据「跨仓镜像」</div></div>
   <div class="res"><div class="fail">FAIL</div><span class="iso">不连带</span><details><summary>原文</summary><code>FAIL 11 跨仓镜像            镜像整份 sha 与源仓 lock 不符（被手改或旧版，重跑 mirror.py）</code></details></div>
 </li>
+<li class="r">
+  <div class="no">12</div>
+  <div class="mid"><div class="inj">把 NEXT.md 头部的 HEAD 换成 6 个提交以前的 4215af6</div><div class="judge">→ 判据「下一步账」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="iso">不连带</span><details><summary>原文</summary><code>FAIL 12 下一步账            NEXT 落后 6 个提交（上限 3，跑 tools/next/next.py --tick）</code></details></div>
+</li>
 </ol>
 <h2>一个结构性发现：第 11 项是下游，不是独立判据</h2>
 <p class="note">产生连带的 6 次注入里，有 5 次顺带把第 11 项（跨仓镜像）也打红——因为它比对的是<b>九册源文件全量</b>的摘要。改任一册、少任一册、断一处编号，镜像立刻对不上。<b>它红不代表镜像坏了，也可能只是源变了没重生成。</b>所以第 11 项不能单独当「镜像有病」的证据，必须和第 2、8、9 项一起读。</p>
 <h2>运行时层：工序真跑一遍，还会不会拦</h2>
 <p class="note">上半页验的是「判据读得出破坏」，这一页验另半边：<b>真执行时它真会叫停吗</b>。九项都是真起进程、真写文件、真读退出码——注入必须真发生（探针先自证注入已生效），复原后再跑一次基线回到绿，才算这一条干净。</p>
-<p class="lead">9/9 项真拦住了。</p>
+<p class="lead">10/10 项真拦住了。</p>
 <ol>
 <li class="r">
   <div class="no">R1</div>
@@ -139,8 +144,8 @@ h2{font-size:14px;margin:22px 0 6px}
 </li>
 <li class="r">
   <div class="no">R7</div>
-  <div class="mid"><div class="inj">往临时 root 真投一次，再投同 code 一次</div><div class="judge">→ 应当：首投 1 份，重投仍 1 份（幂等）<span class="iso">首投 1 份 / 重投后 1 份（20270101T190249Z__vm-probe.json）</span></div></div>
-  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>posted 20270101T190249Z__vm-probe  code=ZZPROBE01  review=1 条</code></details></div>
+  <div class="mid"><div class="inj">往临时 root 真投一次，再投同 code 一次</div><div class="judge">→ 应当：首投 1 份，重投仍 1 份（幂等）<span class="iso">首投 1 份 / 重投后 1 份（20270101T191159Z__vm-probe.json）</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>posted 20270101T191159Z__vm-probe  code=ZZPROBE01  review=1 条</code></details></div>
 </li>
 <li class="r">
   <div class="no">R8</div>
@@ -150,7 +155,12 @@ h2{font-size:14px;margin:22px 0 6px}
 <li class="r">
   <div class="no">R9</div>
   <div class="mid"><div class="inj">造一篇带号无入口文档，另造一篇无编号文档</div><div class="judge">→ 应当：带号孤儿 exit 1，无编号被点名<span class="iso">带号孤儿拦住 / 无编号点名</span></div></div>
-  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>致命项合计：4（其中外挂无归属 0 条、底本指纹异常 0 条、无入口 2 篇、无编号 1 篇）</code></details></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>致命项合计：2（其中外挂无归属 0 条、底本指纹异常 0 条、无入口 1 篇、无编号 1 篇）</code></details></div>
+</li>
+<li class="r">
+  <div class="no">R10</div>
+  <div class="mid"><div class="inj">NEXT.md 三种注入：HEAD 落后 6 提交／规则版本写旧／正文清空</div><div class="judge">→ 应当：三种都必须变红，复原回绿<span class="iso">复原后绿</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>头部 HEAD 落后 6 个提交→红；头部规则版本写旧→红；下一步一节清空→红 ｜FAIL 12 下一步账            「下一步」一节是空的或缺失（生成器坏了，别看它）</code></details></div>
 </li>
 </ol>
 

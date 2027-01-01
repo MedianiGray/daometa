@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.8.3 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.9.0 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
 校验十项，任一 FAIL 即退出码 1：
@@ -37,6 +37,12 @@ def chk(name, ok, detail=''):
 def chk_skip(name, detail):
     rows.append((name, 'SKIP', detail))
     return True
+
+
+def _sh(cmd):
+    import subprocess
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    return p.returncode, (p.stdout or '') + (p.stderr or '')
 
 
 def read(p):
@@ -331,6 +337,41 @@ def main():
                 why11.append('镜像落后于源：' + ','.join(stale) + '（跑 tools/rules/mirror.py 重生成）')
             chk('11 跨仓镜像', not why11,
                 '；'.join(why11) if why11 else '镜像 v%s %d 册摘要与源一致' % (mv.group(1), len(want)))
+
+    # 12 下一步账（docs/NEXT.md）：防"下一步"悄悄过期，也防它被写成空壳
+    nxt = os.path.join(root, 'NEXT.md')
+    if not os.path.isfile(nxt):
+        chk('12 下一步账', False, 'NEXT.md 不存在（跑 tools/next/next.py --tick）')
+    else:
+        nt = read(nxt)
+        mh = re.match(r'<!-- NEXT gen=[^\n]*head=([0-9a-f]{4,40})[^\n]*rules=([0-9.]+)', nt)
+        why12 = []
+        if not mh:
+            why12.append('头部元数据读不到（旧格式或手改，重跑 --tick）')
+        else:
+            nhead, nver = mh.group(1), mh.group(2)
+            if ver and nver != ver:
+                why12.append('NEXT 记的规则 v%s ≠ 当前 v%s（升版后没重跑 --tick）' % (nver, ver))
+            rc_e, _ = _sh(['git', '-C', root, 'cat-file', '-e', nhead + '^{commit}'])
+            if rc_e != 0:
+                why12.append('NEXT 记的 HEAD %s 在本仓库里不存在（换机器/重写历史后没重跑）' % nhead)
+            else:
+                rc_c, oc = _sh(['git', '-C', root, 'rev-list', '--count', '%s..HEAD' % nhead])
+                if rc_c == 0 and oc.strip().isdigit():
+                    behind = int(oc.strip())
+                    if behind > 3:
+                        why12.append('NEXT 落后 %d 个提交（上限 3，跑 tools/next/next.py --tick）' % behind)
+                else:
+                    chk_skip('12 下一步账', '算不出提交距离（浅克隆），本项降级')
+                    rows[-1] = ('12 下一步账', 'SKIP', '算不出提交距离（浅克隆），本项降级')
+                    why12 = []
+                    mh = None
+        if mh is not None:
+            body = nt.split('## 下一步（只有这一件）', 1)[-1].split('##', 1)[0].strip()
+            if len(body) < 10:
+                why12.append('「下一步」一节是空的或缺失（生成器坏了，别看它）')
+            chk('12 下一步账', not why12,
+                '；'.join(why12) if why12 else 'NEXT 记 HEAD %s · 落后 0～3 提交内 · 有实质下一步' % mh.group(1))
 
     fail = [r for r in rows if r[1] == 'FAIL']
     skip = [r for r in rows if r[1] == 'SKIP']

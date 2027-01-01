@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.8.3 · 证据链页面渲染（evidence.py 的取数 + 这一份排版）
+# RULES v1.9.0 · 证据链页面渲染（evidence.py 的取数 + 这一份排版）
 """把 evidence.py 的实测结果渲染成一页可访问的图：注入 → 判据 → 反应。
 
 单独成文件而不是塞进 evidence.py：模板里的中文与引号容易和主流程互相干扰，
@@ -10,7 +10,7 @@
 HTML_TPL = """<html style="margin:0;padding:0;">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>规则自检十一项的证据链</title>
+<title>规则自检 __N__ 项的证据链</title>
 <div style="font:15px/1.6 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;color:#1f2328;background:#fff;width:100%;box-sizing:border-box;padding:18px 16px 26px;">
 <style>
 .hd{font-size:20px;font-weight:700;margin:0 0 4px}
@@ -41,7 +41,7 @@ h2{font-size:14px;margin:22px 0 6px}
 .warn{background:#fbf7ef;border-left:3px solid #b98900;padding:9px 11px;font-size:13px;margin:10px 0 0}
 @media (max-width:430px){.res{flex:0 0 74px;font-size:11.5px}.r{gap:7px}}
 </style>
-<div class="hd">规则自检十一项的证据链</div>
+<div class="hd">规则自检 __N__ 项的证据链</div>
 <div class="sub">RULES v__VER__ · __WHEN__ 实跑 · daometa 与 lingdu 两仓联动</div>
 <div class="bar">
   <div class="k"><b>__N__</b><span>项判据</span></div>

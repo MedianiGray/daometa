@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.8.3 · 运行时证据链：让工序真跑一遍，看它真不真拦（docs/248）
+# RULES v1.9.0 · 运行时证据链：让工序真跑一遍，看它真不真拦（docs/248）
 """十一项证据链验的是"判据能不能抓住破坏"；本脚本验另一件事：**工序在真实路径上跑起来，还会不会拦**。
 
 两者不可互相代替：
@@ -307,6 +307,56 @@ def p9_audit_real(daometa):
     return caught, 'exit%d' % rc, line, True, '带号孤儿%s / 无编号%s' % ('拦住' if by_number else '漏过', '点名' if by_unnamed else '漏过')
 
 
+def p10_next_expires(daometa):
+    """「下一步」是否真会过期变红：三种注入——HEAD 落后、版本漂移、正文清空。
+
+    这一项要证的是：docs/NEXT.md 不是一张写上去就烂在那儿的纸。
+    只注入一种不够——三种坏法（旧、错版本、空壳）对应三种不同的偷懒。
+    """
+    nxt = os.path.join(daometa, 'NEXT.md')
+    ck = os.path.join(daometa, 'tools', 'rules', 'check.py')
+    if not os.path.isfile(nxt):
+        return None, None, 'NEXT.md 不存在', None, 'SKIP'
+    raw = open(nxt, 'rb').read()
+    txt = raw.decode('utf-8')
+
+    def run_ck():
+        rc, out = sh([sys.executable, ck], cwd=daometa)
+        # 判据行形如 "  FAIL 12 下一步账   ..."，不能按前缀匹配——实测栽过一次（写成 startswith('12 ') 恒为空）
+        rx = re.compile(r'^\s*(PASS|FAIL|SKIP)\s+12\s')
+        line = next((l for l in out.splitlines() if rx.match(l)), '')
+        bad = 'FAIL' in line
+        return rc, bad, line.strip()
+
+    results = []
+    try:
+        # 注入 A：HEAD 改成一个很远的祖先（落后超过 3 个提交）
+        rc0, _o = sh(['git', '-C', daometa, 'rev-list', '--count', 'HEAD'])
+        rc1, old = sh(['git', '-C', daometa, 'rev-parse', '--short=7', 'HEAD~6'])
+        if rc1 == 0 and old.strip():
+            open(nxt, 'w', encoding='utf-8').write(
+                re.sub(r'head=[0-9a-f]{4,40}', 'head=' + old.strip(), txt, count=1))
+            _rc, bad, line = run_ck()
+            results.append(('头部 HEAD 落后 6 个提交', bad, line))
+        # 注入 B：规则版本漂移
+        open(nxt, 'w', encoding='utf-8').write(re.sub(r'rules=[0-9.]+', 'rules=1.0.0', txt, count=1))
+        _rc, bad, line = run_ck()
+        results.append(('头部规则版本写旧', bad, line))
+        # 注入 C：把下一步正文清空
+        open(nxt, 'w', encoding='utf-8').write(
+            txt.split('## 下一步（只有这一件）')[0] + '## 下一步（只有这一件）\n\n## 判据现状\n')
+        _rc, bad, line = run_ck()
+        results.append(('下一步一节清空', bad, line))
+    finally:
+        open(nxt, 'wb').write(raw)
+        _rc, bad, line = run_ck()
+        restored_green = not bad
+    caught_n = sum(1 for _d, b, _l in results if b)
+    detail = '；'.join('%s→%s' % (d, '红' if b else '**没红**') for d, b, _l in results)
+    caught = caught_n == len(results) and len(results) == 3 and restored_green
+    return caught, '红 %d/3' % caught_n, '%s ｜%s' % (detail, results[-1][2][:80] if results else ''), restored_green, '复原后%s' % ('绿' if restored_green else '仍红')
+
+
 PROBES = [
     ('1', 'gate 基线真跑', '直接跑 paly/tools/gate.py，看它此刻是否 PASS', 'exit 0 且结论 PASS', p1_gate_green),
     ('2', '新增欠账真拦', '往 games/ 放一个只有壳、七条全缺的页', 'gate 必须 exit 3 并点名该页', p2_new_debt),
@@ -317,6 +367,7 @@ PROBES = [
     ('7', '投递口真落盘', '往临时 root 真投一次，再投同 code 一次', '首投 1 份，重投仍 1 份（幂等）', p7_qpost_real),
     ('8', '页面脚本真解析', '拿 node 的 vm.Script 逐段解析 games/ 内联脚本；再真改坏一页对照', '零语法错；改坏后必须抓到', p8_paly_syntax),
     ('9', 'docs 体检真拦', '造一篇带号无入口文档，另造一篇无编号文档', '带号孤儿 exit 1，无编号被点名', p9_audit_real),
+    ('10', '下一步账真会过期', 'NEXT.md 三种注入：HEAD 落后 6 提交／规则版本写旧／正文清空', '三种都必须变红，复原回绿', p10_next_expires),
 ]
 
 
@@ -335,7 +386,7 @@ def main():
             continue
         t0 = time.time()
         try:
-            if pid == '9':
+            if pid in ('9', '10'):
                 arg = DAOMETA
             elif pid in ('1', '2', '3', '4', '5', '8'):
                 arg = a.paly
