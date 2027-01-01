@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.2.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.3.0 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
 校验六项，任一 FAIL 即退出码 1：
@@ -79,6 +79,27 @@ def main():
     else:
         chk('5 lingdu AGENTS 指针', True, 'SKIP（lingdu 副本不在）')
         chk('6 q 脚本挂版本', True, 'SKIP（lingdu 副本不在）')
+
+    # 7 钩子副本（HOOK.md）：版本一致 + Linux 路径真实存在 + 带四段口径
+    hook = read(os.path.join(rd, 'HOOK.md'))
+    if not hook:
+        chk('7 钩子副本', False, 'HOOK.md 缺失')
+    else:
+        hm = VER_RE.search(hook)
+        hver = hm.group(1) if hm else None
+        hpaths = re.findall(r'(?<![\w.])/(?:home|Users|tmp|opt|srv)/[\w.\-/]+', hook)
+        hmiss = [p for p in hpaths if not os.path.isdir(p)]
+        hwhy = []
+        if not hver:
+            hwhy.append('无版本号')
+        elif ver and hver != ver:
+            hwhy.append('HOOK=%s ≠ INDEX=%s' % (hver, ver))
+        if hmiss:
+            hwhy.append('路径不存在 ' + ','.join(hmiss))
+        if '规则前置匹配' not in hook:
+            hwhy.append('缺四段口径')
+        chk('7 钩子副本', not hwhy,
+            '；'.join(hwhy) if hwhy else 'HOOK=%s 路径 %d 条全在，四段口径在' % (hver, len(hpaths)))
 
     fail = [r for r in rows if not r[1]]
     if not a.quiet:
