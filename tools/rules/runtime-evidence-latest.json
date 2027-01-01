@@ -1,0 +1,119 @@
+{
+ "rules_version": "1.8.3`",
+ "layer": "runtime",
+ "when": "2027-01-02 03:02:50",
+ "host": "vefaas-iif9gqck-md9hv019ec-dcrt72g1j8i974j8261g-sandbox",
+ "items": [
+  {
+   "id": "1",
+   "name": "gate 基线真跑",
+   "inject": "直接跑 paly/tools/gate.py，看它此刻是否 PASS",
+   "expect": "exit 0 且结论 PASS",
+   "state": "PASS",
+   "caught": true,
+   "restored": true,
+   "line": "gate: CHECK v1.0 · 47 个项目 · 七条全过 23/47 · 已知欠账 26 条 · 新增 0 条 · 陈旧 0 条",
+   "note": "基线",
+   "sec": 0.59
+  },
+  {
+   "id": "2",
+   "name": "新增欠账真拦",
+   "inject": "往 games/ 放一个只有壳、七条全缺的页",
+   "expect": "gate 必须 exit 3 并点名该页",
+   "state": "exit3",
+   "caught": true,
+   "restored": true,
+   "line": "  NEW  zz-runtime-probe.html 第1条  起跑信号",
+   "note": "2293 字壳页",
+   "sec": 0.58
+  },
+  {
+   "id": "3",
+   "name": "陈旧 baseline 真拦",
+   "inject": "把 baseline 里某条欠账真修好（往页里塞满足串）",
+   "expect": "gate 必须报 STALE 并 exit 3/4",
+   "state": "exit4",
+   "caught": true,
+   "restored": true,
+   "line": "  STALE waste.html          第3条 已达标，请从 baseline 删掉",
+   "note": "修好 waste.html 的第 3 条",
+   "sec": 0.86
+  },
+  {
+   "id": "4",
+   "name": "判据漂移真拦",
+   "inject": "临时删掉 CHECK.md 七条表格里的一行",
+   "expect": "gate 必须 exit 5 且说\"不一致\"",
+   "state": "exit5",
+   "caught": true,
+   "restored": true,
+   "line": "gate: CHECK.md 写了 6 条，脚本实现了 7 条 → 判据与实现不一致",
+   "note": "CHECK.md 七条 → 六条",
+   "sec": 0.1
+  },
+  {
+   "id": "5",
+   "name": "脏工作区真拒",
+   "inject": "造未跟踪页后跑 --update-baseline；再 --force 对照",
+   "expect": "exit 6 且 baseline 不被改写；--force 才写",
+   "state": "exit6",
+   "caught": true,
+   "restored": true,
+   "line": "gate: 工作区有未提交改动，拒绝用它生成 baseline（会记成永久豁免）：",
+   "note": "--force 越过＝真写入",
+   "sec": 1.4
+  },
+  {
+   "id": "6",
+   "name": "SKIP 真能叫停",
+   "inject": "把副本路径指到不存在的目录，跑 check.py --require-full",
+   "expect": "必须有 SKIP 且 exit 2",
+   "state": "exit2",
+   "caught": true,
+   "restored": true,
+   "line": "  SKIP 5 lingdu AGENTS 指针 lingdu 副本不在，本项未验（降级）",
+   "note": "SKIP 5 处",
+   "sec": 0.12
+  },
+  {
+   "id": "7",
+   "name": "投递口真落盘",
+   "inject": "往临时 root 真投一次，再投同 code 一次",
+   "expect": "首投 1 份，重投仍 1 份（幂等）",
+   "state": "OK",
+   "caught": true,
+   "restored": true,
+   "line": "posted 20270101T190249Z__vm-probe  code=ZZPROBE01  review=1 条",
+   "note": "首投 1 份 / 重投后 1 份（20270101T190249Z__vm-probe.json）",
+   "sec": 1.27
+  },
+  {
+   "id": "8",
+   "name": "页面脚本真解析",
+   "inject": "拿 node 的 vm.Script 逐段解析 games/ 内联脚本；再真改坏一页对照",
+   "expect": "零语法错；改坏后必须抓到",
+   "state": "OK",
+   "caught": true,
+   "restored": true,
+   "line": "解析 47 页 / 75 段脚本，语法错 0 页",
+   "note": "破坏自证＝抓得住（往 ascent.html 追加一行坏语法）",
+   "sec": 0.48
+  },
+  {
+   "id": "9",
+   "name": "docs 体检真拦",
+   "inject": "造一篇带号无入口文档，另造一篇无编号文档",
+   "expect": "带号孤儿 exit 1，无编号被点名",
+   "state": "exit1",
+   "caught": true,
+   "restored": true,
+   "line": "致命项合计：4（其中外挂无归属 0 条、底本指纹异常 0 条、无入口 2 篇、无编号 1 篇）",
+   "note": "带号孤儿拦住 / 无编号点名",
+   "sec": 0.88
+  }
+ ],
+ "caught": 9,
+ "total": 9,
+ "skipped": 0
+}

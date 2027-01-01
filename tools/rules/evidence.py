@@ -188,6 +188,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--json', default='')
     ap.add_argument('--html', default='', help='同时写出可视化页（放 docs/evidence.html 即上 GitHub Pages）')
+    ap.add_argument('--runtime-json', default='',
+                    help='运行时层结果（runtime_evidence.py --json 的产物）；给了就把两层画进同一页')
     a = ap.parse_args()
 
     base_out, base = run_check()
@@ -250,7 +252,13 @@ def main():
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from evidence_page import render_html
         when = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
-        page = render_html(doc, when)
+        rt = None
+        if a.runtime_json:
+            if os.path.isfile(a.runtime_json):
+                rt = json.load(open(a.runtime_json, encoding='utf-8'))
+            else:
+                print('  ! 运行时结果文件不存在，本页只画静态层：%s' % a.runtime_json)
+        page = render_html(doc, when, rt)
         dd = os.path.dirname(os.path.abspath(a.html))
         if dd and not os.path.isdir(dd):
             os.makedirs(dd)

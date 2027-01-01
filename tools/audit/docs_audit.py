@@ -243,6 +243,10 @@ def main():
 
     dm = doc_map()
     files = sorted(DOCS.glob("*.md"))
+    # 2027-01-02 加的：docs/ 下不带三号编号的 .md 不进 doc_map，等于孤儿、无入口、断链全套检查
+    # 都绕过它——库存在一个"看文件名就隐身"的缝。实案：docs/本地同步与建仓说明.md 一直躺着没人发现。
+    # 不设白名单：说明类文档也一样该有号、该有入口。
+    unnumbered = sorted(p.name for p in files if not re.match(r"^\d{2,3}-", p.name))
     sizes, short = {}, []
     for p in files:
         n = len(p.read_text(encoding="utf-8", errors="replace"))
@@ -291,6 +295,7 @@ def main():
         "external": ext,
         "orphans": orphans,
         "entryless": [dm[n][0] for n in entryless],
+        "unnumbered": unnumbered,
     }
 
     print(f"# docs 全量体检  {len(files)} 篇 / {sum(sizes.values()):,} 字")
@@ -312,6 +317,9 @@ def main():
     print(f"- 无入口（不在 docs/01 也不在 docs/118）：{len(entryless)}")
     for n in entryless[:20]:
         print(f"    ? {dm[n][0]}")
+    print(f"- 无编号（不计入任何检查）：{len(unnumbered)}")
+    for u in unnumbered[:15]:
+        print(f"    ! {u}")
     print(f"- 底本指纹清单：{n_man} 条，异常 {len(man_problems)}")
     for pr in man_problems[:20]:
         print(f"    ! [{pr['kind']}] {pr['id']}  {pr['detail']}")
@@ -323,11 +331,11 @@ def main():
     unowned = [r for k in ("M", "R") for r in ext[k] if not r.get("allowed")]
     fatal = len(dangling) + len(dup) \
         + sum(1 for r in ext["M"] if r["state"] == "本地路径失效") \
-        + len(unowned) + len(man_problems) + len(entryless)
+        + len(unowned) + len(man_problems) + len(entryless) + len(unnumbered)
     print(f"\n致命项合计：{fatal}"
           + (f"（其中外挂无归属 {len(unowned)} 条、底本指纹异常 {len(man_problems)} 条、"
-             f"无入口 {len(entryless)} 篇）"
-             if unowned or man_problems or entryless else ""))
+             f"无入口 {len(entryless)} 篇、无编号 {len(unnumbered)} 篇）"
+             if unowned or man_problems or entryless or unnumbered else ""))
 
     if args.json:
         Path(args.json).parent.mkdir(parents=True, exist_ok=True)

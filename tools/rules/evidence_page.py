@@ -58,7 +58,8 @@ __ROWS__
 </ol>
 <h2>一个结构性发现：第 11 项是下游，不是独立判据</h2>
 <p class="note">产生连带的 __NCOL__ 次注入里，有 __BE11__ 次顺带把第 11 项（跨仓镜像）也打红——因为它比对的是<b>九册源文件全量</b>的摘要。改任一册、少任一册、断一处编号，镜像立刻对不上。<b>它红不代表镜像坏了，也可能只是源变了没重生成。</b>所以第 11 项不能单独当「镜像有病」的证据，必须和第 2、8、9 项一起读。</p>
-<div class="warn"><b>边界（不假装覆盖）</b>：本页只覆盖 daometa 自检的 __N__ 项。paly 的 gate.py 另有五个退出码的实测（0 全绿／3 新增欠账／4 陈旧 baseline／5 条款数不符／6 脏工作区拒生成），未画进本页；两套闸的判据不通用，不能互相代替。运行时行为（如「信号前不可操作」）一条未验。</div>
+__RUNTIME__
+<div class="warn"><b>边界（不假装覆盖）</b>：上半页是<b>静态层</b>——证明十一项判据发现得了文本层面的破坏；它证不了「提交时那一步真会被叫停」。那件事在下半页的<b>运行时层</b>：真起子进程、真写文件、真看退出码。两层不能互相代替：静态层换机器照样成立，运行时层依赖当下的目录、node、git。仍未验的一条：paly 第 1 条「信号前不可操作」里的<b>后半句</b>——现在只验到「起跑信号存在」「脚本解析得了」，没验「信号真的挡住了操作」。</div>
 <div class="note" style="margin-top:14px;color:#5c6169">证据原件：tools/rules/evidence-latest.json（复跑：python3 tools/rules/evidence.py --html docs/evidence.html）</div>
 </div>
 </html>"""
@@ -74,7 +75,44 @@ def esc(s):
     return (s or '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
 
-def render_html(doc, when=''):
+RUNTIME_HEAD = """<h2>运行时层：工序真跑一遍，还会不会拦</h2>
+<p class="note">上半页验的是「判据读得出破坏」，这一页验另半边：<b>真执行时它真会叫停吗</b>。九项都是真起进程、真写文件、真读退出码——注入必须真发生（探针先自证注入已生效），复原后再跑一次基线回到绿，才算这一条干净。</p>
+<p class="lead">__CAUGHT__/__NH__ 项真拦住了__SKIP__。</p>
+<ol>
+__ROWS__
+</ol>
+"""
+
+RUNTIME_ROW = """<li class="r">
+  <div class="no">R__ID__</div>
+  <div class="mid"><div class="inj">__INJ__</div><div class="judge">→ 应当：__EXPECT__<span class="iso">__NOTE__</span></div></div>
+  <div class="res"><div class="__CLS__">__STATE__</div><details><summary>原文</summary><code>__LINE__</code></details></div>
+</li>"""
+
+
+def render_runtime(rt):
+    if not rt:
+        return ''
+    rows = []
+    for it in rt.get('items', []):
+        rows.append(RUNTIME_ROW
+                    .replace('__ID__', str(it.get('id')))
+                    .replace('__INJ__', esc(it.get('inject')))
+                    .replace('__EXPECT__', esc(it.get('expect')))
+                    .replace('__NOTE__', esc(it.get('note') or ''))
+                    .replace('__CLS__', 'fail' if it.get('caught') else 'esc')
+                    .replace('__STATE__', '拦住' if it.get('caught') else '漏过')
+                    .replace('__LINE__', esc(it.get('line') or '')))
+    out = RUNTIME_HEAD
+    reps = [('__CAUGHT__', str(rt.get('caught'))), ('__NH__', str(rt.get('total'))),
+            ('__SKIP__', ('（%d 项跳过不计）' % rt['skipped']) if rt.get('skipped') else ''),
+            ('__ROWS__', '\n'.join(rows))]
+    for k, v in reps:
+        out = out.replace(k, v)
+    return out
+
+
+def render_html(doc, when='', runtime=None):
     rows = []
     for it in doc['items']:
         col = it.get('collateral') or []
@@ -99,6 +137,7 @@ def render_html(doc, when=''):
         ('__NCOL__', str(ncol)),
         ('__BE11__', str(be11)),
         ('__ROWS__', '\n'.join(rows)),
+        ('__RUNTIME__', render_runtime(runtime)),
     ]
     out = HTML_TPL
     for k, v in reps:

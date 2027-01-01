@@ -103,7 +103,58 @@ h2{font-size:14px;margin:22px 0 6px}
 </ol>
 <h2>一个结构性发现：第 11 项是下游，不是独立判据</h2>
 <p class="note">产生连带的 6 次注入里，有 5 次顺带把第 11 项（跨仓镜像）也打红——因为它比对的是<b>九册源文件全量</b>的摘要。改任一册、少任一册、断一处编号，镜像立刻对不上。<b>它红不代表镜像坏了，也可能只是源变了没重生成。</b>所以第 11 项不能单独当「镜像有病」的证据，必须和第 2、8、9 项一起读。</p>
-<div class="warn"><b>边界（不假装覆盖）</b>：本页只覆盖 daometa 自检的 11 项。paly 的 gate.py 另有五个退出码的实测（0 全绿／3 新增欠账／4 陈旧 baseline／5 条款数不符／6 脏工作区拒生成），未画进本页；两套闸的判据不通用，不能互相代替。运行时行为（如「信号前不可操作」）一条未验。</div>
+<h2>运行时层：工序真跑一遍，还会不会拦</h2>
+<p class="note">上半页验的是「判据读得出破坏」，这一页验另半边：<b>真执行时它真会叫停吗</b>。九项都是真起进程、真写文件、真读退出码——注入必须真发生（探针先自证注入已生效），复原后再跑一次基线回到绿，才算这一条干净。</p>
+<p class="lead">9/9 项真拦住了。</p>
+<ol>
+<li class="r">
+  <div class="no">R1</div>
+  <div class="mid"><div class="inj">直接跑 paly/tools/gate.py，看它此刻是否 PASS</div><div class="judge">→ 应当：exit 0 且结论 PASS<span class="iso">基线</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>gate: CHECK v1.0 · 47 个项目 · 七条全过 23/47 · 已知欠账 26 条 · 新增 0 条 · 陈旧 0 条</code></details></div>
+</li>
+<li class="r">
+  <div class="no">R2</div>
+  <div class="mid"><div class="inj">往 games/ 放一个只有壳、七条全缺的页</div><div class="judge">→ 应当：gate 必须 exit 3 并点名该页<span class="iso">2293 字壳页</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>  NEW  zz-runtime-probe.html 第1条  起跑信号</code></details></div>
+</li>
+<li class="r">
+  <div class="no">R3</div>
+  <div class="mid"><div class="inj">把 baseline 里某条欠账真修好（往页里塞满足串）</div><div class="judge">→ 应当：gate 必须报 STALE 并 exit 3/4<span class="iso">修好 waste.html 的第 3 条</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>  STALE waste.html          第3条 已达标，请从 baseline 删掉</code></details></div>
+</li>
+<li class="r">
+  <div class="no">R4</div>
+  <div class="mid"><div class="inj">临时删掉 CHECK.md 七条表格里的一行</div><div class="judge">→ 应当：gate 必须 exit 5 且说"不一致"<span class="iso">CHECK.md 七条 → 六条</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>gate: CHECK.md 写了 6 条，脚本实现了 7 条 → 判据与实现不一致</code></details></div>
+</li>
+<li class="r">
+  <div class="no">R5</div>
+  <div class="mid"><div class="inj">造未跟踪页后跑 --update-baseline；再 --force 对照</div><div class="judge">→ 应当：exit 6 且 baseline 不被改写；--force 才写<span class="iso">--force 越过＝真写入</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>gate: 工作区有未提交改动，拒绝用它生成 baseline（会记成永久豁免）：</code></details></div>
+</li>
+<li class="r">
+  <div class="no">R6</div>
+  <div class="mid"><div class="inj">把副本路径指到不存在的目录，跑 check.py --require-full</div><div class="judge">→ 应当：必须有 SKIP 且 exit 2<span class="iso">SKIP 5 处</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>  SKIP 5 lingdu AGENTS 指针 lingdu 副本不在，本项未验（降级）</code></details></div>
+</li>
+<li class="r">
+  <div class="no">R7</div>
+  <div class="mid"><div class="inj">往临时 root 真投一次，再投同 code 一次</div><div class="judge">→ 应当：首投 1 份，重投仍 1 份（幂等）<span class="iso">首投 1 份 / 重投后 1 份（20270101T190249Z__vm-probe.json）</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>posted 20270101T190249Z__vm-probe  code=ZZPROBE01  review=1 条</code></details></div>
+</li>
+<li class="r">
+  <div class="no">R8</div>
+  <div class="mid"><div class="inj">拿 node 的 vm.Script 逐段解析 games/ 内联脚本；再真改坏一页对照</div><div class="judge">→ 应当：零语法错；改坏后必须抓到<span class="iso">破坏自证＝抓得住（往 ascent.html 追加一行坏语法）</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>解析 47 页 / 75 段脚本，语法错 0 页</code></details></div>
+</li>
+<li class="r">
+  <div class="no">R9</div>
+  <div class="mid"><div class="inj">造一篇带号无入口文档，另造一篇无编号文档</div><div class="judge">→ 应当：带号孤儿 exit 1，无编号被点名<span class="iso">带号孤儿拦住 / 无编号点名</span></div></div>
+  <div class="res"><div class="fail">拦住</div><details><summary>原文</summary><code>致命项合计：4（其中外挂无归属 0 条、底本指纹异常 0 条、无入口 2 篇、无编号 1 篇）</code></details></div>
+</li>
+</ol>
+
+<div class="warn"><b>边界（不假装覆盖）</b>：上半页是<b>静态层</b>——证明十一项判据发现得了文本层面的破坏；它证不了「提交时那一步真会被叫停」。那件事在下半页的<b>运行时层</b>：真起子进程、真写文件、真看退出码。两层不能互相代替：静态层换机器照样成立，运行时层依赖当下的目录、node、git。仍未验的一条：paly 第 1 条「信号前不可操作」里的<b>后半句</b>——现在只验到「起跑信号存在」「脚本解析得了」，没验「信号真的挡住了操作」。</div>
 <div class="note" style="margin-top:14px;color:#5c6169">证据原件：tools/rules/evidence-latest.json（复跑：python3 tools/rules/evidence.py --html docs/evidence.html）</div>
 </div>
 </html>
