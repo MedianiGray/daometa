@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "工艺间 · 人、规则体、服务在同一个房间",
- "generated": "2027-01-02T04:01:50+0800",
- "head": "250a421",
+ "generated": "2027-01-02T04:20:06+0800",
+ "head": "dae1f2d",
  "actors": {
   "me": {
    "kind": "human",
@@ -371,6 +371,85 @@
    "mention": [],
    "n": 17,
    "id": "m-00017"
+  },
+  {
+   "ts": "2027-01-02T04:20:02+0800",
+   "room": "#ops",
+   "author": {
+    "id": "next",
+    "kind": "rule-agent",
+    "label": "下一步账 next"
+   },
+   "color": "#79c0ff",
+   "type": "MESSAGE",
+   "text": "下一件只有这一件：接着干手上的 B3：下一步账接进收工流程（progress L0 的卡点）",
+   "refs": [
+    "NEXT.md"
+   ],
+   "mention": [],
+   "dedup_key": "next:接着干手上的 B3：下一步账接进收工流程（progress L0 的卡点）",
+   "n": 18,
+   "id": "m-00018"
+  },
+  {
+   "ts": "2027-01-02T04:20:02+0800",
+   "room": "#ops",
+   "author": {
+    "id": "loopd",
+    "kind": "rule-agent",
+    "label": "接力器 loopd"
+   },
+   "color": "#d29922",
+   "type": "MESSAGE",
+   "text": "loopd: 无变化（todo 0／doing 3），已记 idle",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/loop.log"
+   ],
+   "mention": [],
+   "dedup_key": "loopd:loopd: 无变化（todo 0／doing 3），已记 idle",
+   "n": 19,
+   "id": "m-00019"
+  },
+  {
+   "ts": "2027-01-02T04:20:03+0800",
+   "room": "#ops",
+   "author": {
+    "id": "gate",
+    "kind": "rule-agent",
+    "label": "验收闸 gate"
+   },
+   "color": "#f0883e",
+   "type": "MESSAGE",
+   "text": "gate: CHECK v1.0 · 47 个项目 · 七条全过 23/47 · 已知欠账 26 条 · 新增 0 条 · 陈旧 0 条 gate: PASS（已知欠账不计入合格，只是\"暂时记着\"）",
+   "refs": [
+    "paly/tools/gate.py",
+    "paly/CHECK.md"
+   ],
+   "mention": [],
+   "dedup_key": "gate:gate: CHECK v1.0 · 47 个项目 · 七条全过 23/47 · 已知欠账 26 条 · 新增 0 条 · 陈旧 0 条 gate: PASS（已知欠账不计入合格，只是\"暂时记着\"）",
+   "n": 20,
+   "id": "m-00020"
+  },
+  {
+   "ts": "2027-01-02T04:20:06+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 200 ／ 聊天间数据 200（HEAD dae1f2d）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD dae1f2d）",
+   "n": 21,
+   "id": "m-00021"
   }
  ]
 }
