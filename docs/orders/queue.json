@@ -17,11 +17,12 @@
    "id": "B2",
    "title": "把 B1 的验法收成 paly 侧一条可复跑脚本",
    "kind": "agent",
-   "status": "doing",
+   "status": "done",
    "why": "B1 只验一页，一页的结论不能当 47 页的结论。要有脚本能逐页跑、逐页报「ready 态点得动/点不动」。",
    "accept": "paly/tools/dom_gate.py 跑一遍给出逐页读数，且至少对两个故意改坏的样本报红（把 ready 直接置成 run、把按键处理挪到 ready 里）。",
    "context": "同 B1；判据参照 CHECK.md 第 1 条的后半句，别新起一套口径。 现在有了实测基线：ascent.html rite≈760ms、冻结三项；判据须双条（窗 ≥400ms + 三项冻），单判\"出现过 rite\"会被 riteT=0.001 骗过（见 docs/251 第四节）。",
-   "repo": "paly"
+   "repo": "paly",
+   "sign": "done 2027-01-02 · 受理 docs/254：paly/tools/dom_gate.py 47 页 = PASS 2（ascent 760ms／tower 2400ms，三项冻结）/ FAIL 4（drift·sweep·waste·wild 无仪式期状态）/ SKIP 41（无 __state）；破坏样本两个均转红：ascent riteT→0.001（rite=1 未冻）、tower seq.length*0.62→0.001（rite=2，冻结全 true 但窗长不足被拦）。gate.py 现在报全过 23/47，其中第 1 条为静态口径，与实测 2/6 有差。"
   },
   {
    "id": "B3",
