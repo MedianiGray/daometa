@@ -4,8 +4,9 @@
  "count": 21,
  "items": [
   {
-   "id": "p1_AS5asuqVPY0",
-   "brief": "开工钩子（v1.4.0）：动手前读 rules/INDEX.md，四段路径，规矩只在一处提"
+   "id": "p1_AS4ZrNh8ac8",
+   "brief": "开工钩子：动手前读 rules/INDEX.md（首页即版本），四段路径，规矩只在一处提；正文存 text",
+   "text": "开工钩子（新对话默认生效，不必再复述）：动手前先读 daometa 仓 rules/INDEX.md（首页即当前规则版本；vm: /home/user/work/daometa/rules/，Windows 副本: C:\\Users\\35342\\Doubao\\chats\\2026-11-29\\new-chat-1\\daometa\\rules），按「请求→规则前置匹配→框架内思考→规则后置校验→返回」走；规矩只在 rules/ 提一次，不重复复述、不另起并行文件。"
   },
   {
    "id": "p1_AS17HJosgr8",
@@ -88,5 +89,5 @@
    "brief": "水的原则：阻力最小、依赖最少、最快闭环"
   }
  ],
- "note": "偏好被 revise 后 id 会变（旧 id 停用、新 id 生效），改偏好后必须同步本快照与 COVERAGE 表。"
+ "note": "revise 偏好会换 id（钩子已两次换 id：p1_AS4YHgN5QYY → p1_AS5asuqVPY0 → p1_AS4ZrNh8ac8）；钩子条目额外存 text 全文，供 check 第 7 项与 HOOK.md 逐字比对"
 }

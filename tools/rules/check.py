@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.8.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.8.1 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
 校验十项，任一 FAIL 即退出码 1：
@@ -10,7 +10,7 @@
   4 daometa/HANDOFF.md 有指针
   5 lingdu/AGENTS.md 有指针（离线时 SKIP）
   6 lingdu/tools/q/*.py 都挂规则版本号（离线时 SKIP）
-  7 钩子副本 HOOK.md 与版本/路径/四段口径一致
+  7 钩子副本 HOOK.md：版本/路径/四段口径 + 钩子全文与 snapshot 逐字一致 + 正文禁版本号
   8 COVERAGE.md 覆盖率页：声明条数＝实有条数、无待定、行有归属
   9 CONFLICTS.md 冲突账本：编号连续、每行有处置与状态、无"待定"、判"范围未划"的必须已改条文
   10 SCRIPTS.md A 级脚本：路径存在且头 8 行挂当前规则版本
@@ -115,6 +115,26 @@ def main():
             hwhy.append('路径不存在 ' + ','.join(hmiss))
         if '规则前置匹配' not in hook:
             hwhy.append('缺四段口径')
+        # 钩子正文不写版本号：写死就会随升版漂移（v1.4.0 漏改到 v1.8.0 的实案，见 docs/244）
+        mblk = re.search(r'## 钩子全文[^\n]*\n+```\n(.*?)\n```', hook, re.S)
+        hook_text = mblk.group(1).strip() if mblk else ''
+        if not hook_text:
+            hwhy.append('钩子全文代码块没取到')
+        else:
+            if re.search(r'v\d+\.\d+', hook_text):
+                hwhy.append('钩子正文里写了版本号（会随升版漂移，改成“INDEX 首页即当前版本”）')
+            sp7 = os.path.join(rd, 'prefs-snapshot.json')
+            if os.path.isfile(sp7):
+                import json as _j7
+                snap7 = _j7.load(open(sp7, encoding='utf-8'))
+                txt = ''
+                for it in snap7.get('items', []):
+                    if 'text' in it:
+                        txt = it['text'].strip()
+                if not txt:
+                    hwhy.append('snapshot 未存钩子全文（无法核对偏好侧实值）')
+                elif txt != hook_text:
+                    hwhy.append('偏好侧全文 ≠ HOOK.md 钩子全文（两边不一致，改完两边须同步）')
         if hwhy:
             chk('7 钩子副本', False, '；'.join(hwhy))
         elif foreign:
