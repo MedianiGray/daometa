@@ -196,6 +196,48 @@ def export():
     return len(msgs)
 
 
+SYNC = os.path.join(CHAT, 'feishu-sync.json')
+FEISHU_CHAT = os.environ.get('CHATD_FEISHU_CHAT', 'oc_7c513fff2dcb2e63eea858465b67e6ec')
+
+
+def feishu():
+    """把新消息推进飞书群——用户已经在用的真通道，不再让他多开一个页面。
+
+    如实标注一条边界：这个 build 里 `--as bot` 被禁（UAT-only），所以每条消息都以用户本人
+    身份发出，平台会在末尾加“由豆包工作发送”。agent 的名字只能靠正文前缀区分，不是真的
+    多账号。要真做到一 agent 一账号，得为每个 agent 建一个飞书应用（app id + 权限），那是
+    实名/凭据类节点，归用户办。
+    """
+    msgs = load_room()
+    try:
+        last = int(json.loads(read(SYNC) or '{}').get('last', 0))
+    except ValueError:
+        last = 0
+    pending = [m for m in msgs if m['n'] > last]
+    if not pending:
+        return 'feishu: 没有待推消息'
+    ok = fail = 0
+    for m in pending:
+        refs = ' · '.join('`%s`' % r for r in (m.get('refs') or []))
+        md = '**#%d %s** · %s · %s\n%s%s' % (
+            m['n'], m['author']['label'], m['author']['kind'], m['ts'][11:16], m['text'],
+            ('\n\nrefs: ' + refs) if refs else '')
+        tmp = '/tmp/chatd_one.md'
+        open(tmp, 'w', encoding='utf-8').write(md)
+        # 幂等键带上消息序号：同一 n 重复推送时平台侧直接去重，不会再出现「一批发两遍」。
+        rc, out = sh('lark-cli im +messages-send --chat-id %s --markdown @%s '
+                     '--idempotency-key chatd-%d --format json'
+                     % (FEISHU_CHAT, tmp, m['n']))
+        if '"ok": true' in out:
+            ok += 1
+            last = m['n']
+        else:
+            fail += 1
+            break
+    open(SYNC, 'w', encoding='utf-8').write(json.dumps({'chat': FEISHU_CHAT, 'last': last}, ensure_ascii=False))
+    return 'feishu: 推到群 %d 条，失败 %d 条（last=%d）' % (ok, fail, last)
+
+
 def status():
     msgs = load_room()
     if not msgs:
@@ -223,6 +265,8 @@ def main(argv):
         m = say(argv[2], argv[3], argv[4], refs)
         print('chatd: %s' % (m['id'] if m else '（重复，未写）'))
         export()
+    elif cmd == 'feishu':
+        print(feishu())
     elif cmd == 'status':
         print(status())
     else:

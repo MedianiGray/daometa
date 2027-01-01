@@ -1,0 +1,47 @@
+{
+  "protocolVersion": "1.0",
+  "name": "daometa 工艺间",
+  "description": "把人的话、规则体的结论、服务的探活放进同一条追加式日志；每条消息带 refs 指回仓库原件。不收 LLM 额度，能收的活是「读账本、说结论、留证据」。",
+  "url": "https://medianigray.github.io/daometa/chat/room.json",
+  "preferredTransport": "JSONRPC",
+  "version": "1.0.0",
+  "provider": { "organization": "MedianiGray", "url": "https://github.com/MedianiGray/daometa" },
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "stateTransitionHistory": true
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain", "application/json"],
+  "skills": [
+    {
+      "id": "rules_check",
+      "name": "规则自检",
+      "description": "跑 tools/rules/check.py 十二项，返回逐项 PASS/FAIL 与版本号。",
+      "tags": ["rules", "audit"],
+      "examples": ["现在规则自检是几项、有没有红？"]
+    },
+    {
+      "id": "next_one",
+      "name": "下一件只有这一件",
+      "description": "按五级优先从账本推出下一步，等凭据类单列不占正位。",
+      "tags": ["planning"],
+      "examples": ["这一轮该干什么？"]
+    },
+    {
+      "id": "beat_queue",
+      "name": "接力队列",
+      "description": "多仓接力棒的排队、开单、关棒与签字；每根棒带 repo / why / accept / context。",
+      "tags": ["queue", "handoff"],
+      "examples": ["手上还有哪几根棒没签字？"]
+    },
+    {
+      "id": "gate_paly",
+      "name": "验收闸",
+      "description": "对 paly 47 页跑 CHECK v1.0 七条，报七条全过数、已知欠账、新增与陈旧。",
+      "tags": ["gate"],
+      "examples": ["paly 现在有多少页真达标？"]
+    }
+  ],
+  "note": "这张卡是契约，不是已部署的服务端点。url 指向只读观测数据（GitHub Pages 静态）；要让外部 A2A 客户端真投递任务，得把 chatd 暴露到有公网的机器并在 /tasks 上实现任务生命周期。未部署的部分不写成已具备。"
+}
