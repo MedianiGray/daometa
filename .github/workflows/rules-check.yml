@@ -50,6 +50,7 @@ jobs:
           sparse-checkout: |
             tools/q
             AGENTS.md
+            RULES_MIRROR.md
           sparse-checkout-cone-mode: false
 
       - name: 取 Python
@@ -62,6 +63,7 @@ jobs:
           set -euo pipefail
           test -f lingdu/AGENTS.md
           test -f lingdu/tools/q/q_pub.py
+          test -f lingdu/RULES_MIRROR.md
           ls -1 lingdu/tools/q/
 
       - name: 规则自检（要求满眼：无 FAIL、无 SKIP）

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.7.1 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.8.0 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
 校验十项，任一 FAIL 即退出码 1：
@@ -14,6 +14,7 @@
   8 COVERAGE.md 覆盖率页：声明条数＝实有条数、无待定、行有归属
   9 CONFLICTS.md 冲突账本：编号连续、每行有处置与状态、无"待定"、判"范围未划"的必须已改条文
   10 SCRIPTS.md A 级脚本：路径存在且头 8 行挂当前规则版本
+  11 跨仓镜像 RULES_MIRROR.md：版本一致、每册 sha256-16 与源一致（落后即 FAIL）
 
 用法：
   python3 tools/rules/check.py            # 在 daometa 仓根跑
@@ -243,6 +244,65 @@ def main():
                      % (len(apaths), len(skip10), ','.join(skip10)))
         else:
             chk('10 A级脚本', True, 'A 级 %d 个全挂 v%s' % (len(apaths), ver))
+
+    # 11 跨仓镜像：lingdu/RULES_MIRROR.md 的版本与每册 sha256 必须与源一致
+    if not os.path.isdir(lingdu):
+        chk_skip('11 跨仓镜像', 'lingdu 副本不在，本项未验（降级）')
+    else:
+        mp = os.path.join(lingdu, 'RULES_MIRROR.md')
+        if not os.path.isfile(mp):
+            chk('11 跨仓镜像', False, 'lingdu 里没有 RULES_MIRROR.md（E4 未做或未提交）')
+        else:
+            mir = read(mp)
+            why11 = []
+            mv = VER_RE.search(mir)
+            if not mv:
+                why11.append('镜像无版本号')
+            elif ver and mv.group(1) != ver:
+                why11.append('镜像 RULES v%s ≠ 源 v%s' % (mv.group(1), ver))
+            want = {}
+            for line in mir.splitlines():
+                m2 = re.match(r'\|\s*`([\w.]+\.md)`\s*\|\s*`([0-9a-f]{16})`\s*\|', line)
+                if m2:
+                    want[m2.group(1)] = m2.group(2)
+            if not want:
+                why11.append('镜像摘要表读不到')
+            # 外部锚：源仓 rules/mirror.lock 记整份镜像 sha —— 抓"镜像任何位置被手改"（含头部）
+            import json as _json, hashlib as _hh
+            lkp = os.path.join(rd, 'mirror.lock')
+            if not os.path.isfile(lkp):
+                why11.append('源仓缺 rules/mirror.lock（重跑 mirror.py）')
+            else:
+                lk = _json.load(open(lkp, encoding='utf-8'))
+                whole = _hh.sha256(open(mp, 'rb').read()).hexdigest()[:16]
+                if lk.get('mirror_sha256_16') != whole:
+                    why11.append('镜像整份 sha 与源仓 lock 不符（被手改或旧版，重跑 mirror.py）')
+            # 正文自身摘要：防"手改生成物但摘要表没动"（见 docs/243 N7）
+            import hashlib as _h
+            mb = re.search(r'镜像正文（`BODY-BEGIN` 之后）sha256-16：`([0-9a-f]{16})`', mir)
+            if '<!-- BODY-BEGIN -->' in mir:
+                body_txt = mir.split('<!-- BODY-BEGIN -->', 1)[1].lstrip('\n').rstrip() + '\n'
+                cur_b = _h.sha256(body_txt.encode('utf-8')).hexdigest()[:16]
+                if not mb:
+                    why11.append('镜像头无正文摘要（旧格式，重生成）')
+                elif cur_b != mb.group(1):
+                    why11.append('镜像正文被手改或损坏（正文摘要不符，重跑 mirror.py）')
+            else:
+                why11.append('镜像缺 BODY-BEGIN 标记')
+            stale = []
+            for name, h in want.items():
+                sp = os.path.join(rd, name)
+                if not os.path.isfile(sp):
+                    why11.append('源缺 %s' % name)
+                    continue
+                import hashlib
+                cur = hashlib.sha256(open(sp, 'rb').read()).hexdigest()[:16]
+                if cur != h:
+                    stale.append(name)
+            if stale:
+                why11.append('镜像落后于源：' + ','.join(stale) + '（跑 tools/rules/mirror.py 重生成）')
+            chk('11 跨仓镜像', not why11,
+                '；'.join(why11) if why11 else '镜像 v%s %d 册摘要与源一致' % (mv.group(1), len(want)))
 
     fail = [r for r in rows if r[1] == 'FAIL']
     skip = [r for r in rows if r[1] == 'SKIP']

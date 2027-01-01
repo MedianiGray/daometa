@@ -1,4 +1,4 @@
-# RULES v1.7.1
+# RULES v1.8.0
 # probe_models.ps1 - send the same prompt to several routes through 8400 and print a comparable table.
 # Purpose: judge model quality, not just reachability.
 #

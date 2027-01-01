@@ -1,0 +1,17 @@
+{
+ "version": "1.8.0",
+ "mirror_sha256_16": "38b070172115af7c",
+ "files": {
+  "INDEX.md": "39102261a12f1da1",
+  "collab.md": "78459e2fa50b44ec",
+  "ingest.md": "2406679d9804033c",
+  "deliver.md": "6c2252a54fcadc51",
+  "naming.md": "d6ab8a1b7a769c27",
+  "HOOK.md": "86b9f9d96e11167c",
+  "COVERAGE.md": "c8443ed299fb3620",
+  "CONFLICTS.md": "303ceae731bc46f7",
+  "SCRIPTS.md": "a56345347b3ea577"
+ },
+ "generated_at": "2027-01-01T18:16:51Z",
+ "note": "由 tools/rules/mirror.py 生成；check.py 第 11 项按本文件核对镜像，勿手改"
+}
