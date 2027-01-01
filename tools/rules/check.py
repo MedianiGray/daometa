@@ -73,17 +73,25 @@ def main():
             bad.append('%s=%s' % (f, mm.group(1) if mm else '无'))
     chk('2 分册版本一致', ver and not bad, ('INDEX=%s ' % ver) + ('；不一致 ' + ', '.join(bad) if bad else ''))
 
-    # 3 请求路径一节
-    chk('3 请求路径在', ('请求经过规则的路径' in idx) and ('前置匹配' in idx), 'INDEX 第〇节')
+    # 3 请求路径一节：缺哪一句就报哪一句（只说"INDEX 第〇节"等于没说）
+    _miss3 = []
+    if '请求经过规则的路径' not in idx:
+        _miss3.append('缺「请求经过规则的路径」标题')
+    if '前置匹配' not in idx:
+        _miss3.append('缺「前置匹配」一段')
+    chk('3 请求路径在', not _miss3, '；'.join(_miss3) if _miss3 else 'INDEX 第〇节四段齐全')
 
     # 4 HANDOFF 指针
     h = read(os.path.join(root, 'HANDOFF.md'))
-    chk('4 HANDOFF 指针', 'rules/INDEX.md' in h, 'HANDOFF.md')
+    chk('4 HANDOFF 指针', 'rules/INDEX.md' in h,
+        'HANDOFF.md 里没有指向 rules/INDEX.md 的话' if 'rules/INDEX.md' not in h else 'HANDOFF.md 已指')
 
     # 5/6 lingdu 侧（离线 SKIP）
     if os.path.isdir(lingdu):
         ag = read(os.path.join(lingdu, 'AGENTS.md'))
-        chk('5 lingdu AGENTS 指针', 'rules/INDEX.md' in ag if ag else False, 'AGENTS.md')
+        chk('5 lingdu AGENTS 指针', 'rules/INDEX.md' in ag if ag else False,
+            ('lingdu/AGENTS.md 缺失' if not ag else
+             ('AGENTS.md 里没有指向 rules/INDEX.md 的话' if 'rules/INDEX.md' not in ag else 'AGENTS.md 已指')))
         py = sorted(glob.glob(os.path.join(lingdu, 'tools', 'q', '*.py')))
         wrong = [os.path.basename(p) for p in py if ver and ('RULES v' + ver) not in read(p)]
         chk('6 q 脚本挂版本', bool(py) and not wrong,

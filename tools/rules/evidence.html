@@ -1,0 +1,108 @@
+<html style="margin:0;padding:0;">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>规则自检十一项的证据链</title>
+<div style="font:15px/1.6 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;color:#1f2328;background:#fff;width:100%;box-sizing:border-box;padding:18px 16px 26px;">
+<style>
+.hd{font-size:20px;font-weight:700;margin:0 0 4px}
+.sub{color:#5c6169;font-size:13px;margin:0 0 14px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 4px}
+.k{flex:1 1 88px;min-width:88px;border:1px solid #e3e6ea;border-radius:8px;padding:8px 10px;box-sizing:border-box}
+.k b{display:block;font-size:21px;line-height:1.2}
+.k span{font-size:12px;color:#5c6169}
+.k.bad b{color:#a03028}
+.cap{font-size:12px;color:#5c6169;margin:10px 0 16px}
+.lead{font-weight:600;margin:0 0 2px}
+ol{list-style:none;margin:0;padding:0;border-top:1px solid #e3e6ea}
+.r{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px solid #eef0f3}
+.no{flex:0 0 26px;font-variant-numeric:tabular-nums;font-size:12px;color:#8a8f96;padding-top:2px}
+.mid{flex:1 1 auto;min-width:0}
+.inj{font-size:14px}
+.judge{font-size:12.5px;color:#5c6169}
+.res{flex:0 0 92px;text-align:right;font-size:12px}
+.fail{color:#a03028;font-weight:700;letter-spacing:.4px}
+.col{color:#8a6a2f;display:block;margin-top:2px}
+.iso{color:#8a8f96;display:block;margin-top:2px}
+summary{color:#3b6ea5;cursor:pointer;list-style:none;margin-top:4px}
+summary::-webkit-details-marker{display:none}
+code{display:block;white-space:pre-wrap;word-break:break-all;background:#f6f7f9;border:1px solid #eef0f3;border-radius:6px;padding:7px 8px;margin-top:5px;font-size:11.5px;color:#33383e;text-align:left}
+h2{font-size:14px;margin:22px 0 6px}
+.note{font-size:13px;color:#3d4248;margin:0 0 6px}
+.warn{background:#fbf7ef;border-left:3px solid #b98900;padding:9px 11px;font-size:13px;margin:10px 0 0}
+@media (max-width:430px){.res{flex:0 0 74px;font-size:11.5px}.r{gap:7px}}
+</style>
+<div class="hd">规则自检十一项的证据链</div>
+<div class="sub">RULES v1.8.2 · 2027-01-02 实跑 · daometa 与 lingdu 两仓联动</div>
+<div class="bar">
+  <div class="k"><b>11</b><span>项判据</span></div>
+  <div class="k"><b>11</b><span>次注入</span></div>
+  <div class="k bad"><b>11</b><span>次当场抓住</span></div>
+  <div class="k"><b>0</b><span>次漏过</span></div>
+  <div class="k"><b>6</b><span>次连带他项</span></div>
+</div>
+<p class="cap">口径：对每一项注入一处真实破坏，跑一遍自检，要求该项自己变红；复原后再要求 11/11 回到 PASS。全 PASS 只说明此刻没问题，不说明这十一项发现得了问题——两个数一起才算证据。</p>
+<p class="lead">每一项都有一条当场打不过的证据；复原后 11/11 全 PASS。</p>
+<p class="note">左列是注入的动作，中间是它应当触发的判据，右侧是判据的实际反应。</p>
+<ol>
+<li class="r">
+  <div class="no">01</div>
+  <div class="mid"><div class="inj">把 rules/naming.md 临时移走（分册少一册）</div><div class="judge">→ 判据「分册齐」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="col">连带第 2、11 项</span><details><summary>原文</summary><code>FAIL 1 分册齐              缺 naming.md</code></details></div>
+</li>
+<li class="r">
+  <div class="no">02</div>
+  <div class="mid"><div class="inj">把 deliver.md 的版本号改成 v1.0.0（与 INDEX 不一致）</div><div class="judge">→ 判据「分册版本一致」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="col">连带第 11 项</span><details><summary>原文</summary><code>FAIL 2 分册版本一致           INDEX=1.8.2 ；不一致 deliver.md=1.0.0</code></details></div>
+</li>
+<li class="r">
+  <div class="no">03</div>
+  <div class="mid"><div class="inj">把 INDEX 第〇节里的「前置匹配」改掉（四段口径缺一段）</div><div class="judge">→ 判据「请求路径在」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="col">连带第 11 项</span><details><summary>原文</summary><code>FAIL 3 请求路径在            缺「前置匹配」一段</code></details></div>
+</li>
+<li class="r">
+  <div class="no">04</div>
+  <div class="mid"><div class="inj">把 HANDOFF.md 的指针指向不存在的 rules/INDEX-old.md</div><div class="judge">→ 判据「HANDOFF 指针」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="iso">不连带</span><details><summary>原文</summary><code>FAIL 4 HANDOFF 指针       HANDOFF.md 里没有指向 rules/INDEX.md 的话</code></details></div>
+</li>
+<li class="r">
+  <div class="no">05</div>
+  <div class="mid"><div class="inj">把 lingdu/AGENTS.md 的指针改坏</div><div class="judge">→ 判据「lingdu AGENTS 指针」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="iso">不连带</span><details><summary>原文</summary><code>FAIL 5 lingdu AGENTS 指针 AGENTS.md 里没有指向 rules/INDEX.md 的话</code></details></div>
+</li>
+<li class="r">
+  <div class="no">06</div>
+  <div class="mid"><div class="inj">把 lingdu/tools/q/q_post.py 的版本号回退到 v0.9.9</div><div class="judge">→ 判据「q 脚本挂版本」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="col">连带第 10 项</span><details><summary>原文</summary><code>FAIL 6 q 脚本挂版本          缺版本号 q_post.py</code></details></div>
+</li>
+<li class="r">
+  <div class="no">07</div>
+  <div class="mid"><div class="inj">把 snapshot 里钩子全文改回"写版本号"（偏好侧与副本不一致）</div><div class="judge">→ 判据「钩子副本」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="iso">不连带</span><details><summary>原文</summary><code>FAIL 7 钩子副本             偏好侧全文 ≠ HOOK.md 钩子全文（两边不一致，改完两边须同步）</code></details></div>
+</li>
+<li class="r">
+  <div class="no">08</div>
+  <div class="mid"><div class="inj">把 COVERAGE 声明的偏好条数 21 改成 22（声明 ≠ 实有）</div><div class="judge">→ 判据「覆盖率页」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="col">连带第 11 项</span><details><summary>原文</summary><code>FAIL 8 覆盖率页             声明 22 条 ≠ 表内实有 21 条</code></details></div>
+</li>
+<li class="r">
+  <div class="no">09</div>
+  <div class="mid"><div class="inj">把冲突账本 C-05 的编号改成 C-6（编号断号）</div><div class="judge">→ 判据「冲突账本」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="col">连带第 11 项</span><details><summary>原文</summary><code>FAIL 9 冲突账本             编号不连续 [1, 2, 3, 4, 6, 6, 7, 8, 9, 10]</code></details></div>
+</li>
+<li class="r">
+  <div class="no">10</div>
+  <div class="mid"><div class="inj">把 A 级脚本 tools/progress/progress.py 的版本号回退到 v1.7.0</div><div class="judge">→ 判据「A级脚本」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="iso">不连带</span><details><summary>原文</summary><code>FAIL 10 A级脚本            未挂 v1.8.2：daometa/tools/progress/progress.py</code></details></div>
+</li>
+<li class="r">
+  <div class="no">11</div>
+  <div class="mid"><div class="inj">手改 lingdu/RULES_MIRROR.md 的头部（生成物被编辑）</div><div class="judge">→ 判据「跨仓镜像」</div></div>
+  <div class="res"><div class="fail">FAIL</div><span class="iso">不连带</span><details><summary>原文</summary><code>FAIL 11 跨仓镜像            镜像整份 sha 与源仓 lock 不符（被手改或旧版，重跑 mirror.py）</code></details></div>
+</li>
+</ol>
+<h2>一个结构性发现：第 11 项是下游，不是独立判据</h2>
+<p class="note">产生连带的 6 次注入里，有 5 次顺带把第 11 项（跨仓镜像）也打红——因为它比对的是<b>九册源文件全量</b>的摘要。改任一册、少任一册、断一处编号，镜像立刻对不上。<b>它红不代表镜像坏了，也可能只是源变了没重生成。</b>所以第 11 项不能单独当"镜像有病"的证据，必须和第 2、8、9 项一起读。</p>
+<div class="warn"><b>边界（不假装覆盖）</b>：本图只覆盖 daometa 自检的 11 项。paly 的 gate.py 另有五个退出码的实测（0 全绿／3 新增欠账／4 陈旧 baseline／5 条款数不符／6 脏工作区拒生成），未画进本图；两套闸的判据不通用，不能互相代替。</div>
+<div class="note" style="margin-top:14px;color:#5c6169">证据原件：tools/rules/evidence-latest.json（复跑：python3 tools/rules/evidence.py）</div>
+</div>
+</html>

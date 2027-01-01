@@ -1,0 +1,132 @@
+{
+ "rules_version": "1.8.2",
+ "baseline_all_pass": true,
+ "items": [
+  {
+   "id": "1",
+   "name": "分册齐",
+   "inject": "把 rules/naming.md 临时移走（分册少一册）",
+   "expect": "少了分册要被点名",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [
+    "2",
+    "11"
+   ],
+   "line": "FAIL 1 分册齐              缺 naming.md"
+  },
+  {
+   "id": "2",
+   "name": "分册版本一致",
+   "inject": "把 deliver.md 的版本号改成 v1.0.0（与 INDEX 不一致）",
+   "expect": "版本不一致要被点名",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [
+    "11"
+   ],
+   "line": "FAIL 2 分册版本一致           INDEX=1.8.2 ；不一致 deliver.md=1.0.0"
+  },
+  {
+   "id": "3",
+   "name": "请求路径在",
+   "inject": "把 INDEX 第〇节里的「前置匹配」改掉（四段口径缺一段）",
+   "expect": "四段口径缺一段要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [
+    "11"
+   ],
+   "line": "FAIL 3 请求路径在            缺「前置匹配」一段"
+  },
+  {
+   "id": "4",
+   "name": "HANDOFF 指针",
+   "inject": "把 HANDOFF.md 的指针指向不存在的 rules/INDEX-old.md",
+   "expect": "指针坏掉要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [],
+   "line": "FAIL 4 HANDOFF 指针       HANDOFF.md 里没有指向 rules/INDEX.md 的话"
+  },
+  {
+   "id": "5",
+   "name": "lingdu AGENTS 指针",
+   "inject": "把 lingdu/AGENTS.md 的指针改坏",
+   "expect": "跨仓指针坏掉要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [],
+   "line": "FAIL 5 lingdu AGENTS 指针 AGENTS.md 里没有指向 rules/INDEX.md 的话"
+  },
+  {
+   "id": "6",
+   "name": "q 脚本挂版本",
+   "inject": "把 lingdu/tools/q/q_post.py 的版本号回退到 v0.9.9",
+   "expect": "q 脚本没挂当前版本要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [
+    "10"
+   ],
+   "line": "FAIL 6 q 脚本挂版本          缺版本号 q_post.py"
+  },
+  {
+   "id": "7",
+   "name": "钩子副本",
+   "inject": "把 snapshot 里钩子全文改回\"写版本号\"（偏好侧与副本不一致）",
+   "expect": "偏好侧与副本不一致、或钩子写死版本号要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [],
+   "line": "FAIL 7 钩子副本             偏好侧全文 ≠ HOOK.md 钩子全文（两边不一致，改完两边须同步）"
+  },
+  {
+   "id": "8",
+   "name": "覆盖率页",
+   "inject": "把 COVERAGE 声明的偏好条数 21 改成 22（声明 ≠ 实有）",
+   "expect": "偏好条数声明不实要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [
+    "11"
+   ],
+   "line": "FAIL 8 覆盖率页             声明 22 条 ≠ 表内实有 21 条"
+  },
+  {
+   "id": "9",
+   "name": "冲突账本",
+   "inject": "把冲突账本 C-05 的编号改成 C-6（编号断号）",
+   "expect": "冲突编号断号要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [
+    "11"
+   ],
+   "line": "FAIL 9 冲突账本             编号不连续 [1, 2, 3, 4, 6, 6, 7, 8, 9, 10]"
+  },
+  {
+   "id": "10",
+   "name": "A级脚本",
+   "inject": "把 A 级脚本 tools/progress/progress.py 的版本号回退到 v1.7.0",
+   "expect": "A 级脚本没挂当前版本要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [],
+   "line": "FAIL 10 A级脚本            未挂 v1.8.2：daometa/tools/progress/progress.py"
+  },
+  {
+   "id": "11",
+   "name": "跨仓镜像",
+   "inject": "手改 lingdu/RULES_MIRROR.md 的头部（生成物被编辑）",
+   "expect": "生成物被手改要红",
+   "state": "FAIL",
+   "caught": true,
+   "collateral": [],
+   "line": "FAIL 11 跨仓镜像            镜像整份 sha 与源仓 lock 不符（被手改或旧版，重跑 mirror.py）"
+  }
+ ],
+ "restored_all_pass": true,
+ "caught": 11,
+ "total": 11
+}
