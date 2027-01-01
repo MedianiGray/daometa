@@ -1,6 +1,6 @@
 # Rules INDEX —— 工程规矩的单一事实源
 
-> 版本：**v1.4.0**（2027-01-02）　规则版本号：`RULES v1.6.0`
+> 版本：**v1.4.0**（2027-01-02）　规则版本号：`RULES v1.7.0`
 > 本目录是所有工程规矩的**单一事实源**：规矩只在这里提一次，下游各处只回指、不复制。
 > 任何新会话、新脚本、新工具开工，先读本页，再按任务翻对应分册；不需要谁在对话里再讲一遍。
 
@@ -80,14 +80,16 @@
 
 ## 六、脚本自检约定
 
-仓内脚本（`tools/q/`、`tools/selfloop/` 等）头部注释挂规则版本号 `RULES v1.6.0`；规则升版后，脚本要对照新分册核一遍口径，版本号随脚本提交更新。
+仓内脚本（`tools/q/`、`tools/selfloop/` 等）头部注释挂规则版本号 `RULES v1.7.0`；规则升版后，脚本要对照新分册核一遍口径，版本号随脚本提交更新。
 
 **自检命令**（机器可核，任一 FAIL 即退出码 1）：
 
 ```bash
-python3 tools/rules/check.py          # 十项自检
-python3 tools/rules/check.py --quiet  # 只打一行结论
-python3 tools/rules/gate.py           # 规则闸（写账、推账前先过）
+python3 tools/rules/check.py                   # 十项自检（三态输出）
+python3 tools/rules/check.py --quiet           # 只打一行结论
+python3 tools/rules/check.py --require-full    # 有 SKIP 也算不合规（CI 用）
+python3 tools/rules/gate.py                    # 规则闸（写账、推账前先过，默认要求满眼）
+python3 tools/rules/gate.py --allow-skip       # 临时排障才用，写账前不许用
 ```
 
 十项检查：① 必需分册齐 ② INDEX 与各分册版本一致 ③ INDEX 有"请求经过规则的路径"一节 ④ `HANDOFF.md` 有指针 ⑤ `lingdu/AGENTS.md` 有指针 ⑥ `lingdu/tools/q/*.py` 全挂同名版本号 ⑦ `HOOK.md` 钩子副本版本一致、路径真实存在、带四段口径 ⑧ `COVERAGE.md` 覆盖率页在：声明的偏好条数＝表里实有的条数、无"待定"、每条都有归属列 ⑨ `CONFLICTS.md` 冲突账本：编号连续、处置与状态齐、判"范围未划"的必须已改条文 ⑩ `SCRIPTS.md` 的 A 级脚本：路径存在且挂当前版本。lingdu 副本离线时 ⑤⑥ 记 SKIP，不算失败。
@@ -96,3 +98,13 @@ python3 tools/rules/gate.py           # 规则闸（写账、推账前先过）
 
 收工前、规则升版后、接手新副本时各跑一次；这一条已替代"靠人记住规矩挂没挂到位"。
 
+## 七、三态与"缺仓算不算过"
+
+自检结果不是二元，是**三态**：`PASS`／`FAIL`／`SKIP`。
+
+1. **SKIP 不计成绩**。`7/10 PASS · 3 SKIP（降级）` 不等于 `10/10`——以前把缺副本记成 PASS，是给自己发合格证。
+2. **本地缺副本**（`lingdu` 不在）：允许跑出"降级"，但**写账闸默认拒**（`gate.py` 不带 `--allow-skip` 时返回 7）。缺一只眼不许动账本。
+3. **远端 CI 不许降级**：`.github/workflows/rules-check.yml` 用 sparse clone 把 `lingdu` 侧的 `tools/q` 与 `AGENTS.md` 真拉下来（3.2 MB／约 3 秒），跑 `--require-full` 满十项；拉不下来就红。
+4. **判据一句话**：**"没验"与"验过"必须分开记账**。把没验的写成通过，比不跑更坏——它让人以为跑过了。
+
+`RULES_LINGDU` 环境变量可改副本路径（CI 与多机都用它），默认 `/home/user/work/lingdu`。

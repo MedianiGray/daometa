@@ -1,0 +1,64 @@
+name: rules-check
+
+# 2027-01-02 加（E5）。理由：`tools/rules/check.py` 原来只在本机跑，
+# 换台机器、换个会话 clone 下来，规矩是否还挂得住，没有任何人验。
+# 这条流水线把同一道自检搬到远端，并且**不许降级通过**：
+#   SKIP 不计成绩（不再冒充 PASS），--require-full 下只要有 SKIP 就红。
+#
+# 关键决定（记下来，别下次又吵一遍）：
+#   CI 里没有 lingdu 副本时，第 5/6/10 项会 SKIP。若允许"缺仓即过"，
+#   这道闸就是在给自己发合格证。所以这里用 sparse clone 把 lingdu 侧
+#   真拉下来（只取 tools/q 与 AGENTS.md，3.2 MB / 约 3 秒），跑满十项。
+#   拉不下来 → job 红，不许绿。
+#
+# 镜像固定不浮动：与 firmware-ci 同因（run 47648854380 的教训）——
+# 镜像一漂，判据就漂。要换镜像就改这一行、看一次结果。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "rules/**"
+      - "tools/rules/**"
+      - "tools/progress/**"
+      - "tools/selfloop/**"
+      - ".github/workflows/rules-check.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: 取 daometa
+        uses: actions/checkout@v4
+
+      - name: 取 Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 取灵度侧只读副本（sparse：只 tools/q 与 AGENTS.md）
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/work"
+          git clone --quiet --depth 1 --filter=blob:none --sparse \
+            https://github.com/MedianiGray/lingdu.git "$HOME/work/lingdu"
+          cd "$HOME/work/lingdu"
+          git sparse-checkout set tools/q AGENTS.md
+          test -f AGENTS.md
+          test -f tools/q/q_pub.py
+
+      - name: 规则自检（要求满眼：无 FAIL、无 SKIP）
+        run: python3 tools/rules/check.py --lingdu "$HOME/work/lingdu" --require-full
+
+      - name: 规则闸（写账前的那道，同口径）
+        run: python3 tools/rules/gate.py
+
+      - name: 失败时把十项逐行打出来（便于对号）
+        if: failure()
+        run: python3 tools/rules/check.py --lingdu "$HOME/work/lingdu" || true

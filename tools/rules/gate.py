@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.6.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.7.0 · 规矩单一事实源：rules/INDEX.md
 """gate —— 规则闸：写账、推账之前先过一遍规则自检
 
 这是 rules/INDEX.md 第〇节「规则前置匹配」的机器实现：
 规则没挂到位，就不许动账本。以前靠"人记得先看一眼"，现在靠这道闸。
 
 用法：
-  python3 tools/rules/gate.py            # 手动跑一次
-  python3 tools/rules/gate.py --strict   # 找不到 check.py 也算失败
+  python3 tools/rules/gate.py               # 手动跑一次（要求满眼：无 FAIL、无 SKIP）
+  python3 tools/rules/gate.py --allow-skip  # 允许降级（只用于临时排障，写账前不用）
+  python3 tools/rules/gate.py --strict      # 找不到 check.py 也算失败
 
 脚本内调用（不得绕过）：
   from gate import rules_gate          # 或 subprocess 调本文件
@@ -32,13 +33,16 @@ def _check_path(extra=()):
     return None
 
 
-def rules_gate(extra=(), strict=False, quiet=False):
+def rules_gate(extra=(), strict=False, quiet=False, allow_skip=False):
     p = _check_path(extra)
     if not p:
         if not quiet:
             print('rules gate: SKIP（找不到 check.py）')
         return not strict
-    r = subprocess.run([sys.executable, p, '--quiet'], capture_output=True, text=True)
+    cmd = [sys.executable, p, '--quiet']
+    if not allow_skip:
+        cmd.append('--require-full')
+    r = subprocess.run(cmd, capture_output=True, text=True)
     out = (r.stdout or r.stderr or '').strip().splitlines()
     if not quiet:
         print('rules gate: ' + (out[-1] if out else '(无输出)'))
@@ -47,7 +51,8 @@ def rules_gate(extra=(), strict=False, quiet=False):
 
 def main():
     strict = '--strict' in sys.argv
-    ok = rules_gate(strict=strict)
+    allow_skip = '--allow-skip' in sys.argv
+    ok = rules_gate(strict=strict, allow_skip=allow_skip)
     return 0 if ok else 7
 
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.6.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.7.0 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
 校验十项，任一 FAIL 即退出码 1：
@@ -29,8 +29,13 @@ rows = []
 
 
 def chk(name, ok, detail=''):
-    rows.append((name, bool(ok), detail))
+    rows.append((name, 'PASS' if ok else 'FAIL', detail))
     return ok
+
+
+def chk_skip(name, detail):
+    rows.append((name, 'SKIP', detail))
+    return True
 
 
 def read(p):
@@ -43,8 +48,10 @@ def read(p):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=ROOT)
-    ap.add_argument('--lingdu', default='/home/user/work/lingdu')
+    ap.add_argument('--lingdu', default=os.environ.get('RULES_LINGDU', '/home/user/work/lingdu'))
     ap.add_argument('--quiet', action='store_true')
+    ap.add_argument('--require-full', action='store_true',
+                    help='有 SKIP 也算不合规（CI 与写账闸用）')
     a = ap.parse_args()
     root, lingdu = a.root, a.lingdu
     rd = os.path.join(root, 'rules')
@@ -81,8 +88,8 @@ def main():
         chk('6 q 脚本挂版本', bool(py) and not wrong,
             '缺版本号 ' + ','.join(wrong) if wrong else '%d 个脚本全挂 v%s' % (len(py), ver))
     else:
-        chk('5 lingdu AGENTS 指针', True, 'SKIP（lingdu 副本不在）')
-        chk('6 q 脚本挂版本', True, 'SKIP（lingdu 副本不在）')
+        chk_skip('5 lingdu AGENTS 指针', 'lingdu 副本不在，本项未验（降级）')
+        chk_skip('6 q 脚本挂版本', 'lingdu 副本不在，本项未验（降级）')
 
     # 7 钩子副本（HOOK.md）：版本一致 + Linux 路径真实存在 + 带四段口径
     hook = read(os.path.join(rd, 'HOOK.md'))
@@ -191,6 +198,7 @@ def main():
         chk('10 A级脚本', False, 'SCRIPTS.md 缺失')
     else:
         why10 = []
+        skip10 = []
         apaths = []
         inA = False
         for line in sc.splitlines():
@@ -208,22 +216,40 @@ def main():
         for rel in apaths:
             cand = os.path.join(root, rel[len('daometa/'):]) if rel.startswith('daometa/') else (
                 os.path.join(lingdu, rel[len('lingdu/'):]) if rel.startswith('lingdu/') else os.path.join(root, rel))
+            if rel.startswith('lingdu/') and not os.path.isdir(lingdu):
+                skip10.append(rel)
+                continue
             if not os.path.isfile(cand):
                 why10.append('缺文件 ' + rel)
                 continue
             head = ''.join(open(cand, encoding='utf-8').read().splitlines(True)[:8])
             if ver and ('RULES v' + ver) not in head:
                 why10.append('未挂 v%s：%s' % (ver, rel))
-        chk('10 A级脚本', not why10,
-            '；'.join(why10) if why10 else 'A 级 %d 个全挂 v%s' % (len(apaths), ver))
+        if why10:
+            chk('10 A级脚本', False, '；'.join(why10))
+        elif skip10:
+            chk_skip('10 A级脚本', 'A 级 %d 个中 %d 个属 lingdu 侧未验（降级）：%s'
+                     % (len(apaths), len(skip10), ','.join(skip10)))
+        else:
+            chk('10 A级脚本', True, 'A 级 %d 个全挂 v%s' % (len(apaths), ver))
 
-    fail = [r for r in rows if not r[1]]
+    fail = [r for r in rows if r[1] == 'FAIL']
+    skip = [r for r in rows if r[1] == 'SKIP']
+    pas = [r for r in rows if r[1] == 'PASS']
     if not a.quiet:
-        for n, ok, d in rows:
-            print('  %s %-18s %s' % ('PASS' if ok else 'FAIL', n, d))
-    print('RULES v%s · %d/%d PASS%s' % (ver or '?', len(rows) - len(fail), len(rows),
-                                        '' if not fail else ' · FAIL: ' + ', '.join(x[0] for x in fail)))
-    return 0 if not fail else 1
+        for n, st, d in rows:
+            print('  %-4s %-18s %s' % (st, n, d))
+    tail = ''
+    if fail:
+        tail += ' · FAIL: ' + ', '.join(x[0] for x in fail)
+    if skip:
+        tail += ' · %d SKIP（降级）' % len(skip)
+    print('RULES v%s · %d/%d PASS%s' % (ver or '?', len(pas), len(rows), tail))
+    if fail:
+        return 1
+    if skip and a.require_full:
+        return 2
+    return 0
 
 
 if __name__ == '__main__':
