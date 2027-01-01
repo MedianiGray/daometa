@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.3.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.4.0 · 规矩单一事实源：rules/INDEX.md
 """gate —— 规则闸：写账、推账之前先过一遍规则自检
 
 这是 rules/INDEX.md 第〇节「规则前置匹配」的机器实现：

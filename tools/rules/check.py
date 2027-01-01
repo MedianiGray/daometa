@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.3.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.4.0 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
-校验六项，任一 FAIL 即退出码 1：
+校验八项，任一 FAIL 即退出码 1：
   1 必需分册齐（INDEX/collab/ingest/deliver/naming）
   2 版本号一致（INDEX 顶部 = 各分册 = 脚本挂载）
   3 INDEX 有"请求经过规则的路径"一节
   4 daometa/HANDOFF.md 有指针
   5 lingdu/AGENTS.md 有指针（离线时 SKIP）
   6 lingdu/tools/q/*.py 都挂规则版本号（离线时 SKIP）
+  7 钩子副本 HOOK.md 与版本/路径/四段口径一致
+  8 COVERAGE.md 覆盖率页：声明条数＝实有条数、无待定、行有归属
 
 用法：
   python3 tools/rules/check.py            # 在 daometa 仓根跑
@@ -18,7 +20,7 @@
 import argparse, glob, os, re, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-REQUIRED = ['INDEX.md', 'collab.md', 'ingest.md', 'deliver.md', 'naming.md']
+REQUIRED = ['INDEX.md', 'collab.md', 'ingest.md', 'deliver.md', 'naming.md', 'COVERAGE.md']
 VER_RE = re.compile(r'RULES v(\d+\.\d+\.\d+)')
 
 rows = []
@@ -100,6 +102,51 @@ def main():
             hwhy.append('缺四段口径')
         chk('7 钩子副本', not hwhy,
             '；'.join(hwhy) if hwhy else 'HOOK=%s 路径 %d 条全在，四段口径在' % (hver, len(hpaths)))
+
+    # 8 覆盖率页：声明条数＝实有条数、无待定、每行有归属列
+    cov = read(os.path.join(rd, 'COVERAGE.md'))
+    if not cov:
+        chk('8 覆盖率页', False, 'COVERAGE.md 缺失')
+    else:
+        dec = re.search(r'共\s*\*\*(\d+)\s*条\*\*', cov)
+        ids = set(re.findall(r'p1_[A-Za-z0-9_\-]+', cov))
+        n_dec = int(dec.group(1)) if dec else -1
+        why8 = []
+        if n_dec < 0:
+            why8.append('未声明偏好条数')
+        elif n_dec != len(ids):
+            why8.append('声明 %d 条 ≠ 表内实有 %d 条' % (n_dec, len(ids)))
+        badrows = []
+        nrow = 0
+        for line in cov.splitlines():
+            if not line.startswith('|') or 'p1_' not in line:
+                continue
+            nrow += 1
+            cells = [c.strip() for c in line.strip().strip('|').split('|')]
+            verdict = cells[-1] if cells else ''
+            if (not verdict) or ('待定' in verdict) or ('未定' in verdict):
+                badrows.append(cells[1] if len(cells) > 1 else '?')
+        if badrows:
+            why8.append('判定列为空或待定：' + ','.join(badrows))
+        import json as _json
+        snap_p = os.path.join(rd, 'prefs-snapshot.json')
+        if not os.path.isfile(snap_p):
+            why8.append('prefs-snapshot.json 缺失')
+        else:
+            snap = _json.load(open(snap_p, encoding='utf-8'))
+            sid = set(x['id'] for x in snap.get('items', []))
+            if snap.get('count') != len(sid):
+                why8.append('snapshot count %s ≠ 实有 %d' % (snap.get('count'), len(sid)))
+            miss = sid - ids
+            extra = ids - sid
+            if miss:
+                why8.append('COVERAGE 漏快照条 ' + ','.join(sorted(miss)))
+            if extra:
+                why8.append('COVERAGE 多出快照外条 ' + ','.join(sorted(extra)))
+        if '不进规则' not in cov or '落点条款' not in cov:
+            why8.append('缺归属列或不进规则说明')
+        chk('8 覆盖率页', not why8,
+            '；'.join(why8) if why8 else '声明 %d 条＝实有 %d 条，%d 行归属齐' % (n_dec, len(ids), nrow))
 
     fail = [r for r in rows if not r[1]]
     if not a.quiet:

@@ -1,13 +1,13 @@
 # HOOK.md —— 开工钩子的权威副本
 
-> 版本：`RULES v1.3.0`
+> 版本：`RULES v1.4.0`
 > 这份文件是**会话偏好里那条"开工钩子"的仓库副本**，两边文字须一致。
 > 为什么要有副本：偏好存在客户端侧、脚本读不到；规则存在仓库里、新对话读不到。副本让这条钩子第一次变成**可 diff、可校验**的东西——`tools/rules/check.py` 第 7 项就是校验它。
 
 ## 钩子全文（与偏好条目逐字一致）
 
 ```
-开工钩子（新对话默认生效，不必再复述）：动手前先读 daometa 仓 rules/INDEX.md（RULES v1.3.0；vm: /home/user/work/daometa/rules/，Windows 副本: C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\rules），按「请求→规则前置匹配→框架内思考→规则后置校验→返回」走；规矩只在 rules/ 提一次，不重复复述、不另起并行文件。
+开工钩子（新对话默认生效，不必再复述）：动手前先读 daometa 仓 rules/INDEX.md（RULES v1.4.0；vm: /home/user/work/daometa/rules/，Windows 副本: C:\Users\35342\Doubao\chats\2026-11-29\new-chat-1\daometa\rules），按「请求→规则前置匹配→框架内思考→规则后置校验→返回」走；规矩只在 rules/ 提一次，不重复复述、不另起并行文件。
 ```
 
 ## 副本的四条义务
