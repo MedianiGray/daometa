@@ -1,6 +1,6 @@
 # collab.md —— 多会话协作与并发规矩
 
-> 规则版本 `RULES v1.8.1`。适用：同时跑两个及以上会话、要推共享账本、分配任务、处理"连抢"。
+> 规则版本 `RULES v1.8.2`。适用：同时跑两个及以上会话、要推共享账本、分配任务、处理"连抢"。
 
 ## 一、三层加两道闸（不可拆）
 
@@ -34,6 +34,7 @@
 3. **号不自取**：payload 不填号；落账前先 `git fetch` 对齐 `origin/main`，重读当前最大号，再连续发号。
 4. **构建只走闸**：build 与推送只在发号人这一处做；会话侧不自己 build、不自己 push 账本。
 5. **被拒就重放**：push 被拒（落后别人）→ 对齐远端 → 重读最大值 → 重新发号 → 再推；投递文件在落账成功前不移走，重放时不丢条。
+   - **假 behind 例外**：报 `non-fast-forward` ＋ `pushed branch tip is behind its remote counterpart`，但同时 `git ls-remote origin refs/heads/<分支>` 与 `git rev-parse origin/<分支>` 都指向**本地提交的祖先**，且 `rebase` 回话 `HEAD is up to date`——这不是落后，是推法不对。别再 fetch，换显式 refspec：`git push origin HEAD:refs/heads/<分支>`（实案：paly，连拒 6 次，换 refspec 一次即通，见 `docs/245`）。
 6. **去重**：同一资源标识（抖音 code / URL）已在账上，重复投递标 `skip`，不重复入。
 7. **回执留痕**：每条投递落账后写一张回执，含分到的 `L` 号、`R` 号、状态、会话标识。
 
