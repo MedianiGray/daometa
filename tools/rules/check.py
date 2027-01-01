@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.7.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.7.1 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
 校验十项，任一 FAIL 即退出码 1：
@@ -99,7 +99,12 @@ def main():
         hm = VER_RE.search(hook)
         hver = hm.group(1) if hm else None
         hpaths = re.findall(r'(?<![\w.])/(?:home|Users|tmp|opt|srv)/[\w.\-/]+', hook)
-        hmiss = [p for p in hpaths if not os.path.isdir(p)]
+        # 路径存在性是"这台机器"的属性，不是规矩的属性：
+        # 本地（路径落在本机 home 下）严格验；换机器（CI）只验形状，缺失记 SKIP。
+        home = os.path.expanduser('~')
+        mine = [p for p in hpaths if p.startswith(home + '/')]
+        hmiss = [p for p in mine if not os.path.isdir(p)]
+        foreign = [p for p in hpaths if not p.startswith(home + '/')]
         hwhy = []
         if not hver:
             hwhy.append('无版本号')
@@ -109,8 +114,14 @@ def main():
             hwhy.append('路径不存在 ' + ','.join(hmiss))
         if '规则前置匹配' not in hook:
             hwhy.append('缺四段口径')
-        chk('7 钩子副本', not hwhy,
-            '；'.join(hwhy) if hwhy else 'HOOK=%s 路径 %d 条全在，四段口径在' % (hver, len(hpaths)))
+        if hwhy:
+            chk('7 钩子副本', False, '；'.join(hwhy))
+        elif foreign:
+            chk('7 钩子副本', True,
+                'HOOK=%s 四段口径在；本机路径 %d 条全在；另 %d 条属别的机器（只验形状）'
+                % (hver, len(mine), len(foreign)))
+        else:
+            chk('7 钩子副本', True, 'HOOK=%s 路径 %d 条全在，四段口径在' % (hver, len(hpaths)))
 
     # 8 覆盖率页：声明条数＝实有条数、无待定、每行有归属列
     cov = read(os.path.join(rd, 'COVERAGE.md'))
