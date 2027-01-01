@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# RULES v1.4.0 · 规矩单一事实源：rules/INDEX.md
+# RULES v1.5.0 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
-校验八项，任一 FAIL 即退出码 1：
+校验九项，任一 FAIL 即退出码 1：
   1 必需分册齐（INDEX/collab/ingest/deliver/naming）
   2 版本号一致（INDEX 顶部 = 各分册 = 脚本挂载）
   3 INDEX 有"请求经过规则的路径"一节
@@ -12,6 +12,7 @@
   6 lingdu/tools/q/*.py 都挂规则版本号（离线时 SKIP）
   7 钩子副本 HOOK.md 与版本/路径/四段口径一致
   8 COVERAGE.md 覆盖率页：声明条数＝实有条数、无待定、行有归属
+  9 CONFLICTS.md 冲突账本：编号连续、每行有处置与状态、无"待定"、判"范围未划"的必须已改条文
 
 用法：
   python3 tools/rules/check.py            # 在 daometa 仓根跑
@@ -20,7 +21,7 @@
 import argparse, glob, os, re, sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-REQUIRED = ['INDEX.md', 'collab.md', 'ingest.md', 'deliver.md', 'naming.md', 'COVERAGE.md']
+REQUIRED = ['INDEX.md', 'collab.md', 'ingest.md', 'deliver.md', 'naming.md', 'COVERAGE.md', 'CONFLICTS.md']
 VER_RE = re.compile(r'RULES v(\d+\.\d+\.\d+)')
 
 rows = []
@@ -147,6 +148,41 @@ def main():
             why8.append('缺归属列或不进规则说明')
         chk('8 覆盖率页', not why8,
             '；'.join(why8) if why8 else '声明 %d 条＝实有 %d 条，%d 行归属齐' % (n_dec, len(ids), nrow))
+
+    # 9 冲突账本：编号连续、处置与状态齐、无待定、"范围未划"必须已修
+    cf = read(os.path.join(rd, 'CONFLICTS.md'))
+    if not cf:
+        chk('9 冲突账本', False, 'CONFLICTS.md 缺失')
+    else:
+        why9 = []
+        nums = []
+        badrow = []
+        unclosed = []
+        for line in cf.splitlines():
+            if not line.startswith('| C-'):
+                continue
+            cells = [c.strip() for c in line.strip().strip('|').split('|')]
+            m = re.match(r'C-(\d+)', cells[0])
+            if m:
+                nums.append(int(m.group(1)))
+            typ = cells[3] if len(cells) > 3 else ''
+            disp = cells[4] if len(cells) > 4 else ''
+            stat = cells[5] if len(cells) > 5 else ''
+            if not disp or not stat or '待定' in stat or '待定' in disp:
+                badrow.append(cells[0])
+            if '范围未划' in typ and '已修' not in stat:
+                unclosed.append(cells[0])
+        want = list(range(1, len(nums) + 1))
+        if not nums:
+            why9.append('一条都没有')
+        elif sorted(nums) != want:
+            why9.append('编号不连续 %s' % nums)
+        if badrow:
+            why9.append('处置/状态缺或待定：' + ','.join(badrow))
+        if unclosed:
+            why9.append('范围未划未修：' + ','.join(unclosed))
+        chk('9 冲突账本', not why9,
+            '；'.join(why9) if why9 else '%d 条，编号 1–%d 连号，范围未划全部已修' % (len(nums), max(nums)))
 
     fail = [r for r in rows if not r[1]]
     if not a.quiet:

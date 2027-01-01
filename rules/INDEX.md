@@ -1,6 +1,6 @@
 # Rules INDEX —— 工程规矩的单一事实源
 
-> 版本：**v1.4.0**（2027-01-02）　规则版本号：`RULES v1.4.0`
+> 版本：**v1.4.0**（2027-01-02）　规则版本号：`RULES v1.5.0`
 > 本目录是所有工程规矩的**单一事实源**：规矩只在这里提一次，下游各处只回指、不复制。
 > 任何新会话、新脚本、新工具开工，先读本页，再按任务翻对应分册；不需要谁在对话里再讲一遍。
 
@@ -80,17 +80,17 @@
 
 ## 六、脚本自检约定
 
-仓内脚本（`tools/q/`、`tools/selfloop/` 等）头部注释挂规则版本号 `RULES v1.4.0`；规则升版后，脚本要对照新分册核一遍口径，版本号随脚本提交更新。
+仓内脚本（`tools/q/`、`tools/selfloop/` 等）头部注释挂规则版本号 `RULES v1.5.0`；规则升版后，脚本要对照新分册核一遍口径，版本号随脚本提交更新。
 
 **自检命令**（机器可核，任一 FAIL 即退出码 1）：
 
 ```bash
-python3 tools/rules/check.py          # 八项自检
+python3 tools/rules/check.py          # 九项自检
 python3 tools/rules/check.py --quiet  # 只打一行结论
 python3 tools/rules/gate.py           # 规则闸（写账、推账前先过）
 ```
 
-八项检查：① 必需分册齐 ② INDEX 与各分册版本一致 ③ INDEX 有"请求经过规则的路径"一节 ④ `HANDOFF.md` 有指针 ⑤ `lingdu/AGENTS.md` 有指针 ⑥ `lingdu/tools/q/*.py` 全挂同名版本号 ⑦ `HOOK.md` 钩子副本版本一致、路径真实存在、带四段口径 ⑧ `COVERAGE.md` 覆盖率页在：声明的偏好条数＝表里实有的条数、无"待定"、每条都有归属列。lingdu 副本离线时 ⑤⑥ 记 SKIP，不算失败。
+九项检查：① 必需分册齐 ② INDEX 与各分册版本一致 ③ INDEX 有"请求经过规则的路径"一节 ④ `HANDOFF.md` 有指针 ⑤ `lingdu/AGENTS.md` 有指针 ⑥ `lingdu/tools/q/*.py` 全挂同名版本号 ⑦ `HOOK.md` 钩子副本版本一致、路径真实存在、带四段口径 ⑧ `COVERAGE.md` 覆盖率页在：声明的偏好条数＝表里实有的条数、无"待定"、每条都有归属列 ⑨ `CONFLICTS.md` 冲突账本：编号连续、处置与状态齐、判"范围未划"的必须已改条文。lingdu 副本离线时 ⑤⑥ 记 SKIP，不算失败。
 
 **规则闸**（第〇节"前置匹配"的机器实现）：`tools/rules/gate.py` 被 `lingdu/tools/q/q_pub.py` 在写账前调用，未过闸直接退出码 7、拒绝落账——规则没挂到位，就不许动账本。
 
