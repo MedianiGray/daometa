@@ -57,7 +57,9 @@ jobs:
         run: python3 tools/rules/check.py --lingdu "$HOME/work/lingdu" --require-full
 
       - name: 规则闸（写账前的那道，同口径）
-        run: python3 tools/rules/gate.py
+        # gate 内部会再调一次 check.py；必须把副本路径传进去，
+        # 否则它按默认 /home/user/work/lingdu 找，在 runner 上找不到 → 降级 → 红。
+        run: python3 tools/rules/gate.py --lingdu "$HOME/work/lingdu"
 
       - name: 失败时把十项逐行打出来（便于对号）
         if: failure()

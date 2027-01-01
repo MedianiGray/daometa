@@ -33,7 +33,7 @@ def _check_path(extra=()):
     return None
 
 
-def rules_gate(extra=(), strict=False, quiet=False, allow_skip=False):
+def rules_gate(extra=(), strict=False, quiet=False, allow_skip=False, lingdu=None):
     p = _check_path(extra)
     if not p:
         if not quiet:
@@ -42,6 +42,8 @@ def rules_gate(extra=(), strict=False, quiet=False, allow_skip=False):
     cmd = [sys.executable, p, '--quiet']
     if not allow_skip:
         cmd.append('--require-full')
+    if lingdu:
+        cmd += ['--lingdu', lingdu]
     r = subprocess.run(cmd, capture_output=True, text=True)
     out = (r.stdout or r.stderr or '').strip().splitlines()
     if not quiet:
@@ -52,7 +54,13 @@ def rules_gate(extra=(), strict=False, quiet=False, allow_skip=False):
 def main():
     strict = '--strict' in sys.argv
     allow_skip = '--allow-skip' in sys.argv
-    ok = rules_gate(strict=strict, allow_skip=allow_skip)
+    lingdu = None
+    for i, a in enumerate(sys.argv):
+        if a == '--lingdu' and i + 1 < len(sys.argv):
+            lingdu = sys.argv[i + 1]
+        elif a.startswith('--lingdu='):
+            lingdu = a.split('=', 1)[1]
+    ok = rules_gate(strict=strict, allow_skip=allow_skip, lingdu=lingdu)
     return 0 if ok else 7
 
 
