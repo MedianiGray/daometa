@@ -192,6 +192,11 @@ def tick():
     if m:
         said.append(m['id'])
 
+    # 本机那只手还活着没有：静默超过 30 分钟就自己说出来（每小时最多一条）
+    hbm = hb_watch()
+    if hbm:
+        said.append(hbm['id'])
+
     # 结案会诊：队列里有非 auto 的棒标了 done，但房间里还没这场会诊 → 自动开一场
     try:
         qq = json.loads(read(os.path.join(ROOT, 'docs', 'orders', 'queue.json')))
@@ -216,6 +221,25 @@ def tick():
         return 'chatd: 无新消息（状态全同，不刷屏）'
     return 'chatd: 新增 %d 条 %s' % (len(said), ','.join(said))
 
+
+
+def hb_watch():
+    """本机心跳断了要说出来——这台笔记本没有带外通道，静默本身就是唯一可观测的故障信号。"""
+    last = None
+    for m in load_room():
+        if m['author']['id'] == 'duty' and str(m.get('text', '')).startswith('【递棒位】'):
+            last = m
+    if not last:
+        return None
+    gap = (datetime.now() - datetime.strptime(last['ts'][:19], '%Y-%m-%dT%H:%M:%S')).total_seconds() / 60
+    if gap < 30:
+        return None
+    return say('duty', 'service',
+               '【递棒位】已静默 %d 分钟（最后一条心跳 %s）。这台笔记本没有带外通道，'
+               '本机可能卡死／断网／被关机——要确认只能到机器前看。'
+               % (int(gap), last['ts'][11:16]),
+               ['docs/chat/heartbeat.md'],
+               dedup_key='hb-silent:' + time.strftime('%Y-%m-%dT%H'))
 
 
 def signin():
@@ -691,12 +715,19 @@ def feishu_pull():
         return 'feishu-pull: 返回不是 JSON，前 80 字：%s' % raw[:80]
     msgs = ((data.get('data') or {}).get('messages')) or []
     got = []
+    hb = 0
     for m in reversed(msgs):           # 接口给的是新→旧，翻过来按时间顺序收
         mid = m.get('message_id') or ''
         if not mid or mid in seen_ids:
             continue
         text = (m.get('content') or '').strip()
         seen_ids.add(mid)
+        # 本机那只手的心跳：不是人话，不触发四句回应，记成 service（值班签到身份）
+        if text.startswith('【递棒位】'):
+            body = text.replace(' (由豆包工作发送)', '').replace('(由豆包工作发送)', '').strip()
+            if say('duty', 'service', body, ['docs/chat/heartbeat.md']):
+                hb += 1
+            continue
         # 三类不是人说的话：空消息、群系统通知（Welcome/建群）、以及本 build 里 CLI 代发的那批——
         # CLI 代发会被平台追加「(由豆包工作发送)」后缀，这是唯一能分清「手机上真敲的」与「脚本发的」的凭据。
         sys_words = ('Welcome to', 'started the group chat', '加入了群聊', '撤回了一条消息')
@@ -712,8 +743,8 @@ def feishu_pull():
     open(FPULL, 'w', encoding='utf-8').write(
         json.dumps({'chat': FEISHU_CHAT, 'ids': sorted(seen_ids)[-400:],
                     'at': time.strftime('%Y-%m-%dT%H:%M:%S+0800')}, ensure_ascii=False))
-    return 'feishu-pull: 从群里收到 %d 条人话%s' % (
-        len([g for g in got if g]), ('，并已接话') if got else '（没有新的）')
+    return 'feishu-pull: 从群里收到 %d 条人话%s；本机心跳 %d 条' % (
+        len(got), ('，并已接话') if got else '', hb)
 
 
 def status():
