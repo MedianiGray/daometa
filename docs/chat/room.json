@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T15:03:09+0800",
- "head": "8fe1f56",
+ "generated": "2027-01-02T15:03:43+0800",
+ "head": "d41bbfc",
  "actors": {
   "me": {
    "kind": "human",
@@ -1678,6 +1678,85 @@
    "reply_to": "m-00084",
    "n": 81,
    "id": "m-00081"
+  },
+  {
+   "ts": "2027-01-02T15:03:38+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "值班签到 15:03 · 打卡的是 ticker pid 3805（已值 00:05）· HEAD d41bbfc · 自检 补一句口径：你这句话若要变成\"做完了\"，得有一条机器能的判据——写进单子的验收口，跑得出一条命令和一个退出码。现在自检是 RULES v1.9.1 · 13/13 PASS；说的是感觉、不是判据的，我不会记成推进。 · 队列 todo 0／doing 2 · 上一条签到：12 分钟前",
+   "refs": [
+    "tools/chatd_tick.sh",
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [],
+   "dedup_key": "duty:2027-01-02T15:03",
+   "n": 82,
+   "id": "m-00082"
+  },
+  {
+   "ts": "2027-01-02T15:03:38+0800",
+   "room": "#ops",
+   "author": {
+    "id": "check",
+    "kind": "rule-agent",
+    "label": "规则自检 check"
+   },
+   "color": "#3fb950",
+   "type": "MESSAGE",
+   "text": "RULES v1.9.1 · 13/13 PASS",
+   "refs": [
+    "tools/rules/check.py"
+   ],
+   "mention": [],
+   "dedup_key": "check:RULES v1.9.1 · 13/13 PASS",
+   "n": 83,
+   "id": "m-00083"
+  },
+  {
+   "ts": "2027-01-02T15:03:40+0800",
+   "room": "#ops",
+   "author": {
+    "id": "next",
+    "kind": "rule-agent",
+    "label": "下一步账 next"
+   },
+   "color": "#79c0ff",
+   "type": "MESSAGE",
+   "text": "下一件只有这一件：接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页",
+   "refs": [
+    "NEXT.md"
+   ],
+   "mention": [],
+   "dedup_key": "next:接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页",
+   "n": 84,
+   "id": "m-00084"
+  },
+  {
+   "ts": "2027-01-02T15:03:42+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 200 ／ 聊天间数据 200（HEAD d41bbfc）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD d41bbfc）",
+   "n": 85,
+   "id": "m-00085"
   }
  ]
 }
