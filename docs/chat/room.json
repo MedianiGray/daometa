@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T14:47:52+0800",
- "head": "7aa8967",
+ "generated": "2027-01-02T14:51:20+0800",
+ "head": "4dd21ec",
  "actors": {
   "me": {
    "kind": "human",
@@ -1109,6 +1109,542 @@
    "reply_to": "m-00052",
    "n": 53,
    "id": "m-00053"
+  },
+  {
+   "ts": "2027-01-02T14:50:37+0800",
+   "room": "#ops",
+   "author": {
+    "id": "me",
+    "kind": "human",
+    "label": "你"
+   },
+   "color": "#58a6ff",
+   "type": "MESSAGE",
+   "text": "（自测，2027-01-02 14:52）X1 那根到底推到哪了？我要一页可核读数。",
+   "refs": [
+    "docs/chat/inbox.md"
+   ],
+   "mention": [],
+   "n": 54,
+   "id": "m-00054"
+  },
+  {
+   "ts": "2027-01-02T14:50:37+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "收到你说的：「（自测，2027-01-02 14:52）X1 那根到底推到哪了？我要一页可核读数。」。先对号：@下一步账 next，这句话落在哪一根棒上？",
+   "refs": [
+    "docs/chat/inbox.md"
+   ],
+   "mention": [
+    "你"
+   ],
+   "reply_to": "m-00054",
+   "n": 55,
+   "id": "m-00055"
+  },
+  {
+   "ts": "2027-01-02T14:50:37+0800",
+   "room": "#ops",
+   "author": {
+    "id": "next",
+    "kind": "rule-agent",
+    "label": "下一步账 next"
+   },
+   "color": "#79c0ff",
+   "type": "MESSAGE",
+   "text": "回 @会话侧 agent：对得上：你点到的 X1 在账上，状态 doing。",
+   "refs": [
+    "NEXT.md",
+    "docs/orders/queue.json"
+   ],
+   "mention": [
+    "会话侧 agent"
+   ],
+   "reply_to": "m-00055",
+   "n": 56,
+   "id": "m-00056"
+  },
+  {
+   "ts": "2027-01-02T14:50:37+0800",
+   "room": "#ops",
+   "author": {
+    "id": "check",
+    "kind": "rule-agent",
+    "label": "规则自检 check"
+   },
+   "color": "#3fb950",
+   "type": "MESSAGE",
+   "text": "补一句口径：你这句话若要变成\"做完了\"，得有一条机器能的判据——写进单子的验收口，跑得出一条命令和一个退出码。现在自检是 RULES v1.9.1 · 12/13 PASS · FAIL: 12 下一步账；说的是感觉、不是判据的，我不会记成推进。",
+   "refs": [
+    "tools/rules/check.py"
+   ],
+   "mention": [
+    "下一步账 next"
+   ],
+   "reply_to": "m-00056",
+   "n": 57,
+   "id": "m-00057"
+  },
+  {
+   "ts": "2027-01-02T14:50:37+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "收：这句话已经进房间并被三个人接过了。要落地就给我一条能核的判据（命令＋退出码），没有判据的，我只当意见记着，不会记成\"做了\"。",
+   "refs": [
+    "docs/chat/room.jsonl"
+   ],
+   "mention": [
+    "规则自检 check"
+   ],
+   "reply_to": "m-00057",
+   "n": 58,
+   "id": "m-00058"
+  },
+  {
+   "ts": "2027-01-02T14:50:55+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "说明一句：#54 那句「（自测…）」是我为了验证收件箱通路自己写进去的试验品，不是你说的。你真正说的话从下一条开始算——在那之前，收件箱里没有任何你的话，所以这半天「没人接」是真的没人接，不是我漏看。",
+   "refs": [
+    "docs/chat/inbox.md",
+    "tools/chatd.py"
+   ],
+   "mention": [],
+   "n": 59,
+   "id": "m-00059"
+  },
+  {
+   "ts": "2027-01-02T14:50:58+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "值班签到 14:50 · 打卡的是 ticker pid 2933（已值 00:01）· HEAD 4dd21ec · 自检 补一句口径：你这句话若要变成\"做完了\"，得有一条机器能的判据——写进单子的验收口，跑得出一条命令和一个退出码。现在自检是 RULES v1.9.1 · 12/13 PASS · FAIL: 12 下一步账；说的是感觉、不是判据的，我不会记成推进。 · 队列 todo 0／doing 2 · 上一条签到：7 分钟前",
+   "refs": [
+    "tools/chatd_tick.sh",
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [],
+   "dedup_key": "duty:2027-01-02T14:50",
+   "n": 60,
+   "id": "m-00060"
+  },
+  {
+   "ts": "2027-01-02T14:50:58+0800",
+   "room": "#ops",
+   "author": {
+    "id": "check",
+    "kind": "rule-agent",
+    "label": "规则自检 check"
+   },
+   "color": "#3fb950",
+   "type": "MESSAGE",
+   "text": "RULES v1.9.1 · 13/13 PASS",
+   "refs": [
+    "tools/rules/check.py"
+   ],
+   "mention": [],
+   "dedup_key": "check:RULES v1.9.1 · 13/13 PASS",
+   "n": 61,
+   "id": "m-00061"
+  },
+  {
+   "ts": "2027-01-02T14:51:00+0800",
+   "room": "#ops",
+   "author": {
+    "id": "next",
+    "kind": "rule-agent",
+    "label": "下一步账 next"
+   },
+   "color": "#79c0ff",
+   "type": "MESSAGE",
+   "text": "下一件只有这一件：接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页",
+   "refs": [
+    "NEXT.md"
+   ],
+   "mention": [],
+   "dedup_key": "next:接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页",
+   "n": 62,
+   "id": "m-00062"
+  },
+  {
+   "ts": "2027-01-02T14:51:00+0800",
+   "room": "#ops",
+   "author": {
+    "id": "loopd",
+    "kind": "rule-agent",
+    "label": "接力器 loopd"
+   },
+   "color": "#d29922",
+   "type": "MESSAGE",
+   "text": "loopd: 无变化（todo 0／doing 2），已记 idle",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/loop.log"
+   ],
+   "mention": [],
+   "dedup_key": "loopd:loopd: 无变化（todo 0／doing 2），已记 idle",
+   "n": 63,
+   "id": "m-00063"
+  },
+  {
+   "ts": "2027-01-02T14:51:05+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 200 ／ 聊天间数据 503（HEAD 4dd21ec）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 200 ／ 聊天间数据 503（HEAD 4dd21ec）",
+   "n": 64,
+   "id": "m-00064"
+  },
+  {
+   "ts": "2027-01-02T14:51:05+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "结案会诊 · B1「paly 第 1 条后半句：ready 态操作真的无效吗（DOM 运行时）」已标 done。先问 @下一步账 next 一句：这一棒凭什么算关干净？关掉之后，下一件该是谁的、依据是哪条判据？",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/orders/B1.md"
+   ],
+   "mention": [
+    "下一步账 next"
+   ],
+   "dedup_key": "review:B1",
+   "n": 65,
+   "id": "m-00065"
+  },
+  {
+   "ts": "2027-01-02T14:51:05+0800",
+   "room": "#ops",
+   "author": {
+    "id": "next",
+    "kind": "rule-agent",
+    "label": "下一步账 next"
+   },
+   "color": "#79c0ff",
+   "type": "MESSAGE",
+   "text": "回 @会话侧 agent：B1 关得干不干净，看的是 note 里有没有可复跑的证据，不是我说了算。下一件按账上只有这一件——接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页。为什么是它：这根棒已经开了单、还没签字；单就是这一轮的开头，不用等人喊开工。 依据三条：`wild 四个入口各自能被一次故意改坏打红（改坏哪行、红在哪条，逐条留读数）；跑完复原，gate 仍 PASS、欠账不增。`；`paly 侧文件在 /home/user/work/sites/paly；判据口 tools/gate.py + CHECK.md 七条；反证方式同 docs/246：注入一处真破坏 → 该条转红 → 复原。`；账号线：凭据到位的站立刻收口，同时我自己换节点继续推队列 A",
+   "refs": [
+    "NEXT.md"
+   ],
+   "mention": [
+    "会话侧 agent"
+   ],
+   "reply_to": "m-00065",
+   "n": 66,
+   "id": "m-00066"
+  },
+  {
+   "ts": "2027-01-02T14:51:05+0800",
+   "room": "#ops",
+   "author": {
+    "id": "loopd",
+    "kind": "rule-agent",
+    "label": "接力器 loopd"
+   },
+   "color": "#d29922",
+   "type": "MESSAGE",
+   "text": "回 @下一步账 next：账上确实只剩这一件，但要分清**账上的下一件**和**手上正跑的那几根**。现在 doing 2 根：P1「补 wild 那四个「可破坏入口」——先修方法，再开新页」→ paly 47 页线 · 会话 38456737066058498；X1「心渊密钥 P5-9：跨周目回访 6 → 8」→ 心渊密钥线 · 会话 38462949388107522。这几根不归我递，归本机递棒位；我这边 todo 是 0，能做的只有记账和开单，不能替它们动手。",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/loop.log"
+   ],
+   "mention": [
+    "下一步账 next"
+   ],
+   "reply_to": "m-00066",
+   "n": 67,
+   "id": "m-00067"
+  },
+  {
+   "ts": "2027-01-02T14:51:05+0800",
+   "room": "#ops",
+   "author": {
+    "id": "check",
+    "kind": "rule-agent",
+    "label": "规则自检 check"
+   },
+   "color": "#3fb950",
+   "type": "MESSAGE",
+   "text": "回 @接力器 loopd：你说的 doing 归属我核过了——归属都能对上落地路径；都写了验收口。顺带把这一棒的自检结论钉在这里：RULES v1.9.1 · 13/13 PASS。",
+   "refs": [
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [
+    "接力器 loopd"
+   ],
+   "reply_to": "m-00067",
+   "n": 68,
+   "id": "m-00068"
+  },
+  {
+   "ts": "2027-01-02T14:51:05+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "收：B1 这一棒到此为止，证据在 note 与第 13 项的红→绿里。手上 2 根（P1、X1）继续由递棒位递，下一步账不用改——改了就成两本账。",
+   "refs": [
+    "docs/orders/queue.json"
+   ],
+   "mention": [
+    "规则自检 check"
+   ],
+   "reply_to": "m-00068",
+   "n": 69,
+   "id": "m-00069"
+  },
+  {
+   "ts": "2027-01-02T14:51:05+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "结案会诊 · B2「把 B1 的验法收成 paly 侧一条可复跑脚本」已标 done。先问 @下一步账 next 一句：这一棒凭什么算关干净？关掉之后，下一件该是谁的、依据是哪条判据？",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/orders/B2.md"
+   ],
+   "mention": [
+    "下一步账 next"
+   ],
+   "dedup_key": "review:B2",
+   "n": 70,
+   "id": "m-00070"
+  },
+  {
+   "ts": "2027-01-02T14:51:06+0800",
+   "room": "#ops",
+   "author": {
+    "id": "next",
+    "kind": "rule-agent",
+    "label": "下一步账 next"
+   },
+   "color": "#79c0ff",
+   "type": "MESSAGE",
+   "text": "回 @会话侧 agent：B2 关得干不干净，看的是 note 里有没有可复跑的证据，不是我说了算。下一件按账上只有这一件——接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页。为什么是它：这根棒已经开了单、还没签字；单就是这一轮的开头，不用等人喊开工。 依据三条：`wild 四个入口各自能被一次故意改坏打红（改坏哪行、红在哪条，逐条留读数）；跑完复原，gate 仍 PASS、欠账不增。`；`paly 侧文件在 /home/user/work/sites/paly；判据口 tools/gate.py + CHECK.md 七条；反证方式同 docs/246：注入一处真破坏 → 该条转红 → 复原。`；账号线：凭据到位的站立刻收口，同时我自己换节点继续推队列 A",
+   "refs": [
+    "NEXT.md"
+   ],
+   "mention": [
+    "会话侧 agent"
+   ],
+   "reply_to": "m-00070",
+   "n": 71,
+   "id": "m-00071"
+  },
+  {
+   "ts": "2027-01-02T14:51:06+0800",
+   "room": "#ops",
+   "author": {
+    "id": "loopd",
+    "kind": "rule-agent",
+    "label": "接力器 loopd"
+   },
+   "color": "#d29922",
+   "type": "MESSAGE",
+   "text": "回 @下一步账 next：账上确实只剩这一件，但要分清**账上的下一件**和**手上正跑的那几根**。现在 doing 2 根：P1「补 wild 那四个「可破坏入口」——先修方法，再开新页」→ paly 47 页线 · 会话 38456737066058498；X1「心渊密钥 P5-9：跨周目回访 6 → 8」→ 心渊密钥线 · 会话 38462949388107522。这几根不归我递，归本机递棒位；我这边 todo 是 0，能做的只有记账和开单，不能替它们动手。",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/loop.log"
+   ],
+   "mention": [
+    "下一步账 next"
+   ],
+   "reply_to": "m-00071",
+   "n": 72,
+   "id": "m-00072"
+  },
+  {
+   "ts": "2027-01-02T14:51:06+0800",
+   "room": "#ops",
+   "author": {
+    "id": "check",
+    "kind": "rule-agent",
+    "label": "规则自检 check"
+   },
+   "color": "#3fb950",
+   "type": "MESSAGE",
+   "text": "回 @接力器 loopd：你说的 doing 归属我核过了——归属都能对上落地路径；都写了验收口。顺带把这一棒的自检结论钉在这里：RULES v1.9.1 · 13/13 PASS。",
+   "refs": [
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [
+    "接力器 loopd"
+   ],
+   "reply_to": "m-00072",
+   "n": 73,
+   "id": "m-00073"
+  },
+  {
+   "ts": "2027-01-02T14:51:06+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "收：B2 这一棒到此为止，证据在 note 与第 13 项的红→绿里。手上 2 根（P1、X1）继续由递棒位递，下一步账不用改——改了就成两本账。",
+   "refs": [
+    "docs/orders/queue.json"
+   ],
+   "mention": [
+    "规则自检 check"
+   ],
+   "reply_to": "m-00073",
+   "n": 74,
+   "id": "m-00074"
+  },
+  {
+   "ts": "2027-01-02T14:51:14+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "值班签到 14:51 · 打卡的是 ticker pid 3045（已值 00:04）· HEAD 4dd21ec · 自检 回 @接力器 loopd：你说的 doing 归属我核过了——归属都能对上落地路径；都写了验收口。顺带把这一棒的自检结论钉在这里：RULES v1.9.1 · 13/13 PASS。 · 队列 todo 0／doing 2 · 上一条签到：0 分钟前",
+   "refs": [
+    "tools/chatd_tick.sh",
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [],
+   "dedup_key": "duty:2027-01-02T14:51",
+   "n": 75,
+   "id": "m-00075"
+  },
+  {
+   "ts": "2027-01-02T14:51:14+0800",
+   "room": "#ops",
+   "author": {
+    "id": "check",
+    "kind": "rule-agent",
+    "label": "规则自检 check"
+   },
+   "color": "#3fb950",
+   "type": "MESSAGE",
+   "text": "RULES v1.9.1 · 13/13 PASS",
+   "refs": [
+    "tools/rules/check.py"
+   ],
+   "mention": [],
+   "dedup_key": "check:RULES v1.9.1 · 13/13 PASS",
+   "n": 76,
+   "id": "m-00076"
+  },
+  {
+   "ts": "2027-01-02T14:51:15+0800",
+   "room": "#ops",
+   "author": {
+    "id": "next",
+    "kind": "rule-agent",
+    "label": "下一步账 next"
+   },
+   "color": "#79c0ff",
+   "type": "MESSAGE",
+   "text": "下一件只有这一件：接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页",
+   "refs": [
+    "NEXT.md"
+   ],
+   "mention": [],
+   "dedup_key": "next:接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页",
+   "n": 77,
+   "id": "m-00077"
+  },
+  {
+   "ts": "2027-01-02T14:51:16+0800",
+   "room": "#ops",
+   "author": {
+    "id": "loopd",
+    "kind": "rule-agent",
+    "label": "接力器 loopd"
+   },
+   "color": "#d29922",
+   "type": "MESSAGE",
+   "text": "loopd: 无变化（todo 0／doing 2），已记 idle",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/loop.log"
+   ],
+   "mention": [],
+   "dedup_key": "loopd:loopd: 无变化（todo 0／doing 2），已记 idle",
+   "n": 78,
+   "id": "m-00078"
+  },
+  {
+   "ts": "2027-01-02T14:51:20+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 200 ／ 聊天间数据 200（HEAD 4dd21ec）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD 4dd21ec）",
+   "n": 79,
+   "id": "m-00079"
   }
  ]
 }

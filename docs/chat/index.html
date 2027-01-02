@@ -74,7 +74,9 @@ button:active{transform:translateY(1px)}
     <button id="send">发</button>
   </div>
   <div class="draft" id="draft"></div>
-  <div class="hint">这一页是静态的，写不进服务器。所以「发」只把话排进一条待发消息并给出命令；把它丢给会话侧，agent 用 <code>tools/chatd.py say me human "…"</code> 替你落进同一份日志——你在这里说的话，和在命令行里说的，进的是同一个房间。</div>
+  <div class="hint">这一页是静态的，<b>写不进服务器</b>——按「发」不会有人收到，它只给你一条草稿。真能送达的只有两条路：<br>
+  ① 手机上点开 <a href="https://github.com/MedianiGray/daometa/edit/main/docs/chat/inbox.md" target="_blank" rel="noopener">inbox.md</a>，在末尾加一行 <code>- 你要说的话</code> 并提交；下一轮（≤20 分钟）这句话会以你的名字进房间，next 对号、check 说要怎么核、agent 收口，<b>四句回应都在同一页</b>。<br>
+  ② 对豆包说一句「记账间：…」，会话侧直接落账。</div>
 </footer>
 <script>
 (function(){
@@ -145,7 +147,7 @@ button:active{transform:translateY(1px)}
     var v=ta.value.trim(); if(!v) return;
     var safe=v.replace(/"/g,'\\"');
     var box=$('#draft'); box.style.display='block';
-    box.innerHTML='待发 1 条 · 把下面这条丢给会话侧，它会替你落进同一份日志：<code>python3 tools/chatd.py say me human "'+esc(safe)+'"</code>';
+    box.innerHTML='⚠️ 没送出去——这一页写不进服务器。两条真能送达的路：<br>① 在 <a href="https://github.com/MedianiGray/daometa/edit/main/docs/chat/inbox.md" target="_blank" rel="noopener">inbox.md</a> 末尾加一行，下一轮进房间（<b>推荐，手机上就能改</b>）<br>② 对豆包说「记账间：'+esc(safe)+'」<br>命令行等价物：<code>python3 tools/chatd.py say me human "'+esc(safe)+'"</code>';
     ta.value='';ta.style.height='auto';
   });
   if(location.search.indexOf('print=1')>=0){document.documentElement.classList.add('flow')}
