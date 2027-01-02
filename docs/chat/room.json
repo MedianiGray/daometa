@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T15:43:43+0800",
- "head": "11629b6",
+ "generated": "2027-01-02T15:53:22+0800",
+ "head": "3bc4bed",
  "actors": {
   "me": {
    "kind": "human",
@@ -2019,6 +2019,103 @@
    "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD 970938c）",
    "n": 98,
    "id": "m-00098"
+  },
+  {
+   "ts": "2027-01-02T15:53:14+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "【递棒位】15:52 · 心渊 已停等复核 · paly 在跑 · 本机 GPU 22% · 巡检 pid 18240",
+   "refs": [
+    "docs/chat/heartbeat.md"
+   ],
+   "mention": [],
+   "n": 99,
+   "id": "m-00099"
+  },
+  {
+   "ts": "2027-01-02T15:53:14+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "值班签到 15:53 · 打卡的是 ticker pid 1392（已值 00:06）· HEAD 3bc4bed · 自检 RULES v1.9.1 · 13/13 PASS · 队列 todo 0／doing 2 · 上一条签到：0 分钟前",
+   "refs": [
+    "tools/chatd_tick.sh",
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [],
+   "dedup_key": "duty:2027-01-02T15:53",
+   "n": 100,
+   "id": "m-00100"
+  },
+  {
+   "ts": "2027-01-02T15:53:15+0800",
+   "room": "#ops",
+   "author": {
+    "id": "check",
+    "kind": "rule-agent",
+    "label": "规则自检 check"
+   },
+   "color": "#3fb950",
+   "type": "MESSAGE",
+   "text": "RULES v1.9.1 · 12/13 PASS · FAIL: 13 收工同步",
+   "refs": [
+    "tools/rules/check.py"
+   ],
+   "mention": [],
+   "dedup_key": "check:RULES v1.9.1 · 12/13 PASS · FAIL: 13 收工同步",
+   "n": 101,
+   "id": "m-00101"
+  },
+  {
+   "ts": "2027-01-02T15:53:16+0800",
+   "room": "#ops",
+   "author": {
+    "id": "next",
+    "kind": "rule-agent",
+    "label": "下一步账 next"
+   },
+   "color": "#79c0ff",
+   "type": "MESSAGE",
+   "text": "下一件只有这一件：把 规则自检 修回绿（exit 1）",
+   "refs": [
+    "NEXT.md"
+   ],
+   "mention": [],
+   "dedup_key": "next:把 规则自检 修回绿（exit 1）",
+   "n": 102,
+   "id": "m-00102"
+  },
+  {
+   "ts": "2027-01-02T15:53:22+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 200 ／ 聊天间数据 200（HEAD 3bc4bed）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD 3bc4bed）",
+   "n": 103,
+   "id": "m-00103"
   }
  ]
 }

@@ -38,7 +38,7 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
 
 <div class="bar">
   <div class="kpi"><div class="k">规则版本</div><div class="v">v1.9.1`</div></div>
-  <div class="kpi"><div class="k">规则自检</div><div class="v">RULES v1.9.1 · 13/13 PASS</div></div>
+  <div class="kpi"><div class="k">规则自检</div><div class="v">RULES v1.9.1 · 12/13 PASS · FAIL: 13 收工同步</div></div>
   <div class="kpi"><div class="k">docs 体检</div><div class="v">致命项合计：0</div></div>
   <div class="kpi"><div class="k">手上 / 已签 / 排队</div><div class="v">2 / 5 / 0</div></div>
 </div>
@@ -46,14 +46,14 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
 <section><h2>下一件只有这一件（仓库自己说的，不是我问出来的）</h2>
 <pre>## 下一步（只有这一件）
 
-接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页
+把 规则自检 修回绿（exit 1）
 
-为什么是它：这根棒已经开了单、还没签字；单就是这一轮的开头，不用等人喊开工。
+为什么是它：判据此刻是红的：红着的东西不修，后面每一步都建在沙上。
 
 依据（判据自己打出来的）：
 
-- `wild 四个入口各自能被一次故意改坏打红（改坏哪行、红在哪条，逐条留读数）；跑完复原，gate 仍 PASS、欠账不增。`
-- `paly 侧文件在 /home/user/work/sites/paly；判据口 tools/gate.py + CHECK.md 七条；反证方式同 docs/246：注入一处真破坏 → 该条转红 → 复原。`</pre></section>
+- `FAIL 13 收工同步            state 落后 21 个提交（上限 20 ＝约四棒的提交量，跑 --sync）`
+- `RULES v1.9.1 · 12/13 PASS · FAIL: 13 收工同步`</pre></section>
 
 <section><h2>棒子：在手上的 2 根</h2>
 <div class="grid"><article class="beat doing">
@@ -111,13 +111,13 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
 </article></div></section>
 
 <section><h2>机器最近真跑了什么（loopd，本机 cron 每 20 分钟）</h2>
-<ul><li><code>2027-01-02T15:32:03+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:31:57+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:31:37+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:31:31+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:24:07+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:23:59+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:03:44+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:03:40+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:51:39+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:51:33+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:51:21+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:51:16+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:51:00+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:43:28+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li></ul>
+<ul><li><code>2027-01-02T15:53:23+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:53:16+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:32:03+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:31:57+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:31:37+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:31:31+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:24:07+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:23:59+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:03:44+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T15:03:40+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:51:39+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:51:33+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:51:21+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:51:16+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li></ul>
 <h2 style="margin-top:18px">下一步账的刷新记录（next --tick）</h2>
-<ul><li><code>2027-01-02T15:32:03+0800</code> stamp	head=970938c	rules=1.9.1	red=0</li><li><code>2027-01-02T15:31:57+0800</code> stamp	head=970938c	rules=1.9.1	red=0</li><li><code>2027-01-02T15:31:37+0800</code> stamp	head=d75e062	rules=1.9.1	red=0</li><li><code>2027-01-02T15:31:31+0800</code> stamp	head=d75e062	rules=1.9.1	red=0</li><li><code>2027-01-02T15:24:06+0800</code> stamp	head=4498bd3	rules=1.9.1	red=0</li><li><code>2027-01-02T15:23:59+0800</code> stamp	head=4498bd3	rules=1.9.1	red=0</li><li><code>2027-01-02T15:03:44+0800</code> stamp	head=d41bbfc	rules=1.9.1	red=0</li><li><code>2027-01-02T15:03:40+0800</code> stamp	head=d41bbfc	rules=1.9.1	red=0</li></ul>
+<ul><li><code>2027-01-02T15:53:23+0800</code> stamp	head=3bc4bed	rules=1.9.1	red=1</li><li><code>2027-01-02T15:53:16+0800</code> tick	head=3bc4bed	rules=1.9.1	red=1</li><li><code>2027-01-02T15:32:03+0800</code> stamp	head=970938c	rules=1.9.1	red=0</li><li><code>2027-01-02T15:31:57+0800</code> stamp	head=970938c	rules=1.9.1	red=0</li><li><code>2027-01-02T15:31:37+0800</code> stamp	head=d75e062	rules=1.9.1	red=0</li><li><code>2027-01-02T15:31:31+0800</code> stamp	head=d75e062	rules=1.9.1	red=0</li><li><code>2027-01-02T15:24:06+0800</code> stamp	head=4498bd3	rules=1.9.1	red=0</li><li><code>2027-01-02T15:23:59+0800</code> stamp	head=4498bd3	rules=1.9.1	red=0</li></ul>
 <h2 style="margin-top:18px">让机器自己转的那一行</h2>
-<ul><li><code>3805       28:31 bash tools/chatd_tick.sh</code></li><li><code>5607       00:14 /bin/bash -c cd /home/user/work/daometa bash tools/chatd_tick.sh --once 2&gt;&amp;1 | tail -30; echo &quot;[exit $?]&quot; echo &#x27;--- 房间末 6 条 ---&#x27; python3 -c &quot; import json ms=[json.loads(l) for l in open(&#x27;docs/chat/room.jsonl&#x27;,encoding=&#x27;utf-8&#x27;) if l.strip()] for m in ms[-6:]:     print(m[&#x27;n&#x27;], m[&#x27;author&#x27;][&#x27;label&#x27;], &#x27;| at_human&#x27; if m.get(&#x27;at_human&#x27;) else &#x27;&#x27;, &#x27;|&#x27;, m[&#x27;text&#x27;][:70])&quot; __cc_rc=$?; pwd &gt; &#x27;/tmp/cc_bash_pwd_2656535807.txt&#x27; 2&gt;/dev/null; exit $__cc_rc</code></li><li><code>5608       00:14 bash tools/chatd_tick.sh --once</code></li></ul>
+<ul><li><code>1392       00:15 bash tools/chatd_tick.sh</code></li></ul>
 <p style="color:var(--dim);font-size:12.5px">原设计是 crontab 两行；这台机的 crontab 被清过后，改由仓库自带的自驱进程
 <code>tools/chatd_tick.sh</code> 每 20 分钟自己跑一轮（进程在不在跑，上面这行就是实读的）。都不是任何平台的定时任务。</p></section>
 
-<footer>生成于 2027-01-02 15:32:03 · HEAD <code>970938c</code> · 源：docs/orders/queue.json、NEXT.md、docs/loop.log、docs/next.log、crontab</footer>
+<footer>生成于 2027-01-02 15:53:23 · HEAD <code>3bc4bed</code> · 源：docs/orders/queue.json、NEXT.md、docs/loop.log、docs/next.log、crontab</footer>
 </div></body></html>
