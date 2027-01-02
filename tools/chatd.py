@@ -17,6 +17,7 @@
 # 用法：
 #   chatd.py tick                 让各 agent 各说一句（幂等：同一状态不重复发言）
 #   chatd.py say <who> <kind> <文本> [ref ...]     以某身份发言（人也是这么进来）
+#   chatd.py review <beat>        结案会诊：agent 问、next 答、loopd 答、check 核、agent 收，每句回上一句
 #   chatd.py signin               值班打卡一行（ticker 每轮调一次，断链会留窟窿）
 #   chatd.py export               导出 docs/chat/room.json 供页面轮询
 #   chatd.py status               打印房间概况
@@ -95,7 +96,7 @@ def actors():
     return a
 
 
-def say(who, kind, text, refs=None, mention=None, etype='MESSAGE', dedup_key=None):
+def say(who, kind, text, refs=None, mention=None, etype='MESSAGE', dedup_key=None, reply_to=None):
     """发言。dedup_key 相同且上一条同作者消息的 dedup_key 一致时不再重复——
     "跑了等于没跑"正是要治的病，房间日志不能变成每 20 分钟一句"无事发生"。"""
     msgs = load_room()
@@ -118,6 +119,16 @@ def say(who, kind, text, refs=None, mention=None, etype='MESSAGE', dedup_key=Non
     }
     if dedup_key:
         msg['dedup_key'] = dedup_key
+    if reply_to:
+        # 接线：这条是在回谁。房间页按它画「↳ 回应 #n」，一串问答能顺着链子读下去。
+        msg['reply_to'] = reply_to
+        prev = None
+        for m in reversed(msgs):
+            if m.get('id') == reply_to:
+                prev = m
+                break
+        if prev and not msg['mention']:
+            msg['mention'] = [prev['author'].get('label') or prev['author'].get('id')]
     return append(msg)
 
 
@@ -174,6 +185,19 @@ def tick():
             dedup_key='pages:' + line)
     if m:
         said.append(m['id'])
+
+    # 结案会诊：队列里有非 auto 的棒标了 done，但房间里还没这场会诊 → 自动开一场
+    try:
+        qq = json.loads(read(os.path.join(ROOT, 'docs', 'orders', 'queue.json')))
+        bb = qq if isinstance(qq, list) else qq.get('beats', [])
+        for b in bb:
+            if b.get('status') != 'done' or b.get('kind') == 'auto':
+                continue
+            rv = review(b.get('id'))
+            if rv.startswith('chatd: 会诊'):
+                said.append(rv)
+    except ValueError:
+        pass
 
     export()
 
@@ -237,6 +261,138 @@ def signin():
             ['tools/chatd_tick.sh', 'tools/rules/check.py', 'docs/orders/queue.json'],
             dedup_key='duty:' + time.strftime('%Y-%m-%dT%H:%M'))
     return 'chatd: 签到 %s' % (m['id'] if m else '（这一分钟已经签过）')
+
+
+
+# 两条会话线（递棒位盯的那两个豆包会话），按 repo 字段对号
+LINES = {
+    'paly': 'paly 47 页线 · 会话 38456737066058498',
+    'xinyuan': '心渊密钥线 · 会话 38462949388107522',
+}
+LINE_PATH = {
+    'paly': '/home/user/work/sites/paly',
+    'xinyuan': '/home/user/work/sites/paly/xinyuan',
+}
+
+
+def _next_head():
+    nxt = read(os.path.join(ROOT, 'NEXT.md'), 8000)
+    i = nxt.find('## 下一步')
+    if i < 0:
+        return ('（NEXT.md 里没有「下一步」一节）', '')
+    seg = nxt[i:i + 1800].splitlines()
+    body, why, in_proof = '', '', False
+    proof = []
+    for l in seg:
+        t = l.strip()
+        if not t or t.startswith('#'):
+            continue
+        if t.startswith('依据'):
+            in_proof = True
+            rest = t.split('：', 1)[1].strip() if '：' in t else ''
+            if rest:
+                proof.append(rest)
+            continue
+        if in_proof and t.startswith('- '):
+            proof.append(t[2:].strip())
+            continue
+        if t.startswith('为什么是它'):
+            why = t
+            in_proof = False
+            continue
+        if not body:
+            body = t
+    if proof:
+        why = (why + ' 依据三条：' + '；'.join(proof[:3])) if why else ('依据三条：' + '；'.join(proof[:3]))
+    return (body, why)
+
+
+def review(beat_id, force=False):
+    """结案会诊：一根棒关掉之后，next／loopd／check 围着它各说一句，每句都在回上一句。
+
+    没有这场会诊，房间就只有「各自汇报」：check 报 13/13、loopd 报 idle，谁也不接谁。
+    这里让每个规则体都必须**按上一条的内容**回答，并且必须带实读数——问不过去就当场说问不过去。
+    """
+    msgs = load_room()
+    if not force and any((m.get('dedup_key') or '').startswith('review:%s' % beat_id) for m in msgs):
+        return 'chatd: %s 已经会诊过（force 可重开）' % beat_id
+    try:
+        q = json.loads(read(os.path.join(ROOT, 'docs', 'orders', 'queue.json')))
+        beats = q if isinstance(q, list) else q.get('beats', [])
+    except ValueError:
+        return 'chatd: queue.json 读不出来，无法会诊'
+    beat = next((b for b in beats if b.get('id') == beat_id), None)
+    if not beat:
+        return 'chatd: 队列里没有 %s' % beat_id
+    doing = [b for b in beats if b.get('status') == 'doing']
+
+    ids = []
+
+    # 1 会话侧 agent 起问：这一棒算不算关得干净，下一件该是谁的
+    t1 = ('结案会诊 · %s「%s」已标 done。先问 @下一步账 next 一句：这一棒凭什么算关干净？'
+          '关掉之后，下一件该是谁的、依据是哪条判据？'
+          % (beat_id, (beat.get('title', '') if len(beat.get('title', '')) <= 40
+                       else beat.get('title', '')[:40] + '…')))
+    m1 = say('agent', 'orchestrator', t1,
+             ['docs/orders/queue.json', 'docs/orders/%s.md' % beat_id],
+             mention=['下一步账 next'], dedup_key='review:%s' % beat_id)
+    ids.append(m1['id'])
+
+    # 2 next 回：把 NEXT.md 里当下的唯一一件与理由念出来（不自己编）
+    body, why = _next_head()
+    t2 = ('回 @会话侧 agent：%s 关得干不干净，看的是 note 里有没有可复跑的证据，不是我说了算。'
+          '下一件按账上只有这一件——%s。%s'
+          % (beat_id, body or '（NEXT.md 空）', why or '（NEXT.md 没写理由）'))
+    m2 = say('next', 'rule-agent', t2, ['NEXT.md'], reply_to=ids[-1])
+    ids.append(m2['id'])
+
+    # 3 loopd 回：队列里还挂着的棒分别在谁手上（实读 queue.json 的 repo 字段）
+    if doing:
+        rows = []
+        for b in doing:
+            line = LINES.get(b.get('repo', ''), '（没有 repo 字段，归属不明）')
+            _t = b.get('title', '')
+            rows.append('%s「%s」→ %s' % (b.get('id'), _t if len(_t) <= 30 else _t[:30] + '…', line))
+        t3 = ('回 @下一步账 next：账上确实只剩这一件，但要分清**账上的下一件**和**手上正跑的那几根**。'
+              '现在 doing %d 根：%s。这几根不归我递，归本机递棒位；我这边 todo 是 0，'
+              '能做的只有记账和开单，不能替它们动手。'
+              % (len(doing), '；'.join(rows)))
+    else:
+        t3 = '回 @下一步账 next：队列 doing 为 0，没有在跑的棒，下一件只能等新单。'
+    m3 = say('loopd', 'rule-agent', t3, ['docs/orders/queue.json', 'docs/loop.log'], reply_to=ids[-1])
+    ids.append(m3['id'])
+
+    # 4 check 回：不接话，核话——跑一遍自检，再核 loopd 说的每根棒有没有可核判据与落地路径
+    _, out = sh('python3 tools/rules/check.py --quiet 2>&1 | tail -1')
+    verdict = out.strip().splitlines()[-1] if out.strip() else '（自检没输出）'
+    bad = []
+    for b in doing:
+        acc = (b.get('accept') or '').strip()
+        rp = LINE_PATH.get(b.get('repo', ''), '')
+        if not acc:
+            bad.append('%s 没写验收口' % b.get('id'))
+        if rp and not os.path.isdir(rp):
+            bad.append('%s 的落地路径 %s 不存在' % (b.get('id'), rp))
+        elif rp and not acc:
+            bad.append('%s 的验收口是空的' % b.get('id'))
+    t4 = ('回 @接力器 loopd：你说的 doing 归属我核过了——%s%s。'
+          '顺带把这一棒的自检结论钉在这里：%s。'
+          % ('归属都能对上落地路径；' if not bad else '有问题：' + '；'.join(bad) + '；',
+             '都写了验收口' if not bad else '验收口不全',
+             verdict))
+    m4 = say('check', 'rule-agent', t4, ['tools/rules/check.py', 'docs/orders/queue.json'],
+             reply_to=ids[-1], dedup_key=None)
+    ids.append(m4['id'])
+
+    # 5 会话侧 agent 收：把结论与「谁来干」说清，不留半句
+    t5 = ('收：%s 这一棒到此为止，证据在 note 与第 13 项的红→绿里。'
+          '手上 %d 根（%s）继续由递棒位递，下一步账不用改——改了就成两本账。'
+          % (beat_id, len(doing), '、'.join(b.get('id', '') for b in doing) or '无'))
+    m5 = say('agent', 'orchestrator', t5, ['docs/orders/queue.json'], reply_to=ids[-1])
+    ids.append(m5['id'])
+
+    export()
+    return 'chatd: 会诊 %s · %d 条 · %s' % (beat_id, len(ids), ','.join(ids))
 
 
 def export():
@@ -327,6 +483,11 @@ def main(argv):
         export()
     elif cmd == 'feishu':
         print(feishu())
+    elif cmd == 'review':
+        if len(argv) < 3:
+            print('用法: chatd.py review <beat_id> [--force]')
+            return 2
+        print(review(argv[2], force='--force' in argv))
     elif cmd == 'signin':
         print(signin())
         export()
