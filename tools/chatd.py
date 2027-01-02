@@ -27,6 +27,7 @@ import hashlib
 import re
 import html
 import json
+import shlex
 import os
 import subprocess
 import sys
@@ -238,12 +239,18 @@ def hb_watch():
     gap = (datetime.now() - datetime.strptime(last['ts'][:19], '%Y-%m-%dT%H:%M:%S')).total_seconds() / 60
     if gap < 30:
         return None
-    return say('duty', 'service',
-               '【递棒位】已静默 %d 分钟（最后一条心跳 %s）。这台笔记本没有带外通道，'
-               '本机可能卡死／断网／被关机——要确认只能到机器前看。'
-               % (int(gap), last['ts'][11:16]),
-               ['docs/chat/heartbeat.md'],
-               dedup_key='hb-silent:' + time.strftime('%Y-%m-%dT%H'), at_human=True)
+    msg = say('duty', 'service',
+              '【递棒位】已静默 %d 分钟（最后一条心跳 %s）。这台笔记本没有带外通道，'
+              '本机可能卡死／断网／被关机——要确认只能到机器前看。'
+              % (int(gap), last['ts'][11:16]),
+              ['docs/chat/heartbeat.md'],
+              dedup_key='hb-silent:' + time.strftime('%Y-%m-%dT%H'), at_human=True)
+    if msg:
+        calendar_ping('接力台：本机静默 %d 分钟' % int(gap),
+                      '本机心跳断了 %d 分钟（最后一条 %s）。这台笔记本没有带外通道，'
+                      '只能到机器前看；房间：https://medianigray.github.io/daometa/chat/'
+                      % (int(gap), last['ts'][11:16]), in_min=6)
+    return msg
 
 
 def signin():
@@ -653,6 +660,38 @@ SYNC = os.path.join(CHAT, 'feishu-sync.json')
 FEISHU_CHAT = os.environ.get('CHATD_FEISHU_CHAT', 'oc_7c513fff2dcb2e63eea858465b67e6ec')
 
 
+def calendar_ping(title, desc, in_min=6):
+    """用「日历提醒」叫到人——这是本 build 唯一一条真会弹到手机的通道。
+
+    为什么不用群消息：推送全以用户本人身份发出（`--as bot` 被禁），群里 100% 是"自己发的消息"，
+    平台不会为本人发给本人的消息做通知，@ 自己也不提醒。实测回读 sender 全是 `ou_550edff…`。
+    日历不一样：日程提醒是系统级提醒，不区分"谁建的"。
+
+    做法：建一条 in_min 分钟后开始、默认提前 5 分钟提醒的短日程——
+    提醒时刻 = 现在 + (in_min-5) 分钟，in_min=6 就是"约一分钟后弹"。
+    """
+    now = time.time()
+    st = time.strftime('%Y-%m-%dT%H:%M:00', time.localtime(now + in_min * 60)) + '+08:00'
+    en = time.strftime('%Y-%m-%dT%H:%M:00', time.localtime(now + (in_min + 4) * 60)) + '+08:00'
+    cmd = ('lark-cli calendar +create --summary %s --start %s --end %s --description %s --format json'
+           % (shlex.quote(title), st, en, shlex.quote(desc)))
+    rc, out = sh(cmd, timeout=120)
+    if rc != 0:
+        return 'calendar_ping 失败：%s' % (out.strip()[:120])
+    try:
+        d = json.loads(out[out.find('{'):out.rfind('}') + 1])
+    except ValueError:
+        return 'calendar_ping 返回看不懂：%s' % out.strip()[:120]
+    # 返回结构在不同 build 上不同（data.event 或 data.event_id 或 data[0]），按出现即取。
+    ev = (d.get('data') or {})
+    ev = ev.get('event') or ev
+    eid = ev.get('event_id') if isinstance(ev, dict) else None
+    if not eid:
+        eid = re.findall(r'"event_id"\s*:\s*"([^"]+)"', json.dumps(d))
+        eid = eid[0] if eid else '?'
+    return 'calendar_ping: 已建 %s（提醒 %s）' % (eid, st)
+
+
 def feishu():
     """把新消息推进飞书群——用户已经在用的真通道，不再让他多开一个页面。
 
@@ -812,6 +851,12 @@ def main(argv):
             print('用法: chatd.py review <beat_id> [--force]')
             return 2
         print(review(argv[2], force='--force' in argv))
+    elif cmd == 'ping':
+        # 手动叫一次人：建一条约一分钟后弹提醒的日程。用来验通道 / 用来叫人。
+        if len(argv) < 3:
+            print('用法: chatd.py ping <要说的那句话>')
+            return 2
+        print(calendar_ping('接力台：' + argv[2][:20], argv[2], in_min=6))
     elif cmd == 'signin':
         print(signin())
         export()
