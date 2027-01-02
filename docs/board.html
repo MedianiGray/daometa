@@ -46,14 +46,14 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
 <section><h2>下一件只有这一件（仓库自己说的，不是我问出来的）</h2>
 <pre>## 下一步（只有这一件）
 
-接着干手上的 B3：下一步账接进收工流程（progress L0 的卡点）
+接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页
 
 为什么是它：这根棒已经开了单、还没签字；单就是这一轮的开头，不用等人喊开工。
 
 依据（判据自己打出来的）：
 
-- `progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。`
-- `tools/progress/progress.py --sync/--show/--verify；docs/250 第三节。`</pre></section>
+- `wild 四个入口各自能被一次故意改坏打红（改坏哪行、红在哪条，逐条留读数）；跑完复原，gate 仍 PASS、欠账不增。`
+- `paly 侧文件在 /home/user/work/sites/paly；判据口 tools/gate.py + CHECK.md 七条；反证方式同 docs/246：注入一处真破坏 → 该条转红 → 复原。`</pre></section>
 
 <section><h2>棒子：在手上的 2 根</h2>
 <div class="grid"><article class="beat doing">
@@ -93,7 +93,7 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
   <h3>下一步账接进收工流程（progress L0 的卡点）</h3>
   <p class="why"><b>为什么有这一棒</b>state.json 里这条卡点写着「还没接进日常收工流程，现在是手动 --sync；断链不会自己变红」。第 12 项只盯 NEXT.md，不盯 progress 的三段是否过期。</p>
   <p class="acc"><b>验收口</b>progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。</p>
-  <p class="sig"><b>签字</b>关棒证据：check.py 新增第 13 项「收工同步」（state↔NEXT 同日、state HEAD 落后≤3、state.next 非占位）；progress.py --sync 末尾自动跑 next --tick（--no-next 可跳），两边同一个 HEAD。红→绿实测：14:31 第 13 项报 FAIL「state 落后 56 提交」→ --sync → 13/13 PASS（HEAD ace1dc4）。rules/INDEX.md 补第七之二节，镜像重生 mirror.lock sha 1328d63362502388。</p>
+  <p class="sig"><b>签字</b>关棒证据：check.py 新增第 13 项「收工同步」（state↔NEXT 同日、state HEAD 落后≤3、state.next 非占位）；progress.py --sync 末尾自动跑 next --tick（--no-next 可跳），两边同一个 HEAD。红→绿实测：14:31 第 13 项报 FAIL「state 落后 56 提交」→ --sync → 13/13 PASS（HEAD ace1dc4）。rules/INDEX.md 补第七之二节，镜像重生 mirror.lock sha 1328d63362502388。 负向实测：把 state 伪装成 2026-12-31/964d7f5 → 第 13 项一次报三条（2 天未同步、落后 60 提交、两边差 2 天）→ 还原即 13/13。阈值定 20（约四棒提交量），避免把正常提交误判成断链。</p>
 </article><article class="beat done">
   <header><span class="id">A1</span><span class="badge">已签字</span>
   <span class="kind">auto · daometa</span></header>
@@ -111,13 +111,13 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
 </article></div></section>
 
 <section><h2>机器最近真跑了什么（loopd，本机 cron 每 20 分钟）</h2>
-<ul><li><code>2027-01-02T14:34:12+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:33:50+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T14:33:45+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T11:45:58+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T11:45:44+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T07:20:03+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T07:20:01+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T07:00:02+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T07:00:01+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T06:40:03+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T06:40:02+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li></ul>
+<ul><li><code>2027-01-02T14:42:37+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:34:12+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:33:50+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T14:33:45+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T11:45:58+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T11:45:44+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T07:20:03+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T07:20:01+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T07:00:02+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T07:00:01+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T06:40:03+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li></ul>
 <h2 style="margin-top:18px">下一步账的刷新记录（next --tick）</h2>
-<ul><li><code>2027-01-02T14:33:50+0800</code> stamp	head=ace1dc4	rules=1.9.1	red=0</li><li><code>2027-01-02T14:33:45+0800</code> stamp	head=ace1dc4	rules=1.9.1	red=0</li><li><code>2027-01-02T14:33:14+0800</code> stamp	head=ace1dc4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:46:03+0800</code> stamp	head=749a0e4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:45:58+0800</code> stamp	head=749a0e4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:45:44+0800</code> stamp	head=749a0e4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:45:17+0800</code> stamp	head=bd741db	rules=1.9.1	red=0</li><li><code>next: 实质内容没变，不重写（头里的 HEAD 保持原样，check 第 12 项照旧核）</code> </li></ul>
+<ul><li><code>2027-01-02T14:42:13+0800</code> tick	head=19333f7	rules=1.9.1	red=0</li><li><code>2027-01-02T14:33:50+0800</code> stamp	head=ace1dc4	rules=1.9.1	red=0</li><li><code>2027-01-02T14:33:45+0800</code> stamp	head=ace1dc4	rules=1.9.1	red=0</li><li><code>2027-01-02T14:33:14+0800</code> stamp	head=ace1dc4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:46:03+0800</code> stamp	head=749a0e4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:45:58+0800</code> stamp	head=749a0e4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:45:44+0800</code> stamp	head=749a0e4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:45:17+0800</code> stamp	head=bd741db	rules=1.9.1	red=0</li></ul>
 <h2 style="margin-top:18px">让机器自己转的那一行</h2>
-<ul><li><code>1126       07:55 bash tools/chatd_tick.sh</code></li></ul>
+<ul><li><code>1126       08:55 bash tools/chatd_tick.sh</code></li></ul>
 <p style="color:var(--dim);font-size:12.5px">原设计是 crontab 两行；这台机的 crontab 被清过后，改由仓库自带的自驱进程
 <code>tools/chatd_tick.sh</code> 每 20 分钟自己跑一轮（进程在不在跑，上面这行就是实读的）。都不是任何平台的定时任务。</p></section>
 
-<footer>生成于 2027-01-02 14:41:38 · HEAD <code>895e830</code> · 源：docs/orders/queue.json、NEXT.md、docs/loop.log、docs/next.log、crontab</footer>
+<footer>生成于 2027-01-02 14:42:37 · HEAD <code>b3b435e</code> · 源：docs/orders/queue.json、NEXT.md、docs/loop.log、docs/next.log、crontab</footer>
 </div></body></html>

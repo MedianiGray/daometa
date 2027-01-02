@@ -16,7 +16,7 @@
   10 SCRIPTS.md A 级脚本：路径存在且头 8 行挂当前规则版本
   11 跨仓镜像 RULES_MIRROR.md：版本一致、每册 sha256-16 与源一致（落后即 FAIL）
   12 下一步账 NEXT.md：头部 HEAD 落后 ≤3、规则版号一致、正文不是空壳
-  13 收工同步 progress state.json ↔ NEXT.md：两边同一天、落后 ≤3、next 不是占位（B3 的卡点）
+  13 收工同步 progress state.json ↔ NEXT.md：两边同一天、state 落后 ≤20、next 不是占位（B3 的卡点）
 
 用法：
   python3 tools/rules/check.py            # 在 daometa 仓根跑
@@ -412,8 +412,10 @@ def main():
                 why13.append('state 记的 HEAD %s 在本仓库里不存在（换机器/重写历史后没重跑 --sync）' % phead)
             else:
                 rc_c, oc = _sh(['git', '-C', root, 'rev-list', '--count', '%s..HEAD' % phead])
-                if rc_c == 0 and oc.strip().isdigit() and int(oc.strip()) > 3:
-                    why13.append('state 落后 %d 个提交（上限 3，跑 --sync）' % int(oc.strip()))
+                # 阈值 20：state 是"一棒收工"才刷的（不是每提交一刷），一棒里连提五六个提交属正常；
+                # 之前定 3 是把正常提交误判成断链。真断链是"一天没同步"，那种会几十个提交。
+                if rc_c == 0 and oc.strip().isdigit() and int(oc.strip()) > 20:
+                    why13.append('state 落后 %d 个提交（上限 20 ＝约四棒的提交量，跑 --sync）' % int(oc.strip()))
         if not ntitle.strip() or ntitle.strip() in ('（待填）', '待填'):
             why13.append('state.next 还是占位——收工只同步状态，不会替你想下一件')
         nf13 = os.path.join(root, 'NEXT.md')
@@ -433,8 +435,14 @@ def main():
         if why13:
             chk('13 收工同步', False, '；'.join(why13))
         else:
+            behind13 = ''
+            try:
+                _, _oc = _sh(['git', '-C', root, 'rev-list', '--count', '%s..HEAD' % phead])
+                behind13 = ' · 落后 %s 提交' % _oc.strip() if _oc.strip().isdigit() else ''
+            except Exception:
+                pass
             chk('13 收工同步', True,
-                'state %s · HEAD %s · 与 NEXT 同日（%s）· next 有实质内容' % (upd, phead or '?', gen))
+                'state %s · HEAD %s%s · 与 NEXT 同日（%s）· next 有实质内容' % (upd, phead or '?', behind13, gen))
 
     fail = [r for r in rows if r[1] == 'FAIL']
     skip = [r for r in rows if r[1] == 'SKIP']

@@ -119,7 +119,7 @@ python3 tools/rules/gate.py --allow-skip       # 临时排障才用，写账前�
 | 谁 | 做什么 | 被谁核 |
 |---|---|---|
 | `progress.py --sync` | 收工时一并跑 `next.py --tick`，把 NEXT 刷到同一个 HEAD；要跳过写 `--no-next` | 第 13 项 |
-| `check.py` 第 13 项 | state 与 NEXT **同一天**、state HEAD 落后 ≤3 提交、`state.next.title` 不是占位——任一不满足即 FAIL | 收工时自动红 |
+| `check.py` 第 13 项 | state 与 NEXT **同一天**、state HEAD 落后 ≤20 提交（约四棒的量——state 是一棒收工才刷，不是每提交一刷）、`state.next.title` 不是占位——任一不满足即 FAIL | 收工时自动红 |
 | `docs/orders/queue.json` B3 | 卡点原话「断链不会自己变红」；本项就是让它变红 | — |
 
 **为什么不是「记得两边都刷」**：记得是人的事，会忘；这一项把「同时新」变成机器可核的一条。

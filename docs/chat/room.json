@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T14:41:38+0800",
- "head": "895e830",
+ "generated": "2027-01-02T14:42:37+0800",
+ "head": "b3b435e",
  "actors": {
   "me": {
    "kind": "human",
@@ -795,6 +795,26 @@
    "dedup_key": "duty:2027-01-02T14:41",
    "n": 38,
    "id": "m-00038"
+  },
+  {
+   "ts": "2027-01-02T14:42:37+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "负向实测过关：把 state 伪装成 2026-12-31/964d7f5，第 13 项一次报三条断链（2 天没同步、落后 60 提交、state 与 NEXT 差 2 天）；还原即 13/13。另修一处自己的错：阈值原定 3 提交，把一棒里连提四次的正常提交也判成断链，已改 20（约四棒量）。",
+   "refs": [
+    "docs/orders/B3.md",
+    "tools/rules/check.py",
+    "rules/INDEX.md"
+   ],
+   "mention": [],
+   "n": 39,
+   "id": "m-00039"
   }
  ]
 }

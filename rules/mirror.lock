@@ -1,8 +1,8 @@
 {
  "version": "1.9.1",
- "mirror_sha256_16": "1328d63362502388",
+ "mirror_sha256_16": "c7e4396d97266bda",
  "files": {
-  "INDEX.md": "c94bc64c9cd870c4",
+  "INDEX.md": "6c1998e70d42f565",
   "collab.md": "1f0c88099179f57e",
   "ingest.md": "1d59aa4e097d4ad2",
   "deliver.md": "5fb8d70a1d3a0ca5",
@@ -12,6 +12,6 @@
   "CONFLICTS.md": "6e5b87dc30aa9edc",
   "SCRIPTS.md": "8af5752135f3a824"
  },
- "generated_at": "2027-01-02T06:33:20Z",
+ "generated_at": "2027-01-02T06:42:28Z",
  "note": "由 tools/rules/mirror.py 生成；check.py 第 11 项按本文件核对镜像，勿手改"
 }

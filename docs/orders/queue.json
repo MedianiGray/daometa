@@ -33,7 +33,7 @@
    "accept": "progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。",
    "context": "tools/progress/progress.py --sync/--show/--verify；docs/250 第三节。",
    "repo": "daometa",
-   "note": "关棒证据：check.py 新增第 13 项「收工同步」（state↔NEXT 同日、state HEAD 落后≤3、state.next 非占位）；progress.py --sync 末尾自动跑 next --tick（--no-next 可跳），两边同一个 HEAD。红→绿实测：14:31 第 13 项报 FAIL「state 落后 56 提交」→ --sync → 13/13 PASS（HEAD ace1dc4）。rules/INDEX.md 补第七之二节，镜像重生 mirror.lock sha 1328d63362502388。",
+   "note": "关棒证据：check.py 新增第 13 项「收工同步」（state↔NEXT 同日、state HEAD 落后≤3、state.next 非占位）；progress.py --sync 末尾自动跑 next --tick（--no-next 可跳），两边同一个 HEAD。红→绿实测：14:31 第 13 项报 FAIL「state 落后 56 提交」→ --sync → 13/13 PASS（HEAD ace1dc4）。rules/INDEX.md 补第七之二节，镜像重生 mirror.lock sha 1328d63362502388。 负向实测：把 state 伪装成 2026-12-31/964d7f5 → 第 13 项一次报三条（2 天未同步、落后 60 提交、两边差 2 天）→ 还原即 13/13。阈值定 20（约四棒提交量），避免把正常提交误判成断链。",
    "closed": "2027-01-02 14:34"
   },
   {
