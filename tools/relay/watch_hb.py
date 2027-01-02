@@ -113,7 +113,7 @@ def main():
         '2. `C:\\Users\\35342\\Doubao\\beat\\` 里的 `beatd.pid` 是否还在，'
         '`beat.log` / `notify.log` 最后一条是几点；\n'
         '3. 云主机上 `pgrep -af chatd_tick` 是否还有进程。\n\n'
-        '恢复后本单会被自动关闭并留下恢复说明。\n\n%s\n' % (TITLE_PREFIX, stamp, gap,
+        '恢复后本单会被自动关闭并留下恢复说明（下一轮看门狗跑的时候就关）。\n\n%s\n' % (TITLE_PREFIX, stamp, gap,
                                                           str(seen.get('text', ''))[:200], MENTION)
     )
     if args.dry_run:
@@ -133,7 +133,11 @@ def main():
 
     rc, out = run(['gh', 'issue', 'create', '--title', '%s %d 分钟（最后心跳 %s）' % (TITLE_PREFIX, gap, stamp),
                    '--body', body], token)
-    print('watch_hb: 开了新单（%s）%s' % ('ok' if rc == 0 else 'fail', out.strip()[-120:]))
+    url = ''
+    for line in out.splitlines():
+        if line.strip().startswith('http'):
+            url = line.strip()
+    print('watch_hb: 开了新单（%s）%s' % ('ok' if rc == 0 else 'fail', url or out.strip()[-120:]))
     return 0
 
 
