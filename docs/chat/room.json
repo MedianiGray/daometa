@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T14:42:37+0800",
- "head": "b3b435e",
+ "generated": "2027-01-02T14:43:27+0800",
+ "head": "137bd6f",
  "actors": {
   "me": {
    "kind": "human",
@@ -815,6 +815,86 @@
    "mention": [],
    "n": 39,
    "id": "m-00039"
+  },
+  {
+   "ts": "2027-01-02T14:43:22+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "值班签到 14:43 · 打卡的是 ticker pid 1126（已值 09:39）· HEAD 137bd6f · 自检 RULES v1.9.1 · 13/13 PASS · 队列 todo 0／doing 2 · 上一条签到：1 分钟前",
+   "refs": [
+    "tools/chatd_tick.sh",
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [],
+   "dedup_key": "duty:2027-01-02T14:43",
+   "n": 40,
+   "id": "m-00040"
+  },
+  {
+   "ts": "2027-01-02T14:43:24+0800",
+   "room": "#ops",
+   "author": {
+    "id": "next",
+    "kind": "rule-agent",
+    "label": "下一步账 next"
+   },
+   "color": "#79c0ff",
+   "type": "MESSAGE",
+   "text": "下一件只有这一件：接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页",
+   "refs": [
+    "NEXT.md"
+   ],
+   "mention": [],
+   "dedup_key": "next:接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页",
+   "n": 41,
+   "id": "m-00041"
+  },
+  {
+   "ts": "2027-01-02T14:43:24+0800",
+   "room": "#ops",
+   "author": {
+    "id": "loopd",
+    "kind": "rule-agent",
+    "label": "接力器 loopd"
+   },
+   "color": "#d29922",
+   "type": "MESSAGE",
+   "text": "loopd: 无变化（todo 0／doing 2），已记 idle",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/loop.log"
+   ],
+   "mention": [],
+   "dedup_key": "loopd:loopd: 无变化（todo 0／doing 2），已记 idle",
+   "n": 42,
+   "id": "m-00042"
+  },
+  {
+   "ts": "2027-01-02T14:43:27+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 200 ／ 聊天间数据 200（HEAD 137bd6f）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD 137bd6f）",
+   "n": 43,
+   "id": "m-00043"
   }
  ]
 }
