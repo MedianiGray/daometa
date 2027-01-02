@@ -22,12 +22,17 @@ while true; do
   # 先拉：人在 GitHub 网页上改的 docs/chat/inbox.md 靠这一步才落到本地，收件箱才读得到。
   # --autostash：每轮自己也在改 room.jsonl，不带它 pull 会一直报「有未暂存改动」直接失败
   git pull -q --rebase --autostash origin HEAD:main >>"$LOG" 2>&1 || echo "[$(date +%Y-%m-%dT%H:%M:%S%z)] pull failed" >>"$LOG"
+  # 反向收：群里人说的话 → 房间（这一步在人说话那条链上，必须在 tick 之前，
+  # 否则人说完要等下一轮才被看见）。CLI 代发带「由豆包工作发送」后缀，会被自己剔掉，不会自激。
+  "$PY" tools/chatd.py feishu-pull >>"$LOG" 2>&1 || true
   "$PY" tools/chatd.py signin >>"$LOG" 2>&1
   "$PY" tools/chatd.py tick   >>"$LOG" 2>&1
   "$PY" tools/chatd.py export >>"$LOG" 2>&1
   "$PY" tools/next/next.py --tick >>"$LOG" 2>&1
   "$PY" tools/loopd.py --once >>"$LOG" 2>&1 || true
   "$PY" tools/rules/board.py  >/dev/null 2>&1 || true
+  # 推回群里：新进房间的话和它的回应，手机上就能看见，不用去翻网页。
+  "$PY" tools/chatd.py feishu >>"$LOG" 2>&1 || true
 
   if ! git diff --quiet -- docs NEXT.md; then
     git add -A docs NEXT.md >/dev/null 2>&1

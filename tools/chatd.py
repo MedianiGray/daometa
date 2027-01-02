@@ -24,6 +24,7 @@
 #   chatd.py export               导出 docs/chat/room.json 供页面轮询
 #   chatd.py status               打印房间概况
 import hashlib
+import re
 import html
 import json
 import os
@@ -661,6 +662,60 @@ def feishu():
     return 'feishu: 推到群 %d 条，失败 %d 条（last=%d）' % (ok, fail, last)
 
 
+FPULL = os.path.join(CHAT, 'feishu-pull.json')
+OURS = re.compile(r'^\*\*#\d+ ')   # 我们自己推出去的那批（同一身份发出，只能靠正文样式认）
+
+
+def feishu_pull():
+    """反向收：把群里人说的话收回房间，并让规则体当场接。
+
+    为什么是飞书而不是只在仓库里改 md：仓库是人给的写权限，飞书是人在用的手机通道——
+    手指在哪儿说话就在哪儿，不用打开编辑器、不用记得路径。
+    边界写明白：本 build 的推送也以「用户本人」身份发出，所以只能按正文形态把自家消息剔掉
+    （`**#n 名字** · 时间` 开头），不是真的多账号。
+    """
+    st = {}
+    try:
+        st = json.loads(read(FPULL) or '{}') or {}
+    except ValueError:
+        pass
+    seen_ids = set(st.get('ids', []))
+    rc, out = sh('lark-cli im +chat-messages-list --chat-id %s --order desc --page-size 30 --format json'
+                 % FEISHU_CHAT)
+    raw = out[out.find('{'):out.rfind('}') + 1] if '{' in out and '}' in out else ''
+    if not raw:
+        return 'feishu-pull: 读不到消息（%s）' % out.strip().splitlines()[-1][:80]
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return 'feishu-pull: 返回不是 JSON，前 80 字：%s' % raw[:80]
+    msgs = ((data.get('data') or {}).get('messages')) or []
+    got = []
+    for m in reversed(msgs):           # 接口给的是新→旧，翻过来按时间顺序收
+        mid = m.get('message_id') or ''
+        if not mid or mid in seen_ids:
+            continue
+        text = (m.get('content') or '').strip()
+        seen_ids.add(mid)
+        # 三类不是人说的话：空消息、群系统通知（Welcome/建群）、以及本 build 里 CLI 代发的那批——
+        # CLI 代发会被平台追加「(由豆包工作发送)」后缀，这是唯一能分清「手机上真敲的」与「脚本发的」的凭据。
+        sys_words = ('Welcome to', 'started the group chat', '加入了群聊', '撤回了一条消息')
+        if (not text) or OURS.match(text) or ('由豆包工作发送' in text) \
+                or any(w in text for w in sys_words):
+            continue
+        who = (m.get('sender') or {}).get('name') or (m.get('sender') or {}).get('id') or ''
+        body = text if len(text) <= 200 else text[:200] + '…'
+        m2 = say('me', 'human', body, [])
+        if m2:
+            got.append(m2['id'])
+            got.extend(answer_human(m2))
+    open(FPULL, 'w', encoding='utf-8').write(
+        json.dumps({'chat': FEISHU_CHAT, 'ids': sorted(seen_ids)[-400:],
+                    'at': time.strftime('%Y-%m-%dT%H:%M:%S+0800')}, ensure_ascii=False))
+    return 'feishu-pull: 从群里收到 %d 条人话%s' % (
+        len([g for g in got if g]), ('，并已接话') if got else '（没有新的）')
+
+
 def status():
     msgs = load_room()
     if not msgs:
@@ -690,6 +745,9 @@ def main(argv):
         export()
     elif cmd == 'feishu':
         print(feishu())
+    elif cmd in ('feishu-pull', 'fpull'):
+        print(feishu_pull())
+        export()
     elif cmd == 'ingest':
         got = ingest_inbox()
         export()
