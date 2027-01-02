@@ -44,5 +44,7 @@ while true; do
     echo "[$ts] 无变化，跳过提交" >>"$LOG"
   fi
   [ "$ONCE" = "1" ] && { echo "[$(date +%Y-%m-%dT%H:%M:%S%z)] 单轮结束" >>"$LOG"; break; }
-  sleep 1200
+  # 5 分钟一轮而不是 20 分钟：本机每 10 分钟报心跳，收得慢就会把「活着」看成像「静默」，
+  # 而 GitHub 那边 25 分钟不开单就会误报。轮次成本就这样（一次 pull + 几次 python）。
+  sleep 300
 done
