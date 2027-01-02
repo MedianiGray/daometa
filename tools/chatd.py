@@ -656,6 +656,7 @@ def export():
 
 
 AT = os.path.join(CHAT, 'feishu-at.json')
+HBSEEN = os.path.join(CHAT, 'hb-seen.json')
 SYNC = os.path.join(CHAT, 'feishu-sync.json')
 FEISHU_CHAT = os.environ.get('CHATD_FEISHU_CHAT', 'oc_7c513fff2dcb2e63eea858465b67e6ec')
 
@@ -785,6 +786,19 @@ def feishu_pull():
             body = text.replace(' (由豆包工作发送)', '').replace('(由豆包工作发送)', '').strip()
             if say('duty', 'service', body, ['docs/chat/heartbeat.md']):
                 hb += 1
+            # 心跳的「最后一次见到」落成一个文件：GitHub 那边的看门狗只读它，
+            # 因此本机或这台云主机任一边死了，都会表现成这个文件不再更新。
+            try:
+                t_ms = int(m.get('create_time') or 0)
+            except (TypeError, ValueError):
+                t_ms = 0
+            seen = {'epoch': int(t_ms / 1000) if t_ms else int(time.time()),
+                    'text': body[:160],
+                    'at': time.strftime('%Y-%m-%dT%H:%M:%S+0800')}
+            try:
+                open(HBSEEN, 'w', encoding='utf-8').write(json.dumps(seen, ensure_ascii=False))
+            except IOError:
+                pass
             continue
         # 三类不是人说的话：空消息、群系统通知（Welcome/建群）、以及本 build 里 CLI 代发的那批——
         # CLI 代发会被平台追加「(由豆包工作发送)」后缀，这是唯一能分清「手机上真敲的」与「脚本发的」的凭据。

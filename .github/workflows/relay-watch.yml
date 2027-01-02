@@ -1,0 +1,40 @@
+name: 接力台看门狗
+
+# 目的：本机与云主机都不出声时，得有一个屋外的东西喊人。
+# 为什么在 GitHub 上跑：本 build 的飞书推送全以用户本人身份发出，自己发给自己不会通知；
+# 而 GitHub 的通知（邮件 / App 推送）是个人账号就能用的，不需要企业账号、不需要自建服务。
+# 判据写在 tools/relay/watch_hb.py 里：gap = 现在 - docs/chat/hb-seen.json 的 epoch，
+# 超过 25 分钟就开单 @MedianiGray，恢复后自动关单。
+# 边界：Actions 的 cron 最小 5 分钟、实际常有几分钟延迟，所以这条路是"半小时内叫到人"，
+# 不是秒级；秒级那层只能靠本机自己（beat/notify.js 弹 Windows 通知）。
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  push:
+    paths:
+      - "tools/relay/watch_hb.py"
+      - ".github/workflows/relay-watch.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: relay-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: 读心跳时间戳，停太久就开单喊人
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/relay/watch_hb.py --max-gap-min 25

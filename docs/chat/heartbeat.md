@@ -48,3 +48,28 @@ text 类型发出，平台会转成真 mention；回读该条消息的 `mentions
 
 实测（2027-01-02 15:31）：房间 #90 一句自测 → #91–#94 四句回应 → 推群四条，#94 带 @；
 回读该条消息 `mentions` = `[{"id": "ou_550edfff7d903b37844f7f8be13fb5dd", "key": "@_user_1", "name": "egg"}]`。
+
+## 飞书这条路为什么叫不到人（2027-01-02 实测定的）
+
+群里所有推送的 `sender` 都是 `ou_550edfff7d903b37844f7f8be13fb5dd`（用户本人），`sender_type: user`。
+本 build 禁用了 `--as bot`，所以每一条都是"自己发给自己"。平台不为本人发给本人的消息做通知，
+`<at user_id=本人>` 也一样不提醒——`mentions` 字段里确实有 open_id（所以不是写错），照样不响。
+要真让机器人发，得自建飞书应用拿 app_id + 权限，那是企业账号＋凭据节点，归用户本人办。
+
+## 现在叫人的两条路
+
+1. **本机还活着时：本机自己喊。** `beat/notify.js` 用 Windows 通知气泡（不装模块、不联网、不欠凭据），
+   接在 `beatd2.js` 的递棒成功／失败、以及浏览器硬重启三处；`notify.log` 每弹一条记一条，失败也记。
+   （顺带记一个坑：`SAPI.SpVoice` 在这台机器上报 0x80040154 没注册；`System.Speech` 有 Huihui 中文声，
+   但报"音频设备错误 0x1"，所以只做看得见，不做听得见。）
+2. **本机或云主机都不出声时：屋外的东西喊。** 心跳原文落到 `docs/chat/hb-seen.json`（epoch），
+   GitHub Actions 每 10 分钟跑 `tools/relay/watch_hb.py`：gap > 25 分钟就开一张
+   标题带 `【接力台】本机静默` 的单并 `@MedianiGray`，恢复后自动关单并留恢复说明。
+   GitHub 的通知是个人账号就能用的，不需要企业账号。边界：cron 常有几分钟延迟，
+   这条路是"半小时内叫到人"，不是秒级。
+
+## 一条把心跳搞哑了半个月的真因（同一天抓到）
+
+`hb.js` 原来用 `--markdown @<文件>` 传正文，而 lark-cli 的读文件白名单只认 cwd / Temp / ~/Doubao 等；
+`C:\Users\35342\Doubao\beat` 经 junction 落到 `I:\UserData\…`，被判白名单外，于是**每一条心跳都发不出去**，
+账上却只写着"下轮再试"。修法：正文走 stdin（`--markdown -`），失败也把 `lastErr` 写进 `hbpush.json`。
