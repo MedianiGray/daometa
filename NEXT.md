@@ -1,4 +1,4 @@
-<!-- NEXT gen=2027-01-02T14:33:50+0800 head=ace1dc4 rules=1.9.1 red=0 -->
+<!-- NEXT gen=2027-01-02T14:42:13+0800 head=19333f7 rules=1.9.1 red=0 -->
 
 # 下一步
 
@@ -6,14 +6,14 @@
 
 ## 下一步（只有这一件）
 
-接着干手上的 B3：下一步账接进收工流程（progress L0 的卡点）
+接着干手上的 P1：补 wild 那四个「可破坏入口」——先修方法，再开新页
 
 为什么是它：这根棒已经开了单、还没签字；单就是这一轮的开头，不用等人喊开工。
 
 依据（判据自己打出来的）：
 
-- `progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。`
-- `tools/progress/progress.py --sync/--show/--verify；docs/250 第三节。`
+- `wild 四个入口各自能被一次故意改坏打红（改坏哪行、红在哪条，逐条留读数）；跑完复原，gate 仍 PASS、欠账不增。`
+- `paly 侧文件在 /home/user/work/sites/paly；判据口 tools/gate.py + CHECK.md 七条；反证方式同 docs/246：注入一处真破坏 → 该条转红 → 复原。`
 
 ## 判据现状
 
