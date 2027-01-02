@@ -80,7 +80,9 @@ def main():
         return 1
 
     gap = int((time.time() - ep) / 60)
-    stamp = time.strftime('%Y-%m-%d %H:%M', time.localtime(ep))
+    # 跑在 GitHub 的 runner 上是 UTC，直接 localtime 会印出 07:19 这种"北京下午七点"错位的假时刻；
+    # 心跳是人看的，统一按北京时间印，并标出来。
+    stamp = time.strftime('%Y-%m-%d %H:%M', time.gmtime(ep + 8 * 3600)) + '（北京）'
     print('watch_hb: 最后一次心跳 %s（%s），距今 %d 分钟，阈值 %d 分钟'
           % (stamp, str(seen.get('text', ''))[:60], gap, args.max_gap_min))
 
