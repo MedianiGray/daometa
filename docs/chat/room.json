@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T17:48:10+0800",
- "head": "a016001",
+ "generated": "2027-01-02T17:53:33+0800",
+ "head": "f2c0e7b",
  "actors": {
   "me": {
    "kind": "human",
@@ -3192,6 +3192,101 @@
    "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD a016001）",
    "n": 156,
    "id": "m-00156"
+  },
+  {
+   "ts": "2027-01-02T17:53:23+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "【递棒位】17:50 · 心渊 error · paly nav_failed · 本机 GPU 7% · 巡检 pid 7288 · 巡检 pid 7288。今天本机 GPU 推理已调用 9 次。",
+   "refs": [
+    "docs/chat/heartbeat.md"
+   ],
+   "mention": [],
+   "n": 157,
+   "id": "m-00157"
+  },
+  {
+   "ts": "2027-01-02T17:53:23+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "【递棒位】17:51 · 心渊 error · paly nav_failed · 本机 GPU 7% · 巡检 pid 7288 · 巡检 pid 7288。今天本机 GPU 推理已调用 10 次。",
+   "refs": [
+    "docs/chat/heartbeat.md"
+   ],
+   "mention": [],
+   "n": 158,
+   "id": "m-00158"
+  },
+  {
+   "ts": "2027-01-02T17:53:23+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "【递棒位】17:52 · 心渊 error · paly nav_failed · 本机 GPU 7% · 巡检 pid 7288 · GPU 推理今日 11 次",
+   "refs": [
+    "docs/chat/heartbeat.md"
+   ],
+   "mention": [],
+   "n": 159,
+   "id": "m-00159"
+  },
+  {
+   "ts": "2027-01-02T17:53:23+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "值班签到 17:53 · 打卡的是 ticker pid 1696（已值 01:58:31）· HEAD f2c0e7b · 自检 RULES v1.9.1 · 12/13 PASS · FAIL: 13 收工同步 · 队列 todo 0／doing 2 · 上一条签到：0 分钟前",
+   "refs": [
+    "tools/chatd_tick.sh",
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [],
+   "dedup_key": "duty:2027-01-02T17:53",
+   "n": 160,
+   "id": "m-00160"
+  },
+  {
+   "ts": "2027-01-02T17:53:33+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 503 ／ 聊天间数据 503（HEAD f2c0e7b）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 503 ／ 聊天间数据 503（HEAD f2c0e7b）",
+   "n": 161,
+   "id": "m-00161"
   }
  ]
 }
