@@ -273,8 +273,20 @@ def main():
 
     old = read(NEXT_MD)
     if old.strip() and body_sha(old) == body_sha(page) and not a.force:
-        print('next: 实质内容没变，不重写（头里的 HEAD 保持原样，check 第 12 项照旧核）')
-        return 0
+        # 实质没变，只把头上那枚 HEAD 印记刷成当前值：
+        # 不刷就会永远红在第 12 项（下一步账落后），而 --tick 又不肯写，成了死结。
+        new_head = '<!-- NEXT gen=%s head=%s rules=%s red=%d -->' % (
+            time.strftime('%Y-%m-%dT%H:%M:%S%z'), head_sha(), rules_ver(), nred)
+        stamped = re.sub(r'^<!-- NEXT .*?-->', new_head, old, count=1)
+        if stamped != old:
+            open(NEXT_MD, 'w', encoding='utf-8').write(stamped)
+            with open(LOG, 'a', encoding='utf-8') as f:
+                f.write('%s\tstamp\thead=%s\trules=%s\tred=%d\n'
+                        % (time.strftime('%Y-%m-%dT%H:%M:%S%z'), head_sha(), rules_ver(), nred))
+            print('next: 实质没变，只刷新头里的 HEAD 印记（红项 %d）' % nred)
+        else:
+            print('next: 实质没变，印记已是最新（红项 %d）' % nred)
+        return 0 if nred == 0 else 1
     os.makedirs(os.path.dirname(NEXT_MD), exist_ok=True)
     open(NEXT_MD, 'w', encoding='utf-8').write(page)
     with open(LOG, 'a', encoding='utf-8') as f:

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>接力台 · 一个名字，两块</title>
+<style>
+:root{--bg:#0d1117;--fg:#e6edf3;--dim:#8b949e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--line:#21262d;--card:#161b22}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:34px 20px 90px}
+h1{font-size:27px;margin:0 0 4px}
+.sub{color:var(--dim);font-size:13px;margin-bottom:26px}
+h2{font-size:17px;margin:34px 0 12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+h2 .n{color:var(--dim);font-weight:400;font-size:13px;margin-left:8px}
+.bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(222px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:13px 14px}
+.kpi .k{color:var(--dim);font-size:12px;letter-spacing:.04em}
+.kpi .v{font-size:14px;margin-top:5px;word-break:break-word}
+.kpi.ok{border-color:rgba(63,185,80,.45)}
+.kpi.bad{border-color:rgba(248,81,73,.5)}
+.kpi a{color:#9ecbff;text-decoration:none}
+.feed{list-style:none;padding:0;margin:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.feed li{display:flex;gap:10px;padding:9px 14px;border-top:1px solid var(--line);font-size:13px;align-items:baseline}
+.feed li:first-child{border-top:0}
+.feed .t{color:var(--dim);font-variant-numeric:tabular-nums;flex:0 0 96px}
+.feed .who{flex:0 0 96px;color:#9ecbff}
+.feed .tx{flex:1;word-break:break-word;color:var(--fg)}
+.feed li.empty{color:var(--dim)}
+.loop{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 0}
+.loop .step{display:flex;gap:12px;padding:11px 16px;font-size:13.5px;border-top:1px solid var(--line)}
+.loop .step:first-child{border-top:0}
+.loop .no{flex:0 0 22px;color:var(--dim)}
+.ent{margin-top:30px;display:flex;flex-wrap:wrap;gap:10px}
+.ent a{color:#9ecbff;text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:7px 12px;font-size:13px;background:var(--card)}
+.note{color:var(--dim);font-size:12px;margin-top:26px;border-top:1px solid var(--line);padding-top:14px}
+code{color:#79c0ff;font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>接力台</h1>
+  <div class="sub">一个名字，两块：<b>记账间</b>（议定与签字）· <b>递棒位</b>（本机那只手，替你按「继续」）。外加一块只读的棒盘。</div>
+
+  <div class="bar">
+    <div class="kpi" id="k-room"><div class="k">记账间</div><div class="v" id="v-room">读数中…</div></div>
+    <div class="kpi"><div class="k">递棒位</div><div class="v">在本机：<code>DESKTOP-O1TLGDA</code> · 状态不外发</div></div>
+    <div class="kpi"><div class="k">棒盘</div><div class="v"><a href="../board.html">谁在手上、下一件是什么 →</a></div></div>
+  </div>
+
+  <h2>一 · 记账间<span class="n">人、规则体、服务同一个房间，每句话带 refs</span></h2>
+  <ul class="feed" id="feed"><li class="empty">读数中…</li></ul>
+
+  <h2>二 · 递棒位<span class="n">本机调度，状态不进这张公网页面</span></h2>
+  <div class="loop">
+    <div class="step"><span class="no">1</span><span>每 150 秒巡一次两个会话：正文有没有「已处理 N」、有没有停止按钮。</span></div>
+    <div class="step"><span class="no">2</span><span>连续两轮都判「已停」、且距上次判停超过 60 秒，才发下一条「继续」——按下回车前再采一次样，看到新一棒起来就撤。</span></div>
+    <div class="step"><span class="no">3</span><span>发之前先确认会话跑在 <code>DESKTOP-O1TLGDA</code>：读到「云端运行」就切回本机，切不回来这一轮就不发。</span></div>
+    <div class="step"><span class="no">4</span><span>同一会话 10 分钟冷却；浏览器挂了自愈；同时只允许一个巡检实例。</span></div>
+  </div>
+  <div class="note">递棒位的实时读数在你本机：<code>C:\Users\35342\Doubao\beat\接力台.html</code>（每轮巡检后自动重写，含两会话状态与最近 12 次递棒）。</div>
+
+  <h2>三 · 这个名字怎么分工</h2>
+  <div class="loop">
+    <div class="step"><span class="no">→</span><span><b>记账间议定</b>：下一件只有这一件，从账本现读；人、规则体、服务的结论都进同一条追加式日志。</span></div>
+    <div class="step"><span class="no">→</span><span><b>递棒位递出手</b>：本机不等人喊，一轮跑完就接下一棒，落在本机跑。</span></div>
+    <div class="step"><span class="no">→</span><span><b>回记账间签字</b>：棒走完，读数写回房间和棒盘；没签字的不算收工。</span></div>
+  </div>
+
+  <div class="ent">
+    <a href="../board.html">棒盘</a>
+    <a href="../chat/">记账间房间页</a>
+    <a href="../chat/room.json">room.json</a>
+    <a href="../evidence.html">证据链</a>
+  </div>
+  <div class="note">这一页只读：数据在打开时现抓 <code>../chat/room.json</code>，不缓存。最后生成：见下。</div>
+  <div class="note" id="gen">—</div>
+</div>
+<script>
+(function () {
+  function ago(iso) {
+    var t = Date.parse(String(iso || '').replace(/([+-]\d{2})(\d{2})$/, '$1:$2'));
+    if (!t) return '—';
+    var s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+    if (s < 60) return s + ' 秒前';
+    if (s < 3600) return Math.floor(s / 60) + ' 分钟前';
+    if (s < 86400) return Math.floor(s / 3600) + ' 小时' + Math.floor((s % 3600) / 60) + ' 分前';
+    return Math.floor(s / 86400) + ' 天前';
+  }
+  function esc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]; }); }
+  document.getElementById('gen').textContent = '页面本身静态；数据读取时间 ' + new Date().toLocaleString('zh-CN', { hour12: false });
+
+  fetch('../chat/room.json?t=' + Date.now())
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      var msgs = d.messages || [];
+      var kind = {};
+      msgs.forEach(function (m) { var k = (m.author && m.author.kind) || '?'; kind[k] = (kind[k] || 0) + 1; });
+      var last = msgs[msgs.length - 1] || {};
+      var staleMin = last.ts ? Math.floor((Date.now() - Date.parse(String(last.ts).replace(/([+-]\d{2})(\d{2})$/, '$1:$2'))) / 60000) : -1;
+      var stale = staleMin > 45;
+      var box = document.getElementById('k-room');
+      box.className = 'kpi ' + (stale ? 'bad' : 'ok');
+      document.getElementById('v-room').textContent =
+        msgs.length + ' 条 · 人 ' + (kind.human || 0) + ' / 会话侧 ' + (kind.orchestrator || 0) +
+        ' / 规则体 ' + (kind['rule-agent'] || 0) + ' / 探活 ' + (kind.service || 0) +
+        ' · 最后一条 ' + ago(last.ts) + (stale ? ' · 停摆（>45 分钟无新消息）' : '');
+      var real = msgs.filter(function (m) { return m.author && m.author.id !== 'pages'; }).slice(-8).reverse();
+      var ul = document.getElementById('feed');
+      if (!real.length) { ul.innerHTML = '<li class="empty">房间还没有非探活消息</li>'; return; }
+      ul.innerHTML = real.map(function (m) {
+        return '<li><span class="t">' + esc(String(m.ts).slice(5, 16).replace('T', ' ')) + '</span>' +
+          '<span class="who">' + esc(m.author.label) + '</span>' +
+          '<span class="tx">' + esc(m.text) + '</span></li>';
+      }).join('');
+    })
+    .catch(function (e) {
+      document.getElementById('k-room').className = 'kpi bad';
+      document.getElementById('v-room').textContent = '这次没读到（离线或 Pages 未就绪）';
+      document.getElementById('feed').innerHTML = '<li class="empty">房间数据没读到</li>';
+    });
+})();
+</script>
+</body>
+</html>

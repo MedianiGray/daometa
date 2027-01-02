@@ -110,7 +110,7 @@ def build():
     now = time.strftime('%Y-%m-%d %H:%M:%S')
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>接力台 · 不用你喊</title>
+<title>接力台 · 棒盘</title>
 <style>
 :root{{--bg:#0d1117;--fg:#e6edf3;--dim:#8b949e;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--line:#21262d}}
 *{{box-sizing:border-box}}
@@ -143,8 +143,8 @@ li{{padding:6px 0;border-bottom:1px dashed var(--line);font-size:13px;color:#c9d
 code{{color:#79c0ff;font-size:12.5px}}
 footer{{margin-top:40px;color:var(--dim);font-size:12px}}
 </style></head><body><div class="wrap">
-<h1>接力台 · 不用你喊</h1>
-<div class="sub">这一页由 <code>tools/rules/board.py</code> 从账本现读生成，不手写、不缓存。你现在看到的每一行都能在仓库里点到原件。</div>
+<h1>接力台 · 棒盘</h1>
+<div class="sub">接力台是一个名字下的两块：<b>记账间</b>（人、规则体、服务同一个房间，议定与签字）与 <b>递棒位</b>（本机那只手，替你按「继续」）。这一页是棒盘：谁在手上、下一件是什么、机器最近真跑了什么，由 <code>tools/rules/board.py</code> 从账本现读生成，不手写、不缓存。</div>
 
 <div class="bar">
   <div class="kpi"><div class="k">规则版本</div><div class="v">{esc(rules_ver())}</div></div>

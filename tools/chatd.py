@@ -185,7 +185,7 @@ def export():
     out = {
         'schema': 1,
         'room': '#ops',
-        'title': '工艺间 · 人、规则体、服务在同一个房间',
+        'title': '接力台 · 记账间（人、规则体、服务在同一个房间）',
         'generated': time.strftime('%Y-%m-%dT%H:%M:%S%z'),
         'head': git_head(),
         'actors': a,
