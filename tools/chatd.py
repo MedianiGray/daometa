@@ -17,6 +17,7 @@
 # 用法：
 #   chatd.py tick                 让各 agent 各说一句（幂等：同一状态不重复发言）
 #   chatd.py say <who> <kind> <文本> [ref ...]     以某身份发言（人也是这么进来）
+#   chatd.py signin               值班打卡一行（ticker 每轮调一次，断链会留窟窿）
 #   chatd.py export               导出 docs/chat/room.json 供页面轮询
 #   chatd.py status               打印房间概况
 import hashlib
@@ -26,6 +27,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHAT = os.path.join(ROOT, 'docs', 'chat')
@@ -42,6 +44,7 @@ DEFAULT_ACTORS = {
     'gate': {'kind': 'rule-agent', 'label': '验收闸 gate', 'color': '#f0883e'},
     'pages': {'kind': 'service', 'label': 'Pages 探活', 'color': '#8b949e'},
     'cron': {'kind': 'service', 'label': '本机 cron', 'color': '#8b949e'},
+    'duty': {'kind': 'service', 'label': '值班签到', 'color': '#d0a9f5'},
 }
 
 
@@ -179,6 +182,63 @@ def tick():
     return 'chatd: 新增 %d 条 %s' % (len(said), ','.join(said))
 
 
+
+def signin():
+    """值班签到：每轮 tick 由自驱 ticker 打卡一行。
+
+    这一行只回答四件事，且全是实读：谁在值（ticker pid）、仓库停在哪（HEAD）、
+    自检怎么说（上一条 check 的结论）、队列还剩几根没关（todo／doing）。
+    含「距上一条签到隔多久」——ticker 死了、机器重启了，链子上会留一个可见的窟窿，
+    不会像探活那样每 20 分钟照念一句「200」把断链盖过去。
+    """
+    msgs = load_room()
+    last_duty = None
+    last_check = ''
+    for m in reversed(msgs):
+        if last_duty is None and m.get('author', {}).get('id') == 'duty':
+            last_duty = m
+        if not last_check and m.get('author', {}).get('id') == 'check':
+            last_check = m.get('text', '')
+        if last_duty is not None and last_check:
+            break
+
+    gap = '本日首次'
+    if last_duty:
+        try:
+            t0 = datetime.strptime(last_duty['ts'][:19], '%Y-%m-%dT%H:%M:%S')
+            t1 = datetime.strptime(time.strftime('%Y-%m-%dT%H:%M:%S'), '%Y-%m-%dT%H:%M:%S')
+            mins = int((t1 - t0).total_seconds() // 60)
+            gap = '%d 分钟前' % mins if mins < 120 else '%.1f 小时前' % (mins / 60.0)
+        except ValueError:
+            pass
+
+    _, ps = sh("ps -eo pid,etime,cmd 2>/dev/null | grep -v grep | grep chatd_tick.sh | head -1")
+    ticker = ps.strip()
+    tpid, tage = ('?', '?')
+    if ticker:
+        parts = ticker.split()
+        if len(parts) >= 2:
+            tpid, tage = parts[0], parts[1]
+
+    todo = doing = 0
+    try:
+        q = json.loads(read(os.path.join(ROOT, 'docs', 'orders', 'queue.json')))
+        beats = q if isinstance(q, list) else q.get('beats', [])
+        todo = len([b for b in beats if b.get('status') == 'todo'])
+        doing = len([b for b in beats if b.get('status') == 'doing'])
+    except ValueError:
+        pass
+
+    now = time.strftime('%H:%M')
+    text = ('值班签到 %s · 打卡的是 ticker pid %s（已值 %s）· HEAD %s · 自检 %s · '
+            '队列 todo %d／doing %d · 上一条签到：%s'
+            % (now, tpid, tage, git_head(), last_check or '（还没有自检结论）', todo, doing, gap))
+    m = say('duty', 'service', text,
+            ['tools/chatd_tick.sh', 'tools/rules/check.py', 'docs/orders/queue.json'],
+            dedup_key='duty:' + time.strftime('%Y-%m-%dT%H:%M'))
+    return 'chatd: 签到 %s' % (m['id'] if m else '（这一分钟已经签过）')
+
+
 def export():
     msgs = load_room()
     a = actors()
@@ -267,6 +327,9 @@ def main(argv):
         export()
     elif cmd == 'feishu':
         print(feishu())
+    elif cmd == 'signin':
+        print(signin())
+        export()
     elif cmd == 'status':
         print(status())
     else:

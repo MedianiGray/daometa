@@ -3,7 +3,7 @@
 # RULES v1.9.1 · 规矩单一事实源：rules/INDEX.md
 """rules_check —— 规则单源自检（机器可核，替掉"靠人记住"）
 
-校验十项，任一 FAIL 即退出码 1：
+校验十三项，任一 FAIL 即退出码 1：
   1 必需分册齐（INDEX/collab/ingest/deliver/naming）
   2 版本号一致（INDEX 顶部 = 各分册 = 脚本挂载）
   3 INDEX 有"请求经过规则的路径"一节
@@ -15,6 +15,8 @@
   9 CONFLICTS.md 冲突账本：编号连续、每行有处置与状态、无"待定"、判"范围未划"的必须已改条文
   10 SCRIPTS.md A 级脚本：路径存在且头 8 行挂当前规则版本
   11 跨仓镜像 RULES_MIRROR.md：版本一致、每册 sha256-16 与源一致（落后即 FAIL）
+  12 下一步账 NEXT.md：头部 HEAD 落后 ≤3、规则版号一致、正文不是空壳
+  13 收工同步 progress state.json ↔ NEXT.md：两边同一天、落后 ≤3、next 不是占位（B3 的卡点）
 
 用法：
   python3 tools/rules/check.py            # 在 daometa 仓根跑
@@ -372,6 +374,67 @@ def main():
                 why12.append('「下一步」一节是空的或缺失（生成器坏了，别看它）')
             chk('12 下一步账', not why12,
                 '；'.join(why12) if why12 else 'NEXT 记 HEAD %s · 落后 0～3 提交内 · 有实质下一步' % mh.group(1))
+
+
+    # 13 收工同步（tools/progress/state.json ↔ NEXT.md）
+    # B3 的卡点原话：「还没接进日常收工流程，现在是手动 --sync；断链不会自己变红」。
+    # 这一项就是让它变红：state 过期、state 与 NEXT 不同天、next 还写着占位，任一都算断链。
+    import json as _json
+    from datetime import date as _date
+    pst = os.path.join(root, 'tools', 'progress', 'state.json')
+    if not os.path.isfile(pst):
+        chk('13 收工同步', False, 'progress state.json 不存在（跑 tools/progress/progress.py --sync）')
+    else:
+        try:
+            stt = _json.loads(read(pst))
+        except ValueError:
+            stt = None
+        why13 = []
+        upd = ''
+        if not isinstance(stt, dict):
+            why13.append('state.json 读不出来（跑 --sync 重写）')
+            stt = {}
+        upd = str(stt.get('updated') or '')
+        phead = str(stt.get('head') or '')
+        ntitle = str((stt.get('next') or {}).get('title') or '')
+        if not re.match(r'^\d{4}-\d{2}-\d{2}$', upd):
+            why13.append('state.updated 缺失或格式不对')
+            upd = ''
+        else:
+            d = ( _date.today() - _date(*[int(x) for x in upd.split('-')]) ).days
+            if d > 1:
+                why13.append('state 已 %d 天没同步（跑 --sync，它会顺带把 NEXT 刷到同一 HEAD）' % d)
+        if not phead:
+            why13.append('state.head 缺失')
+        else:
+            rc_e, _ = _sh(['git', '-C', root, 'cat-file', '-e', phead + '^{commit}'])
+            if rc_e != 0:
+                why13.append('state 记的 HEAD %s 在本仓库里不存在（换机器/重写历史后没重跑 --sync）' % phead)
+            else:
+                rc_c, oc = _sh(['git', '-C', root, 'rev-list', '--count', '%s..HEAD' % phead])
+                if rc_c == 0 and oc.strip().isdigit() and int(oc.strip()) > 3:
+                    why13.append('state 落后 %d 个提交（上限 3，跑 --sync）' % int(oc.strip()))
+        if not ntitle.strip() or ntitle.strip() in ('（待填）', '待填'):
+            why13.append('state.next 还是占位——收工只同步状态，不会替你想下一件')
+        nf13 = os.path.join(root, 'NEXT.md')
+        gen = ''
+        if os.path.isfile(nf13):
+            g13 = re.search(r'<!-- NEXT gen=(\d{4}-\d{2}-\d{2})', read(nf13))
+            gen = g13.group(1) if g13 else ''
+        if not gen:
+            why13.append('NEXT 头部 gen 读不到（跑 tools/next/next.py --tick）')
+        elif upd and gen != upd:
+            try:
+                gap = abs((_date(*[int(x) for x in upd.split('-')]) - _date(*[int(x) for x in gen.split('-')])).days)
+            except ValueError:
+                gap = 99
+            if gap > 1:
+                why13.append('state 停在 %s、NEXT 停在 %s，两边差 %d 天（一边新一边旧）' % (upd, gen, gap))
+        if why13:
+            chk('13 收工同步', False, '；'.join(why13))
+        else:
+            chk('13 收工同步', True,
+                'state %s · HEAD %s · 与 NEXT 同日（%s）· next 有实质内容' % (upd, phead or '?', gen))
 
     fail = [r for r in rows if r[1] == 'FAIL']
     skip = [r for r in rows if r[1] == 'SKIP']

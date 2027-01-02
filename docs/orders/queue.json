@@ -28,11 +28,13 @@
    "id": "B3",
    "title": "下一步账接进收工流程（progress L0 的卡点）",
    "kind": "agent",
-   "status": "doing",
+   "status": "done",
    "why": "state.json 里这条卡点写着「还没接进日常收工流程，现在是手动 --sync；断链不会自己变红」。第 12 项只盯 NEXT.md，不盯 progress 的三段是否过期。",
    "accept": "progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。",
    "context": "tools/progress/progress.py --sync/--show/--verify；docs/250 第三节。",
-   "repo": "daometa"
+   "repo": "daometa",
+   "note": "关棒证据：check.py 新增第 13 项「收工同步」（state↔NEXT 同日、state HEAD 落后≤3、state.next 非占位）；progress.py --sync 末尾自动跑 next --tick（--no-next 可跳），两边同一个 HEAD。红→绿实测：14:31 第 13 项报 FAIL「state 落后 56 提交」→ --sync → 13/13 PASS（HEAD ace1dc4）。rules/INDEX.md 补第七之二节，镜像重生 mirror.lock sha 1328d63362502388。",
+   "closed": "2027-01-02 14:34"
   },
   {
    "id": "A1",

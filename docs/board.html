@@ -40,7 +40,7 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
   <div class="kpi"><div class="k">规则版本</div><div class="v">v1.9.1`</div></div>
   <div class="kpi"><div class="k">规则自检</div><div class="v">RULES v1.9.1 · 13/13 PASS</div></div>
   <div class="kpi"><div class="k">docs 体检</div><div class="v">致命项合计：0</div></div>
-  <div class="kpi"><div class="k">手上 / 已签 / 排队</div><div class="v">3 / 4 / 0</div></div>
+  <div class="kpi"><div class="k">手上 / 已签 / 排队</div><div class="v">2 / 5 / 0</div></div>
 </div>
 
 <section><h2>下一件只有这一件（仓库自己说的，不是我问出来的）</h2>
@@ -55,15 +55,8 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
 - `progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。`
 - `tools/progress/progress.py --sync/--show/--verify；docs/250 第三节。`</pre></section>
 
-<section><h2>棒子：在手上的 3 根</h2>
+<section><h2>棒子：在手上的 2 根</h2>
 <div class="grid"><article class="beat doing">
-  <header><span class="id">B3</span><span class="badge">在手上</span>
-  <span class="kind">agent · daometa</span></header>
-  <h3>下一步账接进收工流程（progress L0 的卡点）</h3>
-  <p class="why"><b>为什么有这一棒</b>state.json 里这条卡点写着「还没接进日常收工流程，现在是手动 --sync；断链不会自己变红」。第 12 项只盯 NEXT.md，不盯 progress 的三段是否过期。</p>
-  <p class="acc"><b>验收口</b>progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。</p>
-  
-</article><article class="beat doing">
   <header><span class="id">P1</span><span class="badge">在手上</span>
   <span class="kind">agent · paly</span></header>
   <h3>补 wild 那四个「可破坏入口」——先修方法，再开新页</h3>
@@ -79,7 +72,7 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
   
 </article></div></section>
 
-<section><h2>已签字 4 根（不是"做完了"，是"有证据"）</h2>
+<section><h2>已签字 5 根（不是"做完了"，是"有证据"）</h2>
 <div class="grid"><article class="beat done">
   <header><span class="id">B1</span><span class="badge">已签字</span>
   <span class="kind">agent · daometa</span></header>
@@ -94,6 +87,13 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
   <p class="why"><b>为什么有这一棒</b>B1 只验一页，一页的结论不能当 47 页的结论。要有脚本能逐页跑、逐页报「ready 态点得动/点不动」。</p>
   <p class="acc"><b>验收口</b>paly/tools/dom_gate.py 跑一遍给出逐页读数，且至少对两个故意改坏的样本报红（把 ready 直接置成 run、把按键处理挪到 ready 里）。</p>
   <p class="sig"><b>签字</b>done 2027-01-02 · 受理 docs/254：paly/tools/dom_gate.py 47 页 = PASS 2（ascent 760ms／tower 2400ms，三项冻结）/ FAIL 4（drift·sweep·waste·wild 无仪式期状态）/ SKIP 41（无 __state）；破坏样本两个均转红：ascent riteT→0.001（rite=1 未冻）、tower seq.length*0.62→0.001（rite=2，冻结全 true 但窗长不足被拦）。gate.py 现在报全过 23/47，其中第 1 条为静态口径，与实测 2/6 有差。</p>
+</article><article class="beat done">
+  <header><span class="id">B3</span><span class="badge">已签字</span>
+  <span class="kind">agent · daometa</span></header>
+  <h3>下一步账接进收工流程（progress L0 的卡点）</h3>
+  <p class="why"><b>为什么有这一棒</b>state.json 里这条卡点写着「还没接进日常收工流程，现在是手动 --sync；断链不会自己变红」。第 12 项只盯 NEXT.md，不盯 progress 的三段是否过期。</p>
+  <p class="acc"><b>验收口</b>progress 的 state 与 NEXT.md 之间不再可能出现「一边新一边旧」：给出可核判据并进 check（或明确写清为什么不进）。</p>
+  <p class="sig"><b>签字</b>关棒证据：check.py 新增第 13 项「收工同步」（state↔NEXT 同日、state HEAD 落后≤3、state.next 非占位）；progress.py --sync 末尾自动跑 next --tick（--no-next 可跳），两边同一个 HEAD。红→绿实测：14:31 第 13 项报 FAIL「state 落后 56 提交」→ --sync → 13/13 PASS（HEAD ace1dc4）。rules/INDEX.md 补第七之二节，镜像重生 mirror.lock sha 1328d63362502388。</p>
 </article><article class="beat done">
   <header><span class="id">A1</span><span class="badge">已签字</span>
   <span class="kind">auto · daometa</span></header>
@@ -111,13 +111,13 @@ footer{margin-top:40px;color:var(--dim);font-size:12px}
 </article></div></section>
 
 <section><h2>机器最近真跑了什么（loopd，本机 cron 每 20 分钟）</h2>
-<ul><li><code>2027-01-02T14:33:50+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T14:33:45+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T11:45:58+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T11:45:44+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T07:20:03+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T07:20:01+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T07:00:02+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T07:00:01+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T06:40:03+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T06:40:02+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T06:20:03+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li></ul>
+<ul><li><code>2027-01-02T14:34:12+0800</code> idle 队列无变化 todo=无 doing=P1,X1</li><li><code>2027-01-02T14:33:50+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T14:33:45+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T11:45:58+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T11:45:44+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T07:20:03+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T07:20:01+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T07:00:02+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T07:00:01+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>2027-01-02T06:40:03+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li><li><code>loopd: 无变化（todo 0／doing 3），已记 idle</code> </li><li><code>2027-01-02T06:40:02+0800</code> idle 队列无变化 todo=无 doing=B3,P1,X1</li></ul>
 <h2 style="margin-top:18px">下一步账的刷新记录（next --tick）</h2>
 <ul><li><code>2027-01-02T14:33:50+0800</code> stamp	head=ace1dc4	rules=1.9.1	red=0</li><li><code>2027-01-02T14:33:45+0800</code> stamp	head=ace1dc4	rules=1.9.1	red=0</li><li><code>2027-01-02T14:33:14+0800</code> stamp	head=ace1dc4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:46:03+0800</code> stamp	head=749a0e4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:45:58+0800</code> stamp	head=749a0e4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:45:44+0800</code> stamp	head=749a0e4	rules=1.9.1	red=0</li><li><code>2027-01-02T11:45:17+0800</code> stamp	head=bd741db	rules=1.9.1	red=0</li><li><code>next: 实质内容没变，不重写（头里的 HEAD 保持原样，check 第 12 项照旧核）</code> </li></ul>
 <h2 style="margin-top:18px">让机器自己转的那一行</h2>
-<ul><li><code>1126       00:07 bash tools/chatd_tick.sh</code></li></ul>
+<ul><li><code>1126       00:30 bash tools/chatd_tick.sh</code></li></ul>
 <p style="color:var(--dim);font-size:12.5px">原设计是 crontab 两行；这台机的 crontab 被清过后，改由仓库自带的自驱进程
 <code>tools/chatd_tick.sh</code> 每 20 分钟自己跑一轮（进程在不在跑，上面这行就是实读的）。都不是任何平台的定时任务。</p></section>
 
-<footer>生成于 2027-01-02 14:33:50 · HEAD <code>ace1dc4</code> · 源：docs/orders/queue.json、NEXT.md、docs/loop.log、docs/next.log、crontab</footer>
+<footer>生成于 2027-01-02 14:34:12 · HEAD <code>eb96b6d</code> · 源：docs/orders/queue.json、NEXT.md、docs/loop.log、docs/next.log、crontab</footer>
 </div></body></html>

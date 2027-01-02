@@ -163,6 +163,19 @@ def cmd_sync(_a):
     save_state(st)
     if not os.path.exists(LOG):
         open(LOG, "a", encoding="utf-8").close()
+    # B3：收工同步时顺手把「下一步账」刷到同一个 HEAD。
+    # 不这么做，state 和 NEXT 会各走各的：一边新一边旧，而第 12 项只盯 NEXT、看不见 state 过期。
+    if not getattr(_a, "no_next", False):
+        try:
+            import subprocess as _sp
+            nxt = os.path.join(ROOT, "tools", "next", "next.py")
+            if os.path.exists(nxt):
+                r = _sp.run([sys.executable, nxt, "--tick"], capture_output=True, text=True, timeout=120)
+                tail = ((r.stdout or "") + (r.stderr or "")).strip().splitlines()
+                if tail:
+                    print("收工一并刷下一步账：" + tail[-1])
+        except Exception as e:
+            print("收工刷下一步账失败（不影响 state）：%s" % e)
     print("已同步：TASKS %s，进行 %d 条，挂起 %d 条，里程碑到 %s，HEAD %s"
           % (st["tasks_date"], len(st["acting"]), len(st["blocked"]),
              st["milestone_max"], st["head"]))
@@ -274,6 +287,7 @@ def cmd_verify(_a):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sync", action="store_true")
+    ap.add_argument("--no-next", action="store_true", help="收工同步时不顺带刷 NEXT.md（默认会刷）")
     ap.add_argument("--show", action="store_true")
     ap.add_argument("--verify", action="store_true")
     ap.add_argument("--step")

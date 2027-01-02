@@ -14,6 +14,7 @@ echo "[$(date +%Y-%m-%dT%H:%M:%S%z)] ticker start pid=$$ root=$ROOT" >>"$LOG"
 
 while true; do
   ts=$(date +%Y-%m-%dT%H:%M:%S%z)
+  "$PY" tools/chatd.py signin >>"$LOG" 2>&1
   "$PY" tools/chatd.py tick   >>"$LOG" 2>&1
   "$PY" tools/chatd.py export >>"$LOG" 2>&1
   "$PY" tools/next/next.py --tick >>"$LOG" 2>&1
