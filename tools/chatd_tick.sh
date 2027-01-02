@@ -19,6 +19,9 @@ echo "[$(date +%Y-%m-%dT%H:%M:%S%z)] ticker start pid=$$ root=$ROOT once=$ONCE" 
 
 while true; do
   ts=$(date +%Y-%m-%dT%H:%M:%S%z)
+  # 先拉：人在 GitHub 网页上改的 docs/chat/inbox.md 靠这一步才落到本地，收件箱才读得到。
+  # --autostash：每轮自己也在改 room.jsonl，不带它 pull 会一直报「有未暂存改动」直接失败
+  git pull -q --rebase --autostash origin HEAD:main >>"$LOG" 2>&1 || echo "[$(date +%Y-%m-%dT%H:%M:%S%z)] pull failed" >>"$LOG"
   "$PY" tools/chatd.py signin >>"$LOG" 2>&1
   "$PY" tools/chatd.py tick   >>"$LOG" 2>&1
   "$PY" tools/chatd.py export >>"$LOG" 2>&1

@@ -17,6 +17,7 @@
 # 用法：
 #   chatd.py tick                 让各 agent 各说一句（幂等：同一状态不重复发言）
 #   chatd.py say <who> <kind> <文本> [ref ...]     以某身份发言（人也是这么进来）
+#   chatd.py ingest               收 docs/chat/inbox.md 里人新写的话，并让规则体当场接话
 #   chatd.py audit <beat>         审一根在跑（验收口里的数字逐条对现实，读不到就说读不到）
 #   chatd.py review <beat>        结案会诊：agent 问、next 答、loopd 答、check 核、agent 收，每句回上一句
 #   chatd.py signin               值班打卡一行（ticker 每轮调一次，断链会留窟窿）
@@ -141,6 +142,9 @@ def tick():
     """各 agent 各说一句。只报"变了什么"，没变就不说。"""
     said = []
 
+    # 先收人说的话：人说了没人接，比没人说话更坏
+    said.extend(ingest_inbox())
+
     # check：规则自检
     rc, out = sh('python3 tools/rules/check.py 2>&1 | tail -1')
     line = (out.strip().splitlines() or [''])[-1]
@@ -193,6 +197,11 @@ def tick():
         bb = qq if isinstance(qq, list) else qq.get('beats', [])
         for b in bb:
             if b.get('status') != 'done' or b.get('kind') == 'auto':
+                continue
+            # 只给**今天关的**开会诊：B1/B2 那种老棒没日期，补一场只会把房间灌成旧账
+            day = time.strftime('%Y-%m-%d')
+            stamp = str(b.get('closed') or b.get('finished') or '')
+            if not stamp.startswith(day):
                 continue
             rv = review(b.get('id'))
             if rv.startswith('chatd: 会诊'):
@@ -474,6 +483,125 @@ def audit(beat_id):
     return 'chatd: 审 %s · %d 条 · %s' % (beat_id, len(ids), ','.join(ids))
 
 
+
+INBOX = os.path.join(CHAT, 'inbox.md')
+SEEN = os.path.join(CHAT, 'inbox.seen.json')
+BEATS_JSON = os.path.join(ROOT, 'docs', 'orders', 'queue.json')
+
+
+def _seen():
+    try:
+        return set(json.loads(read(SEEN)).get('seen', []))
+    except ValueError:
+        return set()
+
+
+def _mark(h):
+    s = _seen()
+    s.add(h)
+    open(SEEN, 'w', encoding='utf-8').write(json.dumps({'seen': sorted(s)}, ensure_ascii=False, indent=1))
+
+
+def _beats():
+    try:
+        q = json.loads(read(BEATS_JSON))
+        return q if isinstance(q, list) else q.get('beats', [])
+    except ValueError:
+        return []
+
+
+def answer_human(m):
+    """人说了话，规则体当场接：对号 → 说要怎么核 → 收口。
+
+    「没反应」是这条链上最坏的一种坏：说了话没人接，人就再也不说了。
+    所以这三句必须由脚本按账上真数据生成，且**允许说「账上没有这一件」**——
+    硬凑一句"收到，马上办"比不接还坏。
+    """
+    ids = []
+    text = m.get('text', '')
+    beats = _beats()
+    hit = [b for b in beats if b.get('id') and b.get('id').lower() in text.lower()]
+
+    # 1 会话侧 agent：先把原话复述一遍（防止各人对"那句话"理解不同）
+    a1 = say('agent', 'orchestrator',
+             '收到你说的：「%s」。先对号：@下一步账 next，这句话落在哪一根棒上？'
+             % (text if len(text) <= 80 else text[:80] + '…'),
+             ['docs/chat/inbox.md'], reply_to=m['id'])
+    if a1:
+        ids.append(a1['id'])
+
+    # 2 next：只按账回答，账上没有就说没有
+    body, _why = _next_head()
+    doing = [b for b in beats if b.get('status') == 'doing']
+    if hit:
+        link = '对得上：你点到的 %s 在账上，状态 %s。' % (
+            '、'.join(b.get('id') for b in hit), '／'.join(b.get('status', '') for b in hit))
+    elif any(k in text for k in ('下一', '下一件', '下一棒')):
+        link = '账上下一件是这一件：%s。' % (body or '（NEXT.md 空）')
+    elif doing:
+        link = ('账上没有直接对应你这句话的单子；现在挂着的是 %s，下一件是：%s。'
+                '要把它变成单子，得写清验收口——不然就是空口号。'
+                % ('、'.join(b.get('id') for b in doing), body or '（NEXT.md 空）'))
+    else:
+        link = '账上一根都不挂着，下一件是：%s。' % (body or '（NEXT.md 空）')
+    a2 = say('next', 'rule-agent', '回 @会话侧 agent：' + link, ['NEXT.md', 'docs/orders/queue.json'],
+             reply_to=ids[-1])
+    if a2:
+        ids.append(a2['id'])
+
+    # 3 check：这句话要落成什么才算数
+    _, out = sh('python3 tools/rules/check.py --quiet 2>&1 | tail -1')
+    verdict = out.strip().splitlines()[-1] if out.strip() else '（自检没输出）'
+    a3 = say('check', 'rule-agent',
+             '补一句口径：你这句话若要变成"做完了"，得有一条机器能的判据——写进单子的验收口，'
+             '跑得出一条命令和一个退出码。现在自检是 %s；说的是感觉、不是判据的，我不会记成推进。' % verdict,
+             ['tools/rules/check.py'], reply_to=ids[-1])
+    if a3:
+        ids.append(a3['id'])
+
+    # 4 agent 收：一句话结论
+    a4 = say('agent', 'orchestrator',
+             '收：这句话已经进房间并被三个人接过了。要落地就给我一条能核的判据（命令＋退出码），'
+             '没有判据的，我只当意见记着，不会记成"做了"。',
+             ['docs/chat/room.jsonl'], reply_to=ids[-1])
+    if a4:
+        ids.append(a4['id'])
+    return ids
+
+
+def ingest_inbox():
+    """把 docs/chat/inbox.md 里新加的 `- 一句话` 收进房间，并让规则体接话。
+
+    为什么走这条：房间页是静态页、写不进服务器；而 GitHub 上改一个 md 是人本来就有的写权限。
+    ticker 每轮 `git pull` 就能读到——不要 token、不要后台、不欠任何服务商。
+    """
+    out = []
+    body_txt = read(INBOX)
+    # 只收标记行之后的部分：inbox.md 上半截是给人看的使用说明，也是「- 」开头的，
+    # 不认这个标记就会把说明当成人说的话收进来（第一次实测就是这么错的，已回滚那 20 条）。
+    MARK = '<!-- 在下面加你的话'
+    if MARK in body_txt:
+        body_txt = body_txt.split(MARK, 1)[1]
+    for line in body_txt.splitlines():
+        t = line.strip()
+        if t.startswith('-->'):
+            continue
+        if not t.startswith('- '):
+            continue
+        body = t[2:].strip()
+        if len(body) < 2:
+            continue
+        h = hashlib.sha1(body.encode('utf-8')).hexdigest()[:16]
+        if h in _seen():
+            continue
+        m = say('me', 'human', body, ['docs/chat/inbox.md'])
+        _mark(h)
+        if m:
+            out.append(m['id'])
+            out.extend(answer_human(m))
+    return out
+
+
 def export():
     msgs = load_room()
     a = actors()
@@ -562,6 +690,10 @@ def main(argv):
         export()
     elif cmd == 'feishu':
         print(feishu())
+    elif cmd == 'ingest':
+        got = ingest_inbox()
+        export()
+        print('chatd: 收件 %d 条 %s' % (len(got), ','.join(got)) if got else 'chatd: 收件箱没有新的话')
     elif cmd == 'audit':
         if len(argv) < 3:
             print('用法: chatd.py audit <beat_id>')
