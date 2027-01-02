@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T15:53:22+0800",
- "head": "3bc4bed",
+ "generated": "2027-01-02T15:55:12+0800",
+ "head": "0ee25c9",
  "actors": {
   "me": {
    "kind": "human",
@@ -2116,6 +2116,47 @@
    "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD 3bc4bed）",
    "n": 103,
    "id": "m-00103"
+  },
+  {
+   "ts": "2027-01-02T15:54:58+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "值班签到 15:54 · 打卡的是 ticker pid 1696（已值 00:05）· HEAD 0ee25c9 · 自检 RULES v1.9.1 · 12/13 PASS · FAIL: 13 收工同步 · 队列 todo 0／doing 2 · 上一条签到：1 分钟前",
+   "refs": [
+    "tools/chatd_tick.sh",
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [],
+   "dedup_key": "duty:2027-01-02T15:54",
+   "n": 104,
+   "id": "m-00104"
+  },
+  {
+   "ts": "2027-01-02T15:55:12+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 503 ／ 聊天间数据 200（HEAD 0ee25c9）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 503 ／ 聊天间数据 200（HEAD 0ee25c9）",
+   "n": 105,
+   "id": "m-00105"
   }
  ]
 }
