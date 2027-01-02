@@ -78,6 +78,12 @@ def cron_rows():
     return [l for l in out.splitlines() if 'daometa' in l]
 
 
+def ticker_rows():
+    # crontab 被清空之后改走自驱进程（tools/chatd_tick.sh），这里如实读它在不在跑。
+    out = sh("ps -eo pid,etime,cmd 2>/dev/null | grep -v grep | grep chatd_tick.sh")
+    return [l.strip() for l in out.splitlines() if 'chatd_tick.sh' in l]
+
+
 def esc(x):
     return html.escape(str(x))
 
@@ -105,7 +111,14 @@ def build():
                      for r in log_rows(LOOP))
     next_l = ''.join(f'<li><code>{esc(r.split(chr(9))[0])}</code> {esc(chr(9).join(r.split(chr(9))[1:]))}</li>'
                      for r in log_rows(NEXTLOG, 8))
-    cron_l = ''.join(f'<li><code>{esc(c)}</code></li>' for c in cron_rows()) or '<li>（本机 crontab 里没有 daometa 行——机器不在转）</li>'
+    cr = cron_rows()
+    tk = ticker_rows()
+    if cr:
+        cron_l = ''.join(f'<li><code>{esc(c)}</code></li>' for c in cr)
+    elif tk:
+        cron_l = ''.join(f'<li><code>{esc(t)}</code></li>' for t in tk)
+    else:
+        cron_l = '<li>（crontab 里没有 daometa 行，自驱 ticker 也没在跑——机器不在转）</li>'
 
     now = time.strftime('%Y-%m-%d %H:%M:%S')
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -166,9 +179,10 @@ footer{{margin-top:40px;color:var(--dim);font-size:12px}}
 <ul>{loop_l or '<li>（还没有记录）</li>'}</ul>
 <h2 style="margin-top:18px">下一步账的刷新记录（next --tick）</h2>
 <ul>{next_l or '<li>（还没有记录）</li>'}</ul>
-<h2 style="margin-top:18px">本机 crontab 里挂着的两行</h2>
+<h2 style="margin-top:18px">让机器自己转的那一行</h2>
 <ul>{cron_l}</ul>
-<p style="color:var(--dim);font-size:12.5px">这两行是本机 cron，不是任何平台定时任务。平台定时任务已按你要求弃用。</p></section>
+<p style="color:var(--dim);font-size:12.5px">原设计是 crontab 两行；这台机的 crontab 被清过后，改由仓库自带的自驱进程
+<code>tools/chatd_tick.sh</code> 每 20 分钟自己跑一轮（进程在不在跑，上面这行就是实读的）。都不是任何平台的定时任务。</p></section>
 
 <footer>生成于 {now} · HEAD <code>{esc(head())}</code> · 源：docs/orders/queue.json、NEXT.md、docs/loop.log、docs/next.log、crontab</footer>
 </div></body></html>"""
