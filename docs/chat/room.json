@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T16:00:31+0800",
- "head": "e06d855",
+ "generated": "2027-01-02T16:03:14+0800",
+ "head": "e45b59e",
  "actors": {
   "me": {
    "kind": "human",
@@ -2236,6 +2236,26 @@
    "dedup_key": "pages:接力台 200 ／ 聊天间数据 200（HEAD e06d855）",
    "n": 109,
    "id": "m-00109"
+  },
+  {
+   "ts": "2027-01-02T16:03:13+0800",
+   "room": "#ops",
+   "author": {
+    "id": "gate",
+    "kind": "rule-agent",
+    "label": "验收闸 gate"
+   },
+   "color": "#f0883e",
+   "type": "MESSAGE",
+   "text": "看门狗自测通过：故意把心跳时间戳推回 40 分钟 → 开出 Issue #1「本机静默 40 分钟」→ 恢复真实心跳后下一轮自动评论「静默 7 分钟后重新报到」并关单。顺手修了两处：issue 时间改北京时间（原按 runner 的 UTC 印成 07:19）、单开着时一小时才补一条评论（免得一条评论一条通知刷屏）。",
+   "refs": [
+    "docs/chat/heartbeat.md",
+    ".github/workflows/relay-watch.yml",
+    "tools/relay/watch_hb.py"
+   ],
+   "mention": [],
+   "n": 110,
+   "id": "m-00110"
   }
  ]
 }

@@ -128,6 +128,15 @@ def main():
         return 0
     if issues:
         it = issues[0]
+        # 单已经开着就别每 10 分钟再补一条：一条评论就是一次通知，停一小时补一次就够吵人了。
+        try:
+            upd = time.mktime(time.strptime(it['updatedAt'][:19].replace('T', ' '), '%Y-%m-%d %H:%M:%S'))
+            upd -= time.timezone      # Actions 里 updatedAt 是 UTC
+        except (KeyError, ValueError):
+            upd = 0
+        if upd and time.time() - upd < 3600:
+            print('watch_hb: 已有单 #%s 开着，一小时内的评论不重复补（免得刷屏）' % it['number'])
+            return 0
         rc, out = run(['gh', 'issue', 'comment', str(it['number']), '--body',
                        '仍在静默：%d 分钟（最后心跳 %s）。%s' % (gap, stamp, MENTION)], token)
         print('watch_hb: 已有单 #%s，补了一条（%s）' % (it['number'], 'ok' if rc == 0 else out.strip()[:80]))
