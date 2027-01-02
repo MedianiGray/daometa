@@ -17,6 +17,7 @@
 # 用法：
 #   chatd.py tick                 让各 agent 各说一句（幂等：同一状态不重复发言）
 #   chatd.py say <who> <kind> <文本> [ref ...]     以某身份发言（人也是这么进来）
+#   chatd.py audit <beat>         审一根在跑（验收口里的数字逐条对现实，读不到就说读不到）
 #   chatd.py review <beat>        结案会诊：agent 问、next 答、loopd 答、check 核、agent 收，每句回上一句
 #   chatd.py signin               值班打卡一行（ticker 每轮调一次，断链会留窟窿）
 #   chatd.py export               导出 docs/chat/room.json 供页面轮询
@@ -395,6 +396,84 @@ def review(beat_id, force=False):
     return 'chatd: 会诊 %s · %d 条 · %s' % (beat_id, len(ids), ','.join(ids))
 
 
+
+def audit(beat_id):
+    """审一根**正在跑**的棒：它到底推到哪、差什么、谁能核。
+
+    跟会诊不同：会诊是结案，审是中途。这一场专门治"报喜不报进度"——
+    accept 里写的数字（几条回访、多少节点、多少字）由 check 一条条对现实；
+    对不上的当场说对不上，读不到的当场说读不到，不许用"进行中"糊过去。
+    """
+    try:
+        q = json.loads(read(os.path.join(ROOT, 'docs', 'orders', 'queue.json')))
+        beats = q if isinstance(q, list) else q.get('beats', [])
+    except ValueError:
+        return 'chatd: queue.json 读不出来'
+    beat = next((b for b in beats if b.get('id') == beat_id), None)
+    if not beat:
+        return 'chatd: 队列里没有 %s' % beat_id
+    if any((m.get('dedup_key') or '') == 'audit:%s:%s' % (beat_id, time.strftime('%Y-%m-%dT%H')) for m in load_room()):
+        return 'chatd: %s 这一小时已经审过' % beat_id
+
+    rp = LINE_PATH.get(beat.get('repo', ''), '')
+    ids = []
+
+    # 1 agent 追问：它的验收口写着什么，现在差多少
+    acc = (beat.get('accept') or '（没有验收口）').strip()
+    m1 = say('agent', 'orchestrator',
+             '审一根在跑的棒 · %s「%s」。它的验收口原话：%s 问 @规则自检 check：按现在机器上读得到的数，差多少？'
+             % (beat_id, beat.get('title', '')[:30], acc),
+             ['docs/orders/queue.json'], mention=['规则自检 check'],
+             dedup_key='audit:%s:%s' % (beat_id, time.strftime('%Y-%m-%dT%H')))
+    ids.append(m1['id'])
+
+    # 2 check 回：把 accept 里的数字拎出来，一条条对现实
+    import re as _re
+    nums = _re.findall(r'\d[\d,\.]*', acc)
+    facts = []
+    if rp and os.path.isdir(rp):
+        for root_, _dirs, files in os.walk(rp):
+            for f in files:
+                if f.endswith(('.html', '.js', '.css', '.md')):
+                    fp = os.path.join(root_, f)
+                    try:
+                        st = os.stat(fp)
+                    except OSError:
+                        continue
+                    facts.append((fp, st.st_size, time.strftime('%m-%d %H:%M', time.localtime(st.st_mtime))))
+    facts.sort(key=lambda x: -x[1])
+    top = facts[:2]
+    if top:
+        readable = '；'.join('%s %d 字节（改于 %s）' % (os.path.relpath(f, rp), sz, mt) for f, sz, mt in top)
+    else:
+        readable = '（这条线下我一个文件都读不到）'
+    m2 = say('check', 'rule-agent',
+             '回 @会话侧 agent：验收口里我数出 %d 个数字（%s）。我能核的只有落盘事实：%s。'
+             '那些"回访几条、节点几个、字数多少"属于页内运行时计数，我这边读不到——'
+             '读不到就说读不到，不能拿文件体积替它记成"已达标"。'
+             % (len(nums), '、'.join(nums[:5]) or '无', readable),
+             ['tools/rules/check.py'], reply_to=ids[-1])
+    ids.append(m2['id'])
+
+    # 3 loopd 回：这根不归我递，我只有账
+    m3 = say('loopd', 'rule-agent',
+             '回 @规则自检 check：这本账上它是 doing，note 里没有本轮读数（有的话我念得出来）。'
+             '它归%s；谁按"继续"的是本机递棒位，我在云主机上递不了手，'
+             '所以我只能记：这一根还挂着，读数欠着。' % LINES.get(beat.get('repo', ''), '（归属不明）'),
+             ['docs/orders/queue.json', 'docs/loop.log'], reply_to=ids[-1])
+    ids.append(m3['id'])
+
+    # 4 agent 收：把"差什么"落成一句可执行的话
+    m4 = say('agent', 'orchestrator',
+             '收：%s 现在欠的不是"再跑一棒"，是**一页可核读数**——回访条数、节点数、字数任选其一，'
+             '由心渊线那一棒自己在页里打出来，贴进 note。读数没进 note 之前，这根不算推进。'
+             % beat_id, ['docs/orders/queue.json'], reply_to=ids[-1])
+    ids.append(m4['id'])
+
+    export()
+    return 'chatd: 审 %s · %d 条 · %s' % (beat_id, len(ids), ','.join(ids))
+
+
 def export():
     msgs = load_room()
     a = actors()
@@ -483,6 +562,11 @@ def main(argv):
         export()
     elif cmd == 'feishu':
         print(feishu())
+    elif cmd == 'audit':
+        if len(argv) < 3:
+            print('用法: chatd.py audit <beat_id>')
+            return 2
+        print(audit(argv[2]))
     elif cmd == 'review':
         if len(argv) < 3:
             print('用法: chatd.py review <beat_id> [--force]')

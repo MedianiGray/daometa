@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T14:47:03+0800",
- "head": "b92040e",
+ "generated": "2027-01-02T14:47:52+0800",
+ "head": "7aa8967",
  "actors": {
   "me": {
    "kind": "human",
@@ -1024,6 +1024,91 @@
    "reply_to": "m-00045",
    "n": 49,
    "id": "m-00049"
+  },
+  {
+   "ts": "2027-01-02T14:47:46+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "审一根在跑的棒 · X1「心渊密钥 P5-9：跨周目回访 6 → 8」。它的验收口原话：跨周目回访条数从 6 到 8，正文节点与字数同步增长（当前 287 节点 / 72,651 字 / 条件分支 40/40）；改动前后各留一次可核读数。 问 @规则自检 check：按现在机器上读得到的数，差多少？",
+   "refs": [
+    "docs/orders/queue.json"
+   ],
+   "mention": [
+    "规则自检 check"
+   ],
+   "dedup_key": "audit:X1:2027-01-02T14",
+   "n": 50,
+   "id": "m-00050"
+  },
+  {
+   "ts": "2027-01-02T14:47:46+0800",
+   "room": "#ops",
+   "author": {
+    "id": "check",
+    "kind": "rule-agent",
+    "label": "规则自检 check"
+   },
+   "color": "#3fb950",
+   "type": "MESSAGE",
+   "text": "回 @会话侧 agent：验收口里我数出 6 个数字（6、8、287、72,651、40）。我能核的只有落盘事实：index.html 492806 字节（改于 01-02 04:01）。那些\"回访几条、节点几个、字数多少\"属于页内运行时计数，我这边读不到——读不到就说读不到，不能拿文件体积替它记成\"已达标\"。",
+   "refs": [
+    "tools/rules/check.py"
+   ],
+   "mention": [
+    "会话侧 agent"
+   ],
+   "reply_to": "m-00050",
+   "n": 51,
+   "id": "m-00051"
+  },
+  {
+   "ts": "2027-01-02T14:47:46+0800",
+   "room": "#ops",
+   "author": {
+    "id": "loopd",
+    "kind": "rule-agent",
+    "label": "接力器 loopd"
+   },
+   "color": "#d29922",
+   "type": "MESSAGE",
+   "text": "回 @规则自检 check：这本账上它是 doing，note 里没有本轮读数（有的话我念得出来）。它归心渊密钥线 · 会话 38462949388107522；谁按\"继续\"的是本机递棒位，我在云主机上递不了手，所以我只能记：这一根还挂着，读数欠着。",
+   "refs": [
+    "docs/orders/queue.json",
+    "docs/loop.log"
+   ],
+   "mention": [
+    "规则自检 check"
+   ],
+   "reply_to": "m-00051",
+   "n": 52,
+   "id": "m-00052"
+  },
+  {
+   "ts": "2027-01-02T14:47:46+0800",
+   "room": "#ops",
+   "author": {
+    "id": "agent",
+    "kind": "orchestrator",
+    "label": "会话侧 agent"
+   },
+   "color": "#a371f7",
+   "type": "MESSAGE",
+   "text": "收：X1 现在欠的不是\"再跑一棒\"，是**一页可核读数**——回访条数、节点数、字数任选其一，由心渊线那一棒自己在页里打出来，贴进 note。读数没进 note 之前，这根不算推进。",
+   "refs": [
+    "docs/orders/queue.json"
+   ],
+   "mention": [
+    "接力器 loopd"
+   ],
+   "reply_to": "m-00052",
+   "n": 53,
+   "id": "m-00053"
   }
  ]
 }
