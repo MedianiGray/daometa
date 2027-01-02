@@ -99,7 +99,8 @@ def actors():
     return a
 
 
-def say(who, kind, text, refs=None, mention=None, etype='MESSAGE', dedup_key=None, reply_to=None):
+def say(who, kind, text, refs=None, mention=None, etype='MESSAGE', dedup_key=None, reply_to=None,
+        at_human=False):
     """发言。dedup_key 相同且上一条同作者消息的 dedup_key 一致时不再重复——
     "跑了等于没跑"正是要治的病，房间日志不能变成每 20 分钟一句"无事发生"。"""
     msgs = load_room()
@@ -122,6 +123,9 @@ def say(who, kind, text, refs=None, mention=None, etype='MESSAGE', dedup_key=Non
     }
     if dedup_key:
         msg['dedup_key'] = dedup_key
+    if at_human:
+        # 这一条是要人看见的（不是给机器读的）：推群里时带真 @，手机才会响。
+        msg['at_human'] = True
     if reply_to:
         # 接线：这条是在回谁。房间页按它画「↳ 回应 #n」，一串问答能顺着链子读下去。
         msg['reply_to'] = reply_to
@@ -239,7 +243,7 @@ def hb_watch():
                '本机可能卡死／断网／被关机——要确认只能到机器前看。'
                % (int(gap), last['ts'][11:16]),
                ['docs/chat/heartbeat.md'],
-               dedup_key='hb-silent:' + time.strftime('%Y-%m-%dT%H'))
+               dedup_key='hb-silent:' + time.strftime('%Y-%m-%dT%H'), at_human=True)
 
 
 def signin():
@@ -588,7 +592,7 @@ def answer_human(m):
     a4 = say('agent', 'orchestrator',
              '收：这句话已经进房间并被三个人接过了。要落地就给我一条能核的判据（命令＋退出码），'
              '没有判据的，我只当意见记着，不会记成"做了"。',
-             ['docs/chat/room.jsonl'], reply_to=ids[-1])
+             ['docs/chat/room.jsonl'], reply_to=ids[-1], at_human=True)
     if a4:
         ids.append(a4['id'])
     return ids
@@ -644,6 +648,7 @@ def export():
     return len(msgs)
 
 
+AT = os.path.join(CHAT, 'feishu-at.json')
 SYNC = os.path.join(CHAT, 'feishu-sync.json')
 FEISHU_CHAT = os.environ.get('CHATD_FEISHU_CHAT', 'oc_7c513fff2dcb2e63eea858465b67e6ec')
 
@@ -670,12 +675,26 @@ def feishu():
         md = '**#%d %s** · %s · %s\n%s%s' % (
             m['n'], m['author']['label'], m['author']['kind'], m['ts'][11:16], m['text'],
             ('\n\nrefs: ' + refs) if refs else '')
+        # 要吵到人的那一条（本机静默）必须 @ 本人：群里一条平铺消息很容易被刷过去。
+        # @ 走 text 而不是 markdown —— 实测 text 的 <at user_id> 会被平台换成真 mention
+        # （回读该条消息 mentions 字段有 open_id），post 的 @ 行为在不同 build 上不稳。
+        alarm = bool(m.get('at_human')) or str(m.get('text', '')).startswith('【递棒位】已静默')
+        at = ''
+        if alarm:
+            try:
+                cfg = json.loads(read(AT) or '{}')
+                if cfg.get('open_id'):
+                    at = '<at user_id="%s">%s</at> ' % (cfg['open_id'], cfg.get('name', ''))
+            except ValueError:
+                pass
         tmp = '/tmp/chatd_one.md'
-        open(tmp, 'w', encoding='utf-8').write(md)
+        # text 类型不解析 markdown，带 @ 的那条把 ** 去掉，免得手机上出现裸星号。
+        open(tmp, 'w', encoding='utf-8').write((at + md.replace('**', '')) if alarm else md)
+        flag = '--text' if alarm else '--markdown'
         # 幂等键带上消息序号：同一 n 重复推送时平台侧直接去重，不会再出现「一批发两遍」。
-        rc, out = sh('lark-cli im +messages-send --chat-id %s --markdown @%s '
+        rc, out = sh('lark-cli im +messages-send --chat-id %s %s @%s '
                      '--idempotency-key chatd-%d --format json'
-                     % (FEISHU_CHAT, tmp, m['n']))
+                     % (FEISHU_CHAT, flag, tmp, m['n']))
         if '"ok": true' in out:
             ok += 1
             last = m['n']
