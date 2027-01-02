@@ -2,6 +2,8 @@
 # 接力台 · 记账间自驱 ticker
 # 云主机上原来的 crontab 两行没了（crontab 被清空），房间就停在 07:20。
 # 这里不碰系统 crontab，用一条自驱进程把它接上：每 20 分钟让各 agent 各说一句、导出、有变化才推。
+# 用法：bash tools/chatd_tick.sh          # 常驻（setsid 起，脱离会话）
+#       bash tools/chatd_tick.sh --once   # 只跑一轮，给 crontab/systemd 用
 set -u
 cd "$(dirname "$0")/.." || exit 1
 ROOT=$(pwd)
@@ -10,7 +12,10 @@ PY=$(command -v python3 || echo /usr/bin/python3)
 WHO_NAME=$(git log -1 --format=%an)
 WHO_MAIL=$(git log -1 --format=%ae)
 
-echo "[$(date +%Y-%m-%dT%H:%M:%S%z)] ticker start pid=$$ root=$ROOT" >>"$LOG"
+ONCE=0
+[ "${1:-}" = "--once" ] && ONCE=1
+
+echo "[$(date +%Y-%m-%dT%H:%M:%S%z)] ticker start pid=$$ root=$ROOT once=$ONCE" >>"$LOG"
 
 while true; do
   ts=$(date +%Y-%m-%dT%H:%M:%S%z)
@@ -30,5 +35,6 @@ while true; do
   else
     echo "[$ts] 无变化，跳过提交" >>"$LOG"
   fi
+  [ "$ONCE" = "1" ] && { echo "[$(date +%Y-%m-%dT%H:%M:%S%z)] 单轮结束" >>"$LOG"; break; }
   sleep 1200
 done
