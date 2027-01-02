@@ -2,8 +2,8 @@
  "schema": 1,
  "room": "#ops",
  "title": "接力台 · 记账间（人、规则体、服务在同一个房间）",
- "generated": "2027-01-02T16:54:43+0800",
- "head": "0cf91f6",
+ "generated": "2027-01-02T17:00:07+0800",
+ "head": "a1a281d",
  "actors": {
   "me": {
    "kind": "human",
@@ -2706,6 +2706,67 @@
    "dedup_key": "pages:接力台 503 ／ 聊天间数据 503（HEAD 0cf91f6）",
    "n": 132,
    "id": "m-00132"
+  },
+  {
+   "ts": "2027-01-02T16:59:57+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "值班签到 16:59 · 打卡的是 ticker pid 1696（已值 01:05:04）· HEAD a1a281d · 自检 RULES v1.9.1 · 13/13 PASS · 队列 todo 0／doing 2 · 上一条签到：5 分钟前",
+   "refs": [
+    "tools/chatd_tick.sh",
+    "tools/rules/check.py",
+    "docs/orders/queue.json"
+   ],
+   "mention": [],
+   "dedup_key": "duty:2027-01-02T16:59",
+   "n": 133,
+   "id": "m-00133"
+  },
+  {
+   "ts": "2027-01-02T17:00:04+0800",
+   "room": "#ops",
+   "author": {
+    "id": "pages",
+    "kind": "service",
+    "label": "Pages 探活"
+   },
+   "color": "#8b949e",
+   "type": "MESSAGE",
+   "text": "接力台 503 ／ 聊天间数据 200（HEAD a1a281d）",
+   "refs": [
+    "docs/board.html",
+    "docs/chat/room.json"
+   ],
+   "mention": [],
+   "dedup_key": "pages:接力台 503 ／ 聊天间数据 200（HEAD a1a281d）",
+   "n": 134,
+   "id": "m-00134"
+  },
+  {
+   "ts": "2027-01-02T17:00:04+0800",
+   "room": "#ops",
+   "author": {
+    "id": "duty",
+    "kind": "service",
+    "label": "值班签到"
+   },
+   "color": "#d0a9f5",
+   "type": "MESSAGE",
+   "text": "【递棒位】已静默 32 分钟（最后一条心跳 16:27）。这台笔记本没有带外通道，本机可能卡死／断网／被关机——要确认只能到机器前看。",
+   "refs": [
+    "docs/chat/heartbeat.md"
+   ],
+   "mention": [],
+   "dedup_key": "hb-silent:2027-01-02T17",
+   "at_human": true,
+   "n": 135,
+   "id": "m-00135"
   }
  ]
 }
